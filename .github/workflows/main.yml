@@ -3,10 +3,10 @@ name: AI.Assist check
 on:
   push:
     branches: [ master ]
+    # README.md and docs/ are not ignored: both are packed into the packages, so a change to either
+    # one can break a package and has to be checked.
     paths-ignore: &docs
-      - 'README.md'
       - 'LICENSE'
-      - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     paths-ignore: *docs
