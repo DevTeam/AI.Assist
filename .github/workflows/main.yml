@@ -72,7 +72,7 @@ jobs:
           ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $version
 
       - name: Save NuGet packages
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: nuget-packages
           path: .packages/*.nupkg

@@ -155,7 +155,7 @@ jobs:
         run: ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $env:PACKAGE_VERSION
 
       - name: Save NuGet packages
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: nuget-packages
           path: .packages/*.nupkg
@@ -183,7 +183,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: nuget-packages
           path: packages
