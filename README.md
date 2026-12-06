@@ -1,5 +1,7 @@
 <p align="center">
-  <img src="docs/icon.svg" width="96" height="96" alt="AI.Assist icon">
+  <!-- An absolute URL: the same readme is rendered by GitHub and by nuget.org, and only this form
+       resolves a relative path in both places. -->
+  <img src="https://raw.githubusercontent.com/DevTeam/AI.Assist/master/docs/icon.png" width="96" height="96" alt="AI.Assist icon">
 </p>
 
 <h1 align="center">AI.Assist</h1>
