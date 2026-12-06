@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+using AI.Assist.Abstractions;
+
+namespace AI.Assist.Core;
+
+/// <summary>Builds the one-line card of each source file: where it is, what it is for, what it holds.</summary>
+public static class FileCards
+{
+    public static IEnumerable<FileCard> Build(
+        IndexRequest request,
+        IReadOnlyCollection<FileSymbolInfo> symbols,
+        CancellationToken cancellationToken)
+    {
+        var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
+
+        // Symbols per file, so a card can say how much of the project a file carries.
+        var publicCount = new Dictionary<string, int>(StringComparer.Ordinal);
+        var summaryByFile = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var symbol in symbols)
+        {
+            int count;
+            publicCount.TryGetValue(symbol.File, out count);
+            if (symbol.IsExported)
+            {
+                count++;
+            }
+
+            publicCount[symbol.File] = count;
+
+            // The first documented type of the file describes it; a member summary never wins over a type.
+            if (symbol.IsType && !string.IsNullOrEmpty(symbol.Documentation) && !summaryByFile.ContainsKey(symbol.File))
+            {
+                summaryByFile[symbol.File] = symbol.Documentation;
+            }
+        }
+
+        var files = new List<string>(request.SourceFiles);
+        files.Sort(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!File.Exists(file) || !request.IsMapped(file))
+            {
+                continue;
+            }
+
+            var relative = MapPaths.Relative(baseDirectory, file);
+            var bytes = new FileInfo(file).Length;
+            var text = File.ReadAllText(file);
+            var lineCount = CountLines(text);
+            var role = RoleClassifier.Classify(request.ProjectPath, relative);
+
+            string summary;
+            if (!summaryByFile.TryGetValue(relative, out summary))
+            {
+                summary = string.Empty;
+            }
+
+            var card = new FileCard
+            {
+                Path = relative,
+                Role = role,
+                Project = request.ProjectName,
+                Sha256 = Hashing.Sha256(text),
+                Bytes = bytes,
+                Lines = lineCount,
+                Language = "csharp",
+                PublicSymbols = CountOf(publicCount, relative),
+                Summary = summary,
+                Head = Head(text)
+            };
+
+            if (request.Compact)
+            {
+                // A test project says what it checks, not which helpers it holds.
+                card.PublicSymbols = 0;
+                card.Head = string.Empty;
+            }
+
+            yield return card;
+        }
+    }
+
+    private static int CountOf(Dictionary<string, int> counts, string key)
+    {
+        int value;
+        return counts.TryGetValue(key, out value) ? value : 0;
+    }
+
+    private static int CountLines(string text)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        var lines = 1;
+        foreach (var symbol in text)
+        {
+            if (symbol == '\n')
+            {
+                lines++;
+            }
+        }
+
+        return text[text.Length - 1] == '\n' ? lines - 1 : lines;
+    }
+
+    /// <summary>The first line that carries code, with a namespace or a using added as context.</summary>
+    private static string Head(string text)
+    {
+        using (var reader = new StringReader(text))
+        {
+            string? line;
+            var firstCode = string.Empty;
+            while ((line = reader.ReadLine()) != null)
+            {
+                var trimmed = line.Trim();
+                if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("#", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (trimmed.StartsWith("using ", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                firstCode = trimmed;
+                break;
+            }
+
+            if (firstCode.Length > 160)
+            {
+                firstCode = firstCode.Substring(0, 157) + "...";
+            }
+
+            return firstCode;
+        }
+    }
+}

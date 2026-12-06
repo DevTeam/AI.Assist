@@ -1,0 +1,31 @@
+<Project>
+
+    <PropertyGroup>
+        <VersionRange>1.0.*</VersionRange>
+        <InternalVersion>1.0.0</InternalVersion>
+        <BasePackageId>AI.Assist</BasePackageId>
+        <LangVersion>latest</LangVersion>
+        <BaseTargetFramework>net11.0</BaseTargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <IsPackable>false</IsPackable>
+        <RepositoryType>git</RepositoryType>
+        <RepositoryUrl>https://github.com/DevTeam/AI.Assist.git</RepositoryUrl>
+        <PackageProjectUrl>https://github.com/DevTeam/AI.Assist/</PackageProjectUrl>
+        <PackageTags>ai;code-map;agents;agents-md;roslyn;msbuild;code-intelligence</PackageTags>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <Description>Compile-time code map for AI agents: signatures, spans, file cards and dependency edges in a stable NDJSON format.</Description>
+        <Product>$(BasePackageId)</Product>
+        <Copyright>Copyright (C) $([System.DateTime]::Now.Year) Nikolay Pianikov</Copyright>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <NoWarn>NETSDK1215;NETSDK1057;NU1901;NU1903;CS1591</NoWarn>
+
+        <AnalyzerRoslynPackageVersion Condition="'$(AnalyzerRoslynPackageVersion)'==''">5.12.0</AnalyzerRoslynPackageVersion>
+        <MicrosoftBuildPackageVersion Condition="'$(MicrosoftBuildPackageVersion)'==''">18.12.2</MicrosoftBuildPackageVersion>
+
+        <AI_AssistGeneratorVersion Condition="'$(AI_AssistGeneratorVersion)'==''">$(InternalVersion)</AI_AssistGeneratorVersion>
+        <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)'==''">$(MSBuildThisFileDirectory)</AI_AssistRepositoryRoot>
+    </PropertyGroup>
+
+</Project>

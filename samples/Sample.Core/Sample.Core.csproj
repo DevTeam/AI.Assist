@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>$(BaseTargetFramework)</TargetFramework>
+        <RootNamespace>Sample.Core</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <!--
+    The sample consumes the tool exactly as a user would: it imports the targets and points them at
+    the task built in this repository.
+    -->
+    <Import Project="..\..\src\AI.Assist.Tasks\build\AI.Assist.targets"/>
+
+</Project>

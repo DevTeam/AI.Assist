@@ -1,0 +1,22 @@
+<Project>
+
+    <Import Project="..\Directory.Build.props"/>
+
+    <!--
+    Shared settings of every AI.Assist project. A consumer of the package never sees this file: it
+    only describes how the repository itself builds.
+    -->
+
+    <PropertyGroup>
+        <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)' == ''">$(MSBuildThisFileDirectory)..\</AI_AssistRepositoryRoot>
+        <AI_AssistGeneratorVersion Condition="'$(AI_AssistGeneratorVersion)' == ''">$(InternalVersion)</AI_AssistGeneratorVersion>
+
+        <!--
+        The repository builds the task in place, so a sample project can use it without packing. The
+        targets file resolves the path: only there is the configuration known.
+        -->
+        <AI_AssistRepositoryLayout Condition="'$(AI_AssistRepositoryLayout)' == ''">true</AI_AssistRepositoryLayout>
+        <AI_AssistRevision Condition="'$(AI_AssistRevision)' == ''">local</AI_AssistRevision>
+    </PropertyGroup>
+
+</Project>

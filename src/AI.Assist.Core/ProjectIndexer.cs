@@ -1,0 +1,549 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading;
+using AI.Assist.Abstractions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace AI.Assist.Core;
+
+/// <summary>
+/// Extracts the code map of one project from its sources. The compilation is built in memory from
+/// the file and reference lists the caller passes, so the result does not depend on a loaded
+/// workspace, an SDK probe or the current directory.
+/// </summary>
+public sealed class ProjectIndexer : IProjectIndexer
+{
+    private readonly IFingerprintBuilder _fingerprintBuilder;
+
+    public ProjectIndexer(IFingerprintBuilder fingerprintBuilder)
+    {
+        _fingerprintBuilder = fingerprintBuilder;
+    }
+
+    public IndexResult Index(IndexRequest request, CancellationToken cancellationToken)
+    {
+        var result = new IndexResult
+        {
+            Project = request.ProjectName,
+            ProjectPath = MapPaths.Normalize(request.ProjectPath),
+            Role = request.Role
+        };
+
+        var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
+        var parseOptions = new CSharpParseOptions(
+            LanguageVersionEx.Parse(request.LanguageVersion),
+            preprocessorSymbols: request.PreprocessorSymbols);
+
+        var trees = new List<SyntaxTree>();
+        var filesByTree = new Dictionary<SyntaxTree, string>();
+        foreach (var file in Ordered(request.SourceFiles))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var text = File.ReadAllText(file);
+            var tree = CSharpSyntaxTree.ParseText(text, parseOptions, path: file, cancellationToken: cancellationToken);
+            trees.Add(tree);
+            filesByTree[tree] = MapPaths.Relative(baseDirectory, file);
+        }
+
+        var references = new List<MetadataReference>();
+        foreach (var reference in Ordered(request.ReferencePaths))
+        {
+            if (!File.Exists(reference))
+            {
+                result.Diagnostics.Add("Missing reference: " + MapPaths.Relative(baseDirectory, reference));
+                continue;
+            }
+
+            references.Add(MetadataReference.CreateFromFile(reference));
+        }
+
+        var compilation = CSharpCompilation.Create(
+            request.ProjectName,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKinds.Parse(request.OutputType),
+                nullableContextOptions: NullableContextOptions.Enable,
+                optimizationLevel: OptimizationLevel.Debug));
+
+        var declarations = new List<Declaration>();
+        foreach (var tree in trees)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = filesByTree[tree];
+            if (!request.IsMapped(file))
+            {
+                continue;
+            }
+
+            var model = compilation.GetSemanticModel(tree);
+            var root = tree.GetRoot(cancellationToken);
+            Collect(model, root, file, request.ProjectName, declarations);
+        }
+
+        var ids = new List<string>(declarations.Count);
+        foreach (var declaration in declarations)
+        {
+            ids.Add(declaration.Id);
+        }
+
+        var nameIndex = SymbolEdges.BuildNameIndex(ids);
+        var projectAssemblies = new List<string>(request.ProjectReferenceAssemblies);
+        projectAssemblies.Sort(StringComparer.OrdinalIgnoreCase);
+        var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var declaration in declarations)
+        {
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            SymbolEdges.CollectReferences(declaration.Syntax, declaration.Model, nameIndex, projectAssemblies, found);
+            found.Remove(declaration.Id);
+
+            // The scan already dropped a symbol of a framework or a package assembly, so every id
+            // that is left belongs either to this project or to one of its project references.
+            var kept = new List<string>(found);
+            kept.Sort(StringComparer.Ordinal);
+            dependencies[declaration.Id] = kept.ToArray();
+        }
+
+        var users = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var pair in dependencies)
+        {
+            foreach (var dependency in pair.Value)
+            {
+                HashSet<string> set;
+                if (!users.TryGetValue(dependency, out set))
+                {
+                    set = new HashSet<string>(StringComparer.Ordinal);
+                    users[dependency] = set;
+                }
+
+                set.Add(pair.Key);
+            }
+        }
+
+        foreach (var declaration in declarations)
+        {
+            var builder = declaration.Builder;
+            foreach (var dependency in dependencies[declaration.Id])
+            {
+                builder.AddDependency(dependency);
+            }
+
+            if (!request.Compact)
+            {
+                HashSet<string> set;
+                if (users.TryGetValue(declaration.Id, out set))
+                {
+                    foreach (var user in set)
+                    {
+                        builder.AddUsedBy(user);
+                    }
+                }
+            }
+
+            result.Symbols.Add(builder.Build(declaration.Text));
+        }
+
+        var fileSymbols = new List<FileSymbolInfo>(FileSymbols(declarations));
+        foreach (var card in FileCards.Build(request, fileSymbols, cancellationToken))
+        {
+            result.Files.Add(card);
+        }
+
+        result.Fingerprint = _fingerprintBuilder.Build(request);
+        foreach (var diagnostic in compilation.GetDiagnostics(cancellationToken))
+        {
+            if (diagnostic.Severity == DiagnosticSeverity.Error)
+            {
+                result.Diagnostics.Add(diagnostic.Id + ": " + diagnostic.GetMessage(CultureInfo.InvariantCulture));
+            }
+        }
+
+        result.Diagnostics.Sort(StringComparer.Ordinal);
+        return result;
+    }
+
+    private static IEnumerable<FileSymbolInfo> FileSymbols(IEnumerable<Declaration> declarations)
+    {
+        var result = new List<FileSymbolInfo>();
+        foreach (var declaration in declarations)
+        {
+            var accessibility = declaration.Symbol.DeclaredAccessibility;
+            var exported = accessibility == Accessibility.Public
+                           || accessibility == Accessibility.Protected
+                           || accessibility == Accessibility.ProtectedOrInternal;
+            result.Add(new FileSymbolInfo(
+                declaration.Builder.File,
+                declaration.Builder.Documentation,
+                declaration.Symbol is INamedTypeSymbol,
+                exported));
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<string> Ordered(IEnumerable<string> values)
+    {
+        var list = new List<string>(values);
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
+    private static void Collect(SemanticModel model, SyntaxNode root, string relativePath, string project, List<Declaration> declarations)
+    {
+        // Namespaces nest arbitrarily; walk them iteratively so a deeply nested file does not
+        // exhaust the stack of the compiler process.
+        var queue = new Queue<SyntaxNode>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            var node = queue.Dequeue();
+            BaseNamespaceDeclarationSyntax? namespaceDeclaration = null;
+            switch (node)
+            {
+                case CompilationUnitSyntax unit:
+                    foreach (var member in unit.Members)
+                    {
+                        queue.Enqueue(member);
+                    }
+
+                    break;
+                case BaseNamespaceDeclarationSyntax @namespace:
+                    namespaceDeclaration = @namespace;
+                    break;
+                case BaseTypeDeclarationSyntax type:
+                    AddType(model, type, relativePath, project, declarations);
+                    break;
+                case DelegateDeclarationSyntax @delegate:
+                    Add(model, @delegate, model.GetDeclaredSymbol(@delegate), relativePath, project, declarations);
+                    break;
+            }
+
+            if (namespaceDeclaration != null)
+            {
+                foreach (var member in namespaceDeclaration.Members)
+                {
+                    queue.Enqueue(member);
+                }
+            }
+        }
+    }
+
+    private static void AddType(SemanticModel model, BaseTypeDeclarationSyntax syntax, string relativePath, string project, List<Declaration> declarations)
+    {
+        Add(model, syntax, model.GetDeclaredSymbol(syntax), relativePath, project, declarations);
+
+        var members = new List<SyntaxNode>();
+        var container = syntax as TypeDeclarationSyntax;
+        if (container != null)
+        {
+            foreach (var member in container.Members)
+            {
+                members.Add(member);
+            }
+        }
+        else
+        {
+            var enumDeclaration = syntax as EnumDeclarationSyntax;
+            if (enumDeclaration != null)
+            {
+                foreach (var member in enumDeclaration.Members)
+                {
+                    members.Add(member);
+                }
+            }
+        }
+
+        members.Sort((left, right) => left.SpanStart.CompareTo(right.SpanStart));
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case BaseTypeDeclarationSyntax nested:
+                    AddType(model, nested, relativePath, project, declarations);
+                    break;
+                case FieldDeclarationSyntax field:
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        Add(model, field, model.GetDeclaredSymbol(variable), relativePath, project, declarations);
+                    }
+
+                    break;
+                case EventFieldDeclarationSyntax eventField:
+                    foreach (var variable in eventField.Declaration.Variables)
+                    {
+                        Add(model, eventField, model.GetDeclaredSymbol(variable), relativePath, project, declarations);
+                    }
+
+                    break;
+                case EnumMemberDeclarationSyntax enumMember:
+                    Add(model, enumMember, model.GetDeclaredSymbol(enumMember), relativePath, project, declarations);
+                    break;
+                case MethodDeclarationSyntax method:
+                    Add(model, method, model.GetDeclaredSymbol(method), relativePath, project, declarations);
+                    break;
+                case ConstructorDeclarationSyntax constructor:
+                    Add(model, constructor, model.GetDeclaredSymbol(constructor), relativePath, project, declarations);
+                    break;
+                case PropertyDeclarationSyntax property:
+                    Add(model, property, model.GetDeclaredSymbol(property), relativePath, project, declarations);
+                    break;
+                case EventDeclarationSyntax @event:
+                    Add(model, @event, model.GetDeclaredSymbol(@event), relativePath, project, declarations);
+                    break;
+                case OperatorDeclarationSyntax @operator:
+                    Add(model, @operator, model.GetDeclaredSymbol(@operator), relativePath, project, declarations);
+                    break;
+                case ConversionOperatorDeclarationSyntax conversion:
+                    Add(model, conversion, model.GetDeclaredSymbol(conversion), relativePath, project, declarations);
+                    break;
+                case IndexerDeclarationSyntax indexer:
+                    Add(model, indexer, model.GetDeclaredSymbol(indexer), relativePath, project, declarations);
+                    break;
+            }
+        }
+    }
+
+    private static void Add(SemanticModel model, SyntaxNode syntax, ISymbol? symbol, string relativePath, string project, List<Declaration> declarations)
+    {
+        if (symbol == null || symbol.DeclaredAccessibility == Accessibility.NotApplicable)
+        {
+            return;
+        }
+
+        var id = DocumentationCommentId.CreateDeclarationId(symbol);
+        if (string.IsNullOrEmpty(id))
+        {
+            return;
+        }
+
+        var lineSpan = syntax.GetLocation().GetLineSpan();
+        var span = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}:{1}-{2}:{3}",
+            lineSpan.StartLinePosition.Line + 1,
+            lineSpan.StartLinePosition.Character + 1,
+            lineSpan.EndLinePosition.Line + 1,
+            lineSpan.EndLinePosition.Character + 1);
+
+        var builder = new SymbolEntryBuilder(id!, SymbolFormat.KindOf(symbol), relativePath, project)
+        {
+            Name = symbol.Name,
+            Namespace = NamespaceOf(symbol),
+            Signature = Compact(SymbolFormat.Signature, symbol),
+            Accessibility = AccessibilityText(symbol.DeclaredAccessibility),
+            Span = span,
+            Documentation = DocumentationSummary(symbol),
+            IsObsolete = IsObsolete(symbol)
+        };
+
+        declarations.Add(new Declaration(builder, symbol, syntax, model, syntax.ToFullString()));
+    }
+
+    private static bool IsObsolete(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            var attributeClass = attribute.AttributeClass;
+            if (attributeClass != null && attributeClass.ToDisplayString() == "System.ObsoleteAttribute")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string NamespaceOf(ISymbol symbol)
+    {
+        var container = symbol.ContainingNamespace;
+        if (container == null || container.IsGlobalNamespace)
+        {
+            return string.Empty;
+        }
+
+        return container.ToDisplayString();
+    }
+
+    private static string Compact(SymbolDisplayFormat format, ISymbol symbol)
+    {
+        var text = symbol.ToDisplayString(format);
+        var builder = new StringBuilder(text.Length);
+        var space = false;
+        foreach (var symbolChar in text)
+        {
+            if (char.IsWhiteSpace(symbolChar))
+            {
+                space = true;
+                continue;
+            }
+
+            if (space && builder.Length > 0)
+            {
+                builder.Append(' ');
+            }
+
+            space = false;
+            builder.Append(symbolChar);
+        }
+
+        return builder.ToString();
+    }
+
+    public static string AccessibilityText(Accessibility accessibility)
+    {
+        switch (accessibility)
+        {
+            case Accessibility.Public:
+                return "public";
+            case Accessibility.Internal:
+                return "internal";
+            case Accessibility.Protected:
+                return "protected";
+            case Accessibility.ProtectedOrInternal:
+                return "protected internal";
+            case Accessibility.ProtectedAndInternal:
+                return "private protected";
+            case Accessibility.Private:
+                return "private";
+            default:
+                return "public";
+        }
+    }
+
+    /// <summary>The first sentence of the XML summary of a symbol, without markup.</summary>
+    private static string DocumentationSummary(ISymbol symbol)
+    {
+        var xml = symbol.GetDocumentationCommentXml(expandIncludes: false, cancellationToken: CancellationToken.None);
+        if (string.IsNullOrEmpty(xml))
+        {
+            return string.Empty;
+        }
+
+        var text = StripTags(xml!).Trim();
+        if (text.Length <= 200)
+        {
+            return text;
+        }
+
+        return text.Substring(0, 197) + "...";
+    }
+
+    private static string StripTags(string xml)
+    {
+        var builder = new StringBuilder(xml.Length);
+        var insideTag = false;
+        var space = false;
+        foreach (var symbolChar in xml)
+        {
+            if (symbolChar == '<')
+            {
+                insideTag = true;
+                continue;
+            }
+
+            if (symbolChar == '>')
+            {
+                insideTag = false;
+                continue;
+            }
+
+            if (insideTag)
+            {
+                continue;
+            }
+
+            if (char.IsWhiteSpace(symbolChar))
+            {
+                space = true;
+                continue;
+            }
+
+            if (space && builder.Length > 0)
+            {
+                builder.Append(' ');
+            }
+
+            space = false;
+            builder.Append(symbolChar);
+        }
+
+        return builder.ToString();
+    }
+
+    internal sealed class Declaration
+    {
+        public Declaration(SymbolEntryBuilder builder, ISymbol symbol, SyntaxNode syntax, SemanticModel model, string text)
+        {
+            Builder = builder;
+            Symbol = symbol;
+            Syntax = syntax;
+            Model = model;
+            Text = text;
+        }
+
+        public string Id => Builder.Id;
+
+        public SymbolEntryBuilder Builder { get; }
+
+        public ISymbol Symbol { get; }
+
+        public SyntaxNode Syntax { get; }
+
+        public SemanticModel Model { get; }
+
+        /// <summary>The declaration text, hashed so a change is visible without a full diff.</summary>
+        public string Text { get; }
+    }
+}
+
+/// <summary>Turns a configured language version name into the Roslyn enum value.</summary>
+public static class LanguageVersionEx
+{
+    public static LanguageVersion Parse(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return LanguageVersion.Latest;
+        }
+
+        var normalized = value!.Trim();
+        if (normalized.StartsWith("C#", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized.Substring(2).Trim();
+        }
+
+        if (normalized.StartsWith("ISO-", StringComparison.OrdinalIgnoreCase))
+        {
+            return LanguageVersion.Default;
+        }
+
+        // "11.0" and "11" both name C# 11. A newer number than the Roslyn build knows falls back to
+        // the newest version, which is the behaviour of the compiler property itself.
+        var numeric = normalized.Replace(".", string.Empty);
+        int major;
+        if (int.TryParse(numeric, NumberStyles.Integer, CultureInfo.InvariantCulture, out major))
+        {
+            var name = "CSharp" + major.ToString(CultureInfo.InvariantCulture);
+            LanguageVersion version;
+            if (Enum.TryParse(name, true, out version))
+            {
+                return version;
+            }
+
+            return LanguageVersion.Latest;
+        }
+
+        LanguageVersion parsed;
+        if (Enum.TryParse(normalized, true, out parsed))
+        {
+            return parsed;
+        }
+
+        return LanguageVersion.Latest;
+    }
+}

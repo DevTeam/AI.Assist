@@ -1,0 +1,24 @@
+using System.Collections.Generic;
+using AI.Assist.Abstractions;
+
+namespace AI.Assist.Core;
+
+/// <summary>The result of indexing one project, before it is written to disk.</summary>
+public sealed class IndexResult
+{
+    public string Project { get; set; } = string.Empty;
+
+    public string ProjectPath { get; set; } = string.Empty;
+
+    public string Role { get; set; } = "src";
+
+    public string Fingerprint { get; set; } = string.Empty;
+
+    public string Revision { get; set; } = string.Empty;
+
+    public List<SymbolEntry> Symbols { get; } = new List<SymbolEntry>();
+
+    public List<FileCard> Files { get; } = new List<FileCard>();
+
+    public List<string> Diagnostics { get; } = new List<string>();
+}

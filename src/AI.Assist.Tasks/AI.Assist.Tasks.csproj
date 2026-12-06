@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>AI.Assist.Tasks</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId).Tasks</PackageId>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
+        <!--
+        A task assembly is loaded by MSBuild, which already carries Microsoft.Build.* of its own
+        version. PrivateAssets keeps this reference out of the package, so the task binds to the
+        hosting MSBuild instead of shipping a second copy of its framework.
+        -->
+        <PackageReference Include="Microsoft.Build.Utilities.Core" Version="16.11.0">
+            <PrivateAssets>all</PrivateAssets>
+            <ExcludeAssets>runtime</ExcludeAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.Build.Framework" Version="16.11.0">
+            <PrivateAssets>all</PrivateAssets>
+            <ExcludeAssets>runtime</ExcludeAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(AnalyzerRoslynPackageVersion)"/>
+        <!--
+        Roslyn is shipped next to the task: the task loader probes its own directory first, so a
+        package that carries its compiler never binds to a different one the host happens to have.
+        -->
+    </ItemGroup>
+
+</Project>

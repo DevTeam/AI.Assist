@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <RootNamespace>AI.Assist.Cli</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>true</IsPackable>
+        <PackAsTool>true</PackAsTool>
+        <ToolCommandName>ai-assist</ToolCommandName>
+        <PackageId>$(BasePackageId).Cli</PackageId>
+        <Description>Command line of AI.Assist: install the agent guidance, publish the code map snapshot and verify that it is fresh.</Description>
+        <RollForward>Major</RollForward>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <PackageReference Include="System.CommandLine" Version="3.0.0"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The guidance the tool installs is embedded, so an install never needs the repository. -->
+        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\SKILL.md" LogicalName="ai-assist/skills/code-map/SKILL.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\format.md" LogicalName="ai-assist/skills/code-map/references/format.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\protocol.md" LogicalName="ai-assist/skills/code-map/references/protocol.md"/>
+    </ItemGroup>
+
+</Project>

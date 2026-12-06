@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using AI.Assist.Abstractions;
+using AI.Assist.Core;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+
+namespace AI.Assist.Tasks;
+
+/// <summary>
+/// Writes the code map of one project into <c>obj/ai/&lt;Project&gt;</c>. Everything it needs comes
+/// from MSBuild item and property values, so the task never guesses a path or a reference.
+/// It runs on a normal build and on the design-time builds an IDE performs while a person types, and
+/// it skips the work when the inputs of the map have not changed.
+/// </summary>
+public sealed class IndexTask : Task
+{
+    [Required]
+    public string ProjectName { get; set; } = string.Empty;
+
+    [Required]
+    public string ProjectPath { get; set; } = string.Empty;
+
+    [Required]
+    public string RepositoryRoot { get; set; } = string.Empty;
+
+    [Required]
+    public string WorkDirectory { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The intermediate directory of the project. A file generated there is skipped, because the map
+    /// describes the code a person writes, not what the build derives from it.
+    /// </summary>
+    public string IntermediateDirectory { get; set; } = string.Empty;
+
+    [Required]
+    public ITaskItem[] Sources { get; set; } = Array.Empty<ITaskItem>();
+
+    public ITaskItem[] References { get; set; } = Array.Empty<ITaskItem>();
+
+    public ITaskItem[] ProjectReferences { get; set; } = Array.Empty<ITaskItem>();
+
+    public ITaskItem[] ConfigurationFiles { get; set; } = Array.Empty<ITaskItem>();
+
+    public string DefineConstants { get; set; } = string.Empty;
+
+    public string LangVersion { get; set; } = "latest";
+
+    /// <summary>The MSBuild <c>OutputType</c>, so a top-level program is not reported as an error.</summary>
+    public string OutputType { get; set; } = "Library";
+
+    public string Revision { get; set; } = string.Empty;
+
+    public string GeneratorVersion { get; set; } = string.Empty;
+
+    /// <summary>src, test, docs or other. A test project gets compact cards and no reverse edges.</summary>
+    public string Role { get; set; } = "src";
+
+    /// <summary>
+    /// True for a design-time build: the IDE asked for a map of code that may not compile yet, so the
+    /// compiler errors are not reported as warnings and a partial map is still useful.
+    /// </summary>
+    public bool DesignTime { get; set; }
+
+    /// <summary>When true the task reports the work it would do and writes nothing.</summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>Set when the map was already up to date and nothing was written.</summary>
+    [Output]
+    public bool UpToDate { get; private set; }
+
+    [Output]
+    public ITaskItem[] Diagnostics { get; private set; } = Array.Empty<ITaskItem>();
+
+    [Output]
+    public ITaskItem? ManifestPath { get; private set; }
+
+    public override bool Execute()
+    {
+        try
+        {
+            var request = BuildRequest();
+            if (DryRun)
+            {
+                Log.LogMessage(MessageImportance.High, "AI.Assist: would index {0} ({1} sources) into {2}", ProjectName, request.SourceFiles.Count, WorkDirectory);
+                return true;
+            }
+
+            var generatorVersion = string.IsNullOrEmpty(GeneratorVersion) ? "0.0.0" : GeneratorVersion;
+            ProjectManifest? existing;
+            if (IndexCache.IsUpToDate(WorkDirectory, request, generatorVersion, new FingerprintBuilder(), out existing))
+            {
+                UpToDate = true;
+                ManifestPath = new TaskItem(Path.Combine(WorkDirectory, MapSchema.ProjectManifestFileName));
+                Log.LogMessage(
+                    MessageImportance.Low,
+                    "AI.Assist: map of {0} is up to date ({1} files, {2} symbols)",
+                    ProjectName,
+                    existing!.Files,
+                    existing.Symbols);
+                return true;
+            }
+
+            var indexer = new ProjectIndexer(new FingerprintBuilder());
+            var result = indexer.Index(request, CancellationToken.None);
+            var writer = new MapWriter();
+            var manifest = writer.Write(WorkDirectory, result, generatorVersion);
+
+            var items = new List<ITaskItem>();
+            foreach (var diagnostic in result.Diagnostics)
+            {
+                // A design-time build works on code that is being typed; reporting every error of a
+                // half-written method would flood the error list of the IDE.
+                if (!DesignTime)
+                {
+                    Log.LogWarning("AI.Assist: {0}", diagnostic);
+                }
+
+                items.Add(new TaskItem(diagnostic));
+            }
+
+            Diagnostics = items.ToArray();
+            ManifestPath = new TaskItem(Path.Combine(WorkDirectory, MapSchema.ProjectManifestFileName));
+
+            Log.LogMessage(
+                MessageImportance.Low,
+                "AI.Assist: {0}: {1} files, {2} symbols, fingerprint {3}{4}",
+                ProjectName,
+                manifest.Files,
+                manifest.Symbols,
+                manifest.Fingerprint,
+                DesignTime ? " (design-time)" : string.Empty);
+
+            return true;
+        }
+        catch (IOException exception)
+        {
+            // A build that runs while another one writes the same directory is not a reason to fail
+            // the compilation: the next build of the IDE will write the map.
+            Log.LogMessage(MessageImportance.Low, "AI.Assist: {0} skipped, the map is busy: {1}", ProjectName, exception.Message);
+            return true;
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            Log.LogMessage(MessageImportance.Low, "AI.Assist: {0} skipped, the map is locked: {1}", ProjectName, exception.Message);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Log.LogError("AI.Assist: indexing {0} failed: {1}", ProjectName, exception.Message);
+            return false;
+        }
+    }
+
+    private IndexRequest BuildRequest()
+    {
+        var request = new IndexRequest
+        {
+            ProjectName = ProjectName,
+            ProjectPath = MapPaths.Normalize(ProjectPath),
+            BaseDirectory = RepositoryRoot,
+            IntermediateDirectory = IntermediateDirectory,
+            LanguageVersion = LangVersion,
+            OutputType = OutputType,
+            Revision = Revision,
+            GeneratorVersion = GeneratorVersion,
+            Role = string.IsNullOrEmpty(Role) ? MapRoles.Source : Role
+        };
+
+        foreach (var source in Sources)
+        {
+            if (source != null && !string.IsNullOrEmpty(source.ItemSpec))
+            {
+                request.SourceFiles.Add(source.GetMetadata("FullPath"));
+            }
+        }
+
+        foreach (var reference in References)
+        {
+            // Only a file reference can be read by Roslyn. A reference without a path is a framework
+            // assembly resolved by the compiler itself and is not part of the map.
+            var path = reference.GetMetadata("FullPath");
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                request.ReferencePaths.Add(path);
+            }
+        }
+
+        foreach (var project in ProjectReferences)
+        {
+            var assemblyName = project.GetMetadata("AssemblyName");
+            if (string.IsNullOrEmpty(assemblyName))
+            {
+                assemblyName = project.GetMetadata("Filename");
+            }
+
+            if (!string.IsNullOrEmpty(assemblyName))
+            {
+                request.ProjectReferenceAssemblies.Add(assemblyName);
+            }
+        }
+
+        foreach (var file in ConfigurationFiles)
+        {
+            var path = file.GetMetadata("FullPath");
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                request.ConfigurationFiles.Add(path);
+            }
+        }
+
+        foreach (var define in DefineConstants.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = define.Trim();
+            if (trimmed.Length > 0)
+            {
+                request.PreprocessorSymbols.Add(trimmed);
+            }
+        }
+
+        return request;
+    }
+}

@@ -1,0 +1,41 @@
+<Solution>
+  <Folder Name="/agent-context/">
+    <File Path="agent-context/AGENTS.md" />
+    <File Path="agent-context/skills/code-map/SKILL.md" />
+    <File Path="agent-context/skills/code-map/references/format.md" />
+    <File Path="agent-context/skills/code-map/references/protocol.md" />
+  </Folder>
+  <Folder Name="/solution/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="build.cmd" />
+    <File Path="build.sh" />
+    <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <File Path="src/Directory.Build.props" />
+    <Project Path="src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj" />
+    <Project Path="src/AI.Assist.Cli/AI.Assist.Cli.csproj" />
+    <Project Path="src/AI.Assist.Core/AI.Assist.Core.csproj" />
+    <Project Path="src/AI.Assist.Tasks/AI.Assist.Tasks.csproj" />
+    <Project Path="src/AI.Assist.Toolbox/AI.Assist.Toolbox.csproj" />
+    <Project Path="src/AI.Assist/AI.Assist.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <File Path="tests/Directory.Build.props" />
+    <Project Path="tests/AI.Assist.Tests/AI.Assist.Tests.csproj" />
+  </Folder>
+  <!--
+  The samples are not a part of this solution on purpose: they consume the task from this build output,
+  and a solution build would rebuild that assembly while the sample build has it loaded. Build them with
+  samples/Sample.slnx.
+  -->
+  <Folder Name="/samples/">
+    <File Path="samples/Directory.Build.props" />
+    <File Path="samples/Sample.slnx" />
+  </Folder>
+  <Project Path="build/build.csproj" />
+</Solution>

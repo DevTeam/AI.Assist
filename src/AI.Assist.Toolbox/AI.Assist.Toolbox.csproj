@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>AI.Assist.Toolbox</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId).Toolbox</PackageId>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\SKILL.md" LogicalName="ai-assist/skills/code-map/SKILL.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\*.md" LogicalName="ai-assist/skills/code-map/references/%(Filename)%(Extension)"/>
+    </ItemGroup>
+
+</Project>

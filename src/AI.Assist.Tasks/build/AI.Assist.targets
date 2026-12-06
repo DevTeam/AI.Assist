@@ -1,0 +1,113 @@
+<Project>
+
+    <!--
+    Turns the code map on for a project. The map is build output: it lands in obj/ai/<Project> and is
+    never part of a commit. The task runs after a normal build and after the design-time build an IDE
+    performs while a person edits, and it skips the work when the inputs have not changed, so staying
+    open in an IDE keeps the map current at the cost of a hash of the sources. Publishing the snapshot
+    into .ai/ is explicit (dotnet ai-assist publish) unless AI_AssistPublishOnBuild is set.
+    -->
+
+    <PropertyGroup>
+        <AI_AssistEnabled Condition="'$(AI_AssistEnabled)' == ''">true</AI_AssistEnabled>
+        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai\$(MSBuildProjectName)</AI_AssistWorkDirectory>
+
+        <!--
+        The map is written during a normal build and during the design-time builds an IDE runs while a
+        person types, but the task skips its work when the inputs of the map have not changed. A
+        repository that wants .ai/ refreshed after every build sets AI_AssistPublishOnBuild to true;
+        the default keeps a build from touching tracked files.
+        -->
+        <AI_AssistDesignTime Condition="'$(DesignTimeBuild)' == 'true'">true</AI_AssistDesignTime>
+        <AI_AssistDesignTime Condition="'$(AI_AssistDesignTime)' == ''">false</AI_AssistDesignTime>
+        <AI_AssistPublishOnBuild Condition="'$(AI_AssistPublishOnBuild)' == ''">false</AI_AssistPublishOnBuild>
+
+        <!-- A failed map must never break a build: the map is a convenience, the code is the product. -->
+        <AI_AssistContinueOnError Condition="'$(AI_AssistContinueOnError)' == ''">true</AI_AssistContinueOnError>
+
+        <!--
+        A consumer gets the task from the package next to this file. A repository build sets the
+        AI_AssistRepositoryLayout property and points it at its own build output, so one targets file
+        serves both. The path is computed in the targets and not in Directory.Build.props, and without
+        relying on $(Configuration): a design-time build of an IDE often runs with it empty.
+        -->
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND Exists('$(MSBuildThisFileDirectory)..\tasks\netstandard2.0\AI.Assist.Tasks.dll')">$(MSBuildThisFileDirectory)..\tasks\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(Configuration)' != '' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Debug\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Debug\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Release\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Release\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true'">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+    </PropertyGroup>
+
+    <UsingTask
+        TaskName="AI.Assist.Tasks.IndexTask"
+        AssemblyFile="$(AI_AssistTasksAssembly)"
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistTasksAssembly)' != ''"/>
+
+    <UsingTask
+        TaskName="AI.Assist.Tasks.PublishTask"
+        AssemblyFile="$(AI_AssistTasksAssembly)"
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistTasksAssembly)' != ''"/>
+
+    <Target
+        Name="AI_AssistIndex"
+        AfterTargets="CoreCompile;CompileDesignTime"
+        Condition="'$(AI_AssistEnabled)' == 'true'"
+        Inputs="@(Compile);@(AI_AssistConfigurationFile);$(MSBuildProjectFullPath)"
+        Outputs="$(AI_AssistWorkDirectory)\manifest.json">
+
+        <Error
+            Condition="'$(AI_AssistTasksAssembly)' == ''"
+            Text="AI.Assist: the task assembly was not found. Add the AI.Assist package or set the AI_AssistTasksAssembly property."/>
+
+        <ItemGroup>
+            <AI_AssistConfigurationFile Include="$(MSBuildProjectFullPath)"/>
+            <AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot)Directory.Build.props" Condition="Exists('$(AI_AssistRepositoryRoot)Directory.Build.props')"/>
+            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)\Directory.Build.props" Condition="Exists('$(MSBuildProjectDirectory)\Directory.Build.props')"/>
+            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)\.editorconfig" Condition="Exists('$(MSBuildProjectDirectory)\.editorconfig')"/>
+            <AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot).editorconfig" Condition="Exists('$(AI_AssistRepositoryRoot).editorconfig')"/>
+        </ItemGroup>
+
+        <IndexTask
+            ProjectName="$(MSBuildProjectName)"
+            ProjectPath="$([MSBuild]::MakeRelative('$(AI_AssistRepositoryRoot)', '$(MSBuildProjectFullPath)'))"
+            RepositoryRoot="$(AI_AssistRepositoryRoot)"
+            WorkDirectory="$(AI_AssistWorkDirectory)"
+            IntermediateDirectory="$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)"
+            Sources="@(Compile)"
+            References="@(ReferencePath)"
+            ProjectReferences="@(ProjectReference)"
+            ConfigurationFiles="@(AI_AssistConfigurationFile)"
+            DefineConstants="$(DefineConstants)"
+            LangVersion="$(LangVersion)"
+            OutputType="$(OutputType)"
+            Revision="$(AI_AssistRevision)"
+            GeneratorVersion="$(AI_AssistGeneratorVersion)"
+            Role="$(AI_AssistProjectRole)"
+            DesignTime="$(AI_AssistDesignTime)"
+            ContinueOnError="$(AI_AssistContinueOnError)">
+            <Output TaskParameter="Diagnostics" ItemName="AI_AssistDiagnostic"/>
+            <Output TaskParameter="ManifestPath" PropertyName="AI_AssistManifestPath"/>
+            <Output TaskParameter="UpToDate" PropertyName="AI_AssistUpToDate"/>
+        </IndexTask>
+
+        <Message Importance="low" Text="AI.Assist: map of $(MSBuildProjectName) is at $(AI_AssistManifestPath)"/>
+    </Target>
+
+    <!--
+    Optional: refresh the committed snapshot in .ai/ as part of a build, so an agent that works in
+    the same directory as the IDE always reads the map of the code as it is now. Every project writes
+    the same snapshot; the content is sorted, so repeated writes do not churn the files.
+    -->
+    <Target
+        Name="AI_AssistPublishSnapshot"
+        AfterTargets="AI_AssistIndex"
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistPublishOnBuild)' == 'true' AND '$(AI_AssistUpToDate)' != 'true'">
+
+        <PublishTask
+            RepositoryRoot="$(AI_AssistRepositoryRoot)"
+            Revision="$(AI_AssistRevision)"
+            GeneratorVersion="$(AI_AssistGeneratorVersion)"
+            ContinueOnError="true"/>
+    </Target>
+
+</Project>

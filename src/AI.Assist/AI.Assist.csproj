@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>AI.Assist</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId)</PackageId>
+        <Description>$(Description) Add this package to a project to write its code map into obj/ai/ after a build, then publish the snapshot with the ai-assist tool.</Description>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- The package carries no code of its own: it delivers the task, its library and the targets. -->
+        <ProjectReference Include="..\AI.Assist.Tasks\AI.Assist.Tasks.csproj" PrivateAssets="all"/>
+        <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj" PrivateAssets="all"/>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\AI.Assist.Tasks\build\AI.Assist.targets" Pack="true" PackagePath="build\AI.Assist.targets" Visible="false"/>
+        <None Include="..\AI.Assist.Tasks\build\AI.Assist.targets" Pack="true" PackagePath="buildTransitive\AI.Assist.targets" Visible="false"/>
+
+        <None Include="..\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
+        <None Include="..\AI.Assist.Core\bin\$(Configuration)\netstandard2.0\AI.Assist.Core.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
+        <None Include="..\AI.Assist.Abstractions\bin\$(Configuration)\netstandard2.0\AI.Assist.Abstractions.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
+    </ItemGroup>
+
+    <!--
+    The path filled in for a consumer: the targets read AI_AssistTasksAssembly from here, so a
+    package reference and a repository build share one code path.
+    -->
+    <PropertyGroup>
+        <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage)</TargetsForTfmSpecificContentInPackage>
+    </PropertyGroup>
+
+</Project>
