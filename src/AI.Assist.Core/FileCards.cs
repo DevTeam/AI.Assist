@@ -32,6 +32,7 @@ public static class FileCards
         // Symbols per file, so a card can say how much of the project a file carries.
         var publicCount = new Dictionary<string, int>(StringComparer.Ordinal);
         var summaryByFile = new Dictionary<string, string>(StringComparer.Ordinal);
+        var summaryIsExported = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var symbol in symbols)
         {
             int count;
@@ -43,10 +44,20 @@ public static class FileCards
 
             publicCount[symbol.File] = count;
 
-            // The first documented type of the file describes it; a member summary never wins over a type.
-            if (symbol.IsType && !string.IsNullOrEmpty(symbol.Documentation) && !summaryByFile.ContainsKey(symbol.File))
+            // The documented type of the file describes it; a member summary never wins over a type.
+            // A documented public type wins over an internal one, because the card answers what the
+            // file contributes to its consumers, not what its helpers do.
+            if (!symbol.IsType || string.IsNullOrEmpty(symbol.Documentation))
+            {
+                continue;
+            }
+
+            bool exported;
+            summaryIsExported.TryGetValue(symbol.File, out exported);
+            if (!summaryByFile.ContainsKey(symbol.File) || (symbol.IsExported && !exported))
             {
                 summaryByFile[symbol.File] = symbol.Documentation;
+                summaryIsExported[symbol.File] = symbol.IsExported;
             }
         }
 

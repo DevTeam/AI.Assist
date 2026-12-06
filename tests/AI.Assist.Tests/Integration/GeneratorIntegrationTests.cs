@@ -126,6 +126,26 @@ public class GeneratorIntegrationTests
     }
 
     [Fact]
+    public void ShouldFollowAnEditOfAComment()
+    {
+        using var run = CreateRun();
+        run.MapText(MapSchema.SymbolsFileName).ShouldNotContain("A customer of the shop.");
+
+        // A comment is written before the code it explains: the map of an unsaved buffer has to carry
+        // it, or a person documenting a member sees no change until a build.
+        run.Update(editor => editor.Replace(
+            LineFile,
+            "/// <summary>One line of an order.</summary>",
+            "/// <summary>A customer of the shop.</summary>\n/// <remarks>Named by the <see cref=\"Order\"/> it places.</remarks>"));
+
+        var symbols = run.MapText(MapSchema.SymbolsFileName);
+        symbols.ShouldContain("A customer of the shop. Remarks: Named by the Order it places.");
+
+        var line = MapWriter.Read(run.WorkDirectory).Symbols.Single(symbol => symbol.Id == "T:Sample.Core.Line");
+        line.Dependencies.ShouldContain("T:Sample.Core.Order");
+    }
+
+    [Fact]
     public void ShouldFollowAnEditOfADeclaration()
     {
         using var run = CreateRun();

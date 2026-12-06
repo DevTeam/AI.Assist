@@ -7,7 +7,7 @@ namespace AI.Assist.Core;
 /// <summary>One declaration after the projects of the solution have been merged.</summary>
 public sealed class SolutionSymbol
 {
-    public SolutionSymbol(string id, string project, string file, string signature, string kind, string span, string[] declaredHere, string[] usedBy)
+    public SolutionSymbol(string id, string project, string file, string signature, string kind, string span, string documentation, string[] declaredHere, string[] usedBy)
     {
         Id = id;
         Project = project;
@@ -15,6 +15,7 @@ public sealed class SolutionSymbol
         Signature = signature;
         Kind = kind;
         Span = span;
+        Documentation = documentation;
         DeclaredHere = declaredHere;
         UsedBy = usedBy;
     }
@@ -30,6 +31,9 @@ public sealed class SolutionSymbol
     public string Kind { get; }
 
     public string Span { get; }
+
+    /// <summary>What the declaration does, as its comment says it, for the rendered map.</summary>
+    public string Documentation { get; }
 
     /// <summary>Projects that declare a declaration with this id; more than one for a shared file.</summary>
     public string[] DeclaredHere { get; }

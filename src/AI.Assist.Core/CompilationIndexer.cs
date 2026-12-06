@@ -99,11 +99,23 @@ public sealed class CompilationIndexer
         var nameIndex = SymbolEdges.BuildNameIndex(ids);
         var projectAssemblies = new List<string>(request.ProjectReferenceAssemblies);
         projectAssemblies.Sort(StringComparer.OrdinalIgnoreCase);
+        var knownIds = new HashSet<string>(ids, StringComparer.Ordinal);
         var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var declaration in declarations)
         {
             var found = new HashSet<string>(StringComparer.Ordinal);
             SymbolEdges.CollectReferences(declaration.Syntax, declaration.Model, nameIndex, projectAssemblies, found);
+
+            // A <see cref="..."/> is a statement about the code as binding cannot see it: the text names
+            // a declaration a reader has to open next, even when no identifier of the body does.
+            foreach (var reference in declaration.Documentation.References)
+            {
+                if (IsDocumentedEdge(declaration.Model.Compilation, reference, knownIds, projectAssemblies))
+                {
+                    found.Add(reference);
+                }
+            }
+
             found.Remove(declaration.Id);
 
             // The scan already dropped a symbol of a framework or a package assembly, so every id
@@ -174,6 +186,45 @@ public sealed class CompilationIndexer
         return result;
     }
 
+    /// <summary>
+    /// True when a documentation reference points at a declaration of the map or of a project
+    /// reference. A cref may name a framework type, a package type or nothing at all; an edge to such
+    /// a declaration would only make the map claim a neighbour it cannot describe.
+    /// </summary>
+    private static bool IsDocumentedEdge(
+        Compilation compilation,
+        string id,
+        HashSet<string> knownIds,
+        IReadOnlyCollection<string> projectAssemblies)
+    {
+        if (knownIds.Contains(id))
+        {
+            return true;
+        }
+
+        if (projectAssemblies.Count == 0 || id.Length < 3 || id[0] == '!')
+        {
+            return false;
+        }
+
+        var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, compilation);
+        var assembly = symbol?.OriginalDefinition.ContainingAssembly?.Name;
+        if (string.IsNullOrEmpty(assembly))
+        {
+            return false;
+        }
+
+        foreach (var name in projectAssemblies)
+        {
+            if (string.Equals(name, assembly, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The text of a source the compilation holds, or <c>null</c> for a file it does not.</summary>
     private static string? TextOf(IReadOnlyDictionary<string, string> texts, string path)
     {
@@ -208,7 +259,7 @@ public sealed class CompilationIndexer
                            || accessibility == Accessibility.ProtectedOrInternal;
             result.Add(new FileSymbolInfo(
                 declaration.Builder.File,
-                declaration.Builder.Documentation,
+                declaration.Documentation.Summary,
                 declaration.Symbol is INamedTypeSymbol,
                 exported));
         }
@@ -353,6 +404,7 @@ public sealed class CompilationIndexer
             lineSpan.EndLinePosition.Line + 1,
             lineSpan.EndLinePosition.Character + 1);
 
+        var documentation = DocumentationReader.Read(symbol, model.Compilation, CancellationToken.None);
         var builder = new SymbolEntryBuilder(id!, SymbolFormat.KindOf(symbol), relativePath, project)
         {
             Name = symbol.Name,
@@ -360,11 +412,11 @@ public sealed class CompilationIndexer
             Signature = Compact(SymbolFormat.Signature, symbol),
             Accessibility = AccessibilityText(symbol.DeclaredAccessibility),
             Span = span,
-            Documentation = DocumentationSummary(symbol),
+            Documentation = documentation.Render(),
             IsObsolete = IsObsolete(symbol)
         };
 
-        declarations.Add(new Declaration(builder, symbol, syntax, model, syntax.ToFullString()));
+        declarations.Add(new Declaration(builder, symbol, syntax, model, syntax.ToFullString(), documentation));
     }
 
     private static bool IsObsolete(ISymbol symbol)
@@ -438,75 +490,16 @@ public sealed class CompilationIndexer
         }
     }
 
-    /// <summary>The first sentence of the XML summary of a symbol, without markup.</summary>
-    private static string DocumentationSummary(ISymbol symbol)
-    {
-        var xml = symbol.GetDocumentationCommentXml(expandIncludes: false, cancellationToken: CancellationToken.None);
-        if (string.IsNullOrEmpty(xml))
-        {
-            return string.Empty;
-        }
-
-        var text = StripTags(xml!).Trim();
-        if (text.Length <= 200)
-        {
-            return text;
-        }
-
-        return text.Substring(0, 197) + "...";
-    }
-
-    private static string StripTags(string xml)
-    {
-        var builder = new StringBuilder(xml.Length);
-        var insideTag = false;
-        var space = false;
-        foreach (var symbolChar in xml)
-        {
-            if (symbolChar == '<')
-            {
-                insideTag = true;
-                continue;
-            }
-
-            if (symbolChar == '>')
-            {
-                insideTag = false;
-                continue;
-            }
-
-            if (insideTag)
-            {
-                continue;
-            }
-
-            if (char.IsWhiteSpace(symbolChar))
-            {
-                space = true;
-                continue;
-            }
-
-            if (space && builder.Length > 0)
-            {
-                builder.Append(' ');
-            }
-
-            space = false;
-            builder.Append(symbolChar);
-        }
-
-        return builder.ToString();
-    }
-
     internal sealed class Declaration
     {
-        public Declaration(SymbolEntryBuilder builder, ISymbol symbol, SyntaxNode syntax, SemanticModel model, string text)
+        public Declaration(SymbolEntryBuilder builder, ISymbol symbol, SyntaxNode syntax, SemanticModel model, string text, DocumentationInfo documentation)
         {
             Builder = builder;
             Symbol = symbol;
             Syntax = syntax;
             Model = model;
             Text = text;
+            Documentation = documentation;
         }
 
         public string Id => Builder.Id;
@@ -521,6 +514,9 @@ public sealed class CompilationIndexer
 
         /// <summary>The declaration text, hashed so a change is visible without a full diff.</summary>
         public string Text { get; }
+
+        /// <summary>The comment of the declaration, which also names the declarations a reader may follow.</summary>
+        public DocumentationInfo Documentation { get; }
     }
 }
 

@@ -27,11 +27,35 @@ One declaration per line.
 | `accessibility` | `public`, `internal`, `protected`, `private` and their combinations. |
 | `file`, `span` | Source file and 1-based `line:column-line:column`. |
 | `project` | Project that declares the symbol. |
-| `dependencies` | Ids of declarations of the same solution this one refers to. |
+| `dependencies` | Ids of declarations of the same solution this one refers to, including the ones its XML comment links with `cref`. |
 | `usedBy` | Ids that refer to this declaration. Empty in test projects. |
-| `documentation` | First sentence of the XML summary, markup removed. |
+| `documentation` | The comment of the declaration as one description: the summary, then the labelled parts a reader would otherwise open the file for. Empty when the declaration is undocumented. |
 | `isObsolete` | The declaration carries `[Obsolete]`. |
 | `hash` | SHA256 of the declaration text, so a change is visible without a diff. |
+
+### `documentation`
+
+A declaration that only carries a `<summary>` stores exactly that sentence. Every other part is
+appended with a label, so a model reads the meaning of a member without the XML that documents it:
+
+```text
+Formats an order. Params: order — The order to print. Returns: The text of the order. Throws: ArgumentNullException — When order is null.
+```
+
+| Part | Label |
+|---|---|
+| `<param>` | `Params: name — text`, several joined by `;` |
+| `<typeparam>` | `Type params: name — text` |
+| `<returns>` | `Returns: text` |
+| `<value>` | `Value: text` |
+| `<exception>` | `Throws: Type — text` |
+| `<remarks>` | `Remarks: text` |
+| `<example>` | `Example: text` |
+
+Whitespace is collapsed, entities are decoded, `<see cref="..."/>` shows the simple name of the
+declaration it names and `<paramref>`/`<typeparamref>` show the parameter. `<inheritdoc/>` is resolved
+to the overridden or implemented member before the text is taken, so the field never says
+`inheritdoc`. A description is cut at 500 characters and a cut one ends with `...`.
 
 ## `.ai/files.ndjson`
 
@@ -40,5 +64,5 @@ One declaration per line.
 | `path`, `project`, `role` | Location and role: `src`, `test`, `docs`. |
 | `sha256`, `bytes`, `lines` | Content identity and size. |
 | `publicSymbols` | Number of public and protected declarations in the file. |
-| `summary` | Summary of the main type of the file. |
+| `summary` | Summary of the documented public type of the file, so a card says what the file is for. |
 | `head` | First line that carries code, for a quick recognition. |

@@ -15,6 +15,14 @@ where a declaration is, what it depends on, and who uses it.
    Filter it by `file` or by `id` instead of listing a folder.
 3. The source file at `span` — the map never contains bodies.
 
+## Prefer the comment to the code
+
+`documentation` is the comment of the declaration, not its body: a summary, then the parameters, the
+result and the exceptions a caller has to know, and the declarations its `cref` links name. Read it
+before opening a file, and follow a `cref` through its edge in `dependencies` instead of searching
+for the name. A declaration without a comment is described by nothing but its signature — that is a
+gap in the sources, not in the map.
+
 Read [the format](references/format.md) for the meaning of each field, and
 [the protocol](references/protocol.md) for what to do when the map is stale or missing.
 

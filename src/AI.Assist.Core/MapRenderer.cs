@@ -105,7 +105,15 @@ public sealed class MapRenderer
                     lines.Add(string.Empty);
                 }
 
-                lines.Add("- `" + Escape(symbol.Id) + "` — " + Escape(symbol.Signature) + " — " + Escape(symbol.File) + ":" + Escape(symbol.Span));
+                var line = "- `" + Escape(symbol.Id) + "` — " + Escape(symbol.Signature) + " — " + Escape(symbol.File) + ":" + Escape(symbol.Span);
+                if (symbol.Documentation.Length > 0)
+                {
+                    // The comment is the cheapest answer to "is this the type I need", so the map carries
+                    // it next to the signature; a type without a comment keeps a short line.
+                    line += " — " + Escape(Trim(symbol.Documentation));
+                }
+
+                lines.Add(line);
                 entries++;
             }
 
@@ -134,6 +142,14 @@ public sealed class MapRenderer
 
     private static bool IsExported(string accessibility) =>
         accessibility == "public" || accessibility == "protected" || accessibility == "protected internal";
+
+    /// <summary>The first sentence of a description, so one type keeps one line of the map.</summary>
+    private static string Trim(string documentation)
+    {
+        var end = documentation.IndexOf(". ", StringComparison.Ordinal);
+        var sentence = end > 0 ? documentation.Substring(0, end + 1) : documentation;
+        return sentence.Length <= 200 ? sentence : sentence.Substring(0, 197) + "...";
+    }
 
     private static void AppendTests(StringBuilder builder, SolutionMap map)
     {

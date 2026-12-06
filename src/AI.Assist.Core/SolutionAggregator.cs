@@ -107,6 +107,7 @@ public sealed class SolutionAggregator
                 first.Signature,
                 first.Kind,
                 first.Span,
+                first.Documentation,
                 declaring.ToArray(),
                 usedBy.ToArray()));
         }
