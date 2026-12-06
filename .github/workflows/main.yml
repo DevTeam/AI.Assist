@@ -1,0 +1,81 @@
+name: AI.Assist check
+
+on:
+  push:
+    branches: [ master ]
+    paths-ignore: &docs
+      - 'README.md'
+      - 'LICENSE'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+  pull_request:
+    paths-ignore: *docs
+  workflow_dispatch:
+
+# A newer push to a branch or a pull request cancels its older run; every master commit is checked.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  # One job, because the steps are cheap and each one proves a part of the contract:
+  # the solution builds, the tests pass, a consumer project gets its map, and the packages pack.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Build the solution
+        run: dotnet run --project ./build -c Release -- compile
+
+      - name: Test
+        run: dotnet run --project ./build -c Release -- test
+
+      # The sample is a consumer of the tool: a plain dotnet build of it has to write a map.
+      - name: Check the sample consumer
+        run: dotnet run --project ./build -c Release -- sample
+
+      - name: Pack
+        run: dotnet run --project ./build -c Release -- pack
+
+      # The repository version lives in Directory.Build.props, so the check reads it instead of
+      # repeating it here.
+      - name: Validate packages
+        shell: pwsh
+        run: |
+          [xml] $props = Get-Content -LiteralPath Directory.Build.props
+          $version = $props.Project.PropertyGroup.InternalVersion
+          ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $version
+
+      - name: Save NuGet packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: .packages/*.nupkg
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

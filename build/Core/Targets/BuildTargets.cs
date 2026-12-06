@@ -5,13 +5,21 @@ class BuildTarget(Settings settings, Commands commands, Env env, ProcessRunner r
     : IInitializable, ITarget<int>
 {
     public Task InitializeAsync(CancellationToken cancellationToken) =>
-        commands.RegisterAsync(this, "build", "Build the solution", "b");
+        // Not "build": the root command of this build tool is called build as well, and a command
+        // cannot carry the name of its own root.
+        commands.RegisterAsync(this, "compile", "Build the solution", "b");
 
     public Task<int> RunAsync(CancellationToken cancellationToken)
     {
+        var arguments = new List<string>
+        {
+            "build", "AI.Assist.slnx", "-c", settings.Configuration, "-v", "minimal", "--nologo"
+        };
+        arguments.AddRange(settings.VersionProperties());
+
         var result = runner.Run(
             "dotnet",
-            new[] { "build", "AI.Assist.slnx", "-c", settings.Configuration, "-v", "minimal", "--nologo" },
+            arguments,
             env.GetPath(PathType.SolutionDirectory));
 
         result.EnsureSuccess("build");
@@ -47,24 +55,35 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
     public Task InitializeAsync(CancellationToken cancellationToken) =>
         commands.RegisterAsync(this, "pack", "Create NuGet packages", "p");
 
+    // A consumer installs two packages: the targets and the tool. The libraries next to them are the
+    // implementation of both and travel inside them, so they are never packed on their own.
+    private static readonly string[] Packages =
+    {
+        "src/AI.Assist/AI.Assist.csproj",
+        "src/AI.Assist.Cli/AI.Assist.Cli.csproj"
+    };
+
     public Task<int> RunAsync(CancellationToken cancellationToken)
     {
         var root = env.GetPath(PathType.SolutionDirectory);
         var packages = env.GetPath(PathType.PackagesDirectory);
         Directory.CreateDirectory(packages);
 
-        var result = runner.Run(
-            "dotnet",
-            new[]
+        // One project per call: dotnet pack accepts a single project at a time.
+        foreach (var project in Packages)
+        {
+            var arguments = new List<string>
             {
-                "pack", "src/AI.Assist/AI.Assist.csproj", "src/AI.Assist.Cli/AI.Assist.Cli.csproj",
-                "-c", settings.Configuration, "-o", packages, "--nologo"
-            },
-            root);
+                "pack", project, "-c", settings.Configuration, "-o", packages, "--nologo"
+            };
+            arguments.AddRange(settings.VersionProperties());
 
-        result.EnsureSuccess("pack");
-        Console.WriteLine(result.Output.Trim());
-        return Task.FromResult(result.ExitCode);
+            var result = runner.Run("dotnet", arguments, root);
+            result.EnsureSuccess("pack of " + project);
+            Console.WriteLine(result.Output.Trim());
+        }
+
+        return Task.FromResult(0);
     }
 }
 

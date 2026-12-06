@@ -1,0 +1,218 @@
+name: AI.Assist release
+
+on:
+  # Pushing a version tag such as 1.0.0 or 1.0.0-preview.1 builds and packages that commit.
+  # These filters only preselect tags; the "release" job validates the exact version format.
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+  # A manual run builds the version's tag, or the selected branch when the tag does not exist yet.
+  # Publishing is a separate, explicit switch and needs the tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version (1.0.0 or 1.0.0-preview.1); without its tag, builds the selected branch'
+        required: true
+        type: string
+      publish:
+        description: 'Publish the built packages to NuGet.org'
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+# Releases are serialized: two tags never race for the same package ids.
+concurrency:
+  group: nuget-release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  # Resolves the version and the single commit that every other job builds: the version tag's commit,
+  # or the selected branch's commit for a manual build without a tag.
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: release
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          PUBLISH_PACKAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || 'false' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:RELEASE_TAG
+          $publish = $env:PUBLISH_PACKAGES -eq 'true'
+          # Canonical SemVer without a v prefix or build metadata.
+          if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$') {
+            throw "Version must be canonical, such as 1.0.0 or 1.0.0-preview.1, but it is '$version'."
+          }
+          # actions/checkout already has the tag that started a tag push run,
+          # and fetching it again can fail with "would clobber existing tag".
+          $commit = git rev-parse --verify --quiet "refs/tags/${version}^{commit}"
+          if ($LASTEXITCODE -eq 0) {
+            $source = "tag $version"
+          }
+          else {
+            # Exit code 2 means that the remote has no such tag.
+            git ls-remote --exit-code --tags origin "refs/tags/${version}" | Out-Null
+            $tagStatus = $LASTEXITCODE
+            if ($tagStatus -eq 0) {
+              git fetch --no-tags origin "+refs/tags/${version}:refs/tags/${version}"
+              if ($LASTEXITCODE -ne 0) { throw 'Version tag could not be fetched.' }
+              $commit = git rev-parse --verify "refs/tags/${version}^{commit}"
+              if ($LASTEXITCODE -ne 0) { throw 'Tag does not point to a commit.' }
+              $source = "tag $version"
+            }
+            elseif ($tagStatus -eq 2 -and -not $publish) {
+              $commit = $env:GITHUB_SHA
+              $source = "branch $env:GITHUB_REF_NAME (tag $version does not exist)"
+            }
+            elseif ($tagStatus -eq 2) {
+              throw "Tag $version was not found. Publishing requires an existing version tag; push the tag to build and publish it."
+            }
+            else {
+              throw 'Remote tags could not be listed.'
+            }
+          }
+          # The runner ends a pwsh step with "exit $LASTEXITCODE", so a missing tag must not fail it.
+          $global:LASTEXITCODE = 0
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+          "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "Version: $version`n`nSource: $source`n`nCommit: $commit`n`nPublish: $publish" >> $env:GITHUB_STEP_SUMMARY
+
+  # Builds, tests and packs the resolved commit. Pushing a tag only gets the packages ready: publishing
+  # is a separate job that a person starts with the publish switch.
+  pack:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout release sources
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Build and test
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          dotnet run --project ./build -c Release -- compile
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          dotnet run --project ./build -c Release -- test
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+
+      # A consumer sees the package, not the repository: build the sample against the packed targets.
+      - name: Check the sample consumer
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          dotnet run --project ./build -c Release -- sample
+          if ($LASTEXITCODE -ne 0) { throw 'The sample consumer did not get its code map.' }
+
+      - name: Pack
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          dotnet run --project ./build -c Release -- pack
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
+
+      - name: Validate packages
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+        run: ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $env:PACKAGE_VERSION
+
+      - name: Save NuGet packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: .packages/*.nupkg
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  # Publishes the artifact of the pack job without rebuilding it. It runs only when a person asked for
+  # it by hand and the version has a tag, so a tag alone never publishes anything.
+  publish:
+    if: ${{ needs.release.outputs.publish == 'true' }}
+    needs: [ release, pack ]
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages
+
+      - name: Validate release packages
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+        run: ./.github/scripts/Validate-NuGetPackages.ps1 -Directory packages -Version $env:PACKAGE_VERSION
+
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Publish packages
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The tool package goes last: a consumer that finds the targets already published should find
+          # the command that publishes the snapshot next to them.
+          foreach ($id in @('AI.Assist', 'AI.Assist.Cli')) {
+            dotnet nuget push "packages/$id.$env:PACKAGE_VERSION.nupkg" --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $id failed. Already pushed packages remain published; rerun this job to resume." }
+            "Processed $id $env:PACKAGE_VERSION (existing versions skipped)." >> $env:GITHUB_STEP_SUMMARY
+          }
+          "`nRelease commit: $env:RELEASE_COMMIT" >> $env:GITHUB_STEP_SUMMARY

@@ -21,11 +21,16 @@ class SampleTarget(Commands commands, Env env, ProcessRunner runner)
         result.EnsureSuccess("sample build");
         Console.WriteLine(result.Output.Trim());
 
-        var workDirectory = Path.Combine(sample, "obj", "ai", "Sample.Core");
-        var symbols = Path.Combine(workDirectory, "symbols.ndjson");
-        if (!File.Exists(symbols))
+        // The map of a project lands next to that project's obj, not in one shared directory:
+        // AI_AssistWorkDirectory is $(BaseIntermediateOutputPath)ai\$(MSBuildProjectName).
+        var mapDirectory = Path.Combine(sample, "Sample.Core", "obj", "ai");
+        var symbols = Directory.Exists(mapDirectory)
+            ? Directory.GetFiles(mapDirectory, "symbols.ndjson", SearchOption.AllDirectories).FirstOrDefault()
+            : null;
+
+        if (symbols is null)
         {
-            Console.Error.WriteLine("The sample build did not write " + symbols);
+            Console.Error.WriteLine("The sample build did not write a map under " + mapDirectory);
             return Task.FromResult(1);
         }
 

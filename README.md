@@ -1,8 +1,19 @@
-# AI.Assist
+<p align="center">
+  <img src="docs/icon.svg" width="96" height="96" alt="AI.Assist icon">
+</p>
 
-Compile-time code map for AI agents and for the people who work next to them. A build writes a map
-of the code — signatures, locations, dependencies, file cards — and an agent reads that map instead
-of listing folders and loading whole files.
+<h1 align="center">AI.Assist</h1>
+
+<p align="center">
+  Compile-time code map for AI agents and for the people who work next to them.
+</p>
+
+[![NuGet](https://img.shields.io/nuget/v/AI.Assist)](https://www.nuget.org/packages/AI.Assist)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![GitHub Build](https://github.com/DevTeam/AI.Assist/actions/workflows/main.yml/badge.svg)
+
+A build writes a map of the code — signatures, locations, dependencies, file cards — and an agent
+reads that map instead of listing folders and loading whole files.
 
 The map holds declarations, not bodies: an entry says where a member is and what it touches, so the
 reader opens exactly one file at exactly one line.
@@ -79,9 +90,62 @@ src/AI.Assist                the package that adds the targets to a project
 src/AI.Assist.Toolbox        task helpers for a repository build
 agent-context                the files installed into a consumer repository
 build                        console build of this repository, composed with Pure.DI
+docs                         the icon of the project
 samples                      a consumer of the tool, built by samples/Sample.slnx
 tests                        tests of the extraction, the format and the installer
 ```
 
 The samples are not a part of `AI.Assist.slnx`: they load the task assembly from this repository's
 build output, and a solution build would rewrite that file while a sample build holds it.
+
+## Build and packages
+
+The build of this repository is a .NET console application, so a local step and a CI step are the
+same command:
+
+```bash
+dotnet run --project ./build -- compile   # build the solution (Release)
+dotnet run --project ./build -- test      # test the built solution
+dotnet run --project ./build -- sample    # build the sample consumer and check its map
+dotnet run --project ./build -- pack      # create the packages in .packages/
+```
+
+`AI_ASSIST_VERSION` stamps a version into the packages and into the generator version of the map.
+
+**Check** (`main.yml`) runs on every push to `master` and on every pull request: restore, build,
+tests, the sample consumer and the packages as artifacts.
+
+**Release** (`packages.yml`) runs on a version tag such as `1.0.0` or `1.0.0-preview.1` — canonical
+SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in
+`tag`; a manual run without that tag builds the selected branch and cannot publish. The workflow
+builds and tests the tagged commit, packs the two packages with the tag version, validates their
+identity and contents, and keeps them as the `nuget-packages` artifact for 30 days.
+
+Publishing is a separate job and never happens automatically: it runs only when a manual run has
+`publish` checked, and only for a version that has a tag. It needs the `NUGET_API_KEY` repository
+secret; existing versions are skipped, so a partial publication is resumed by rerunning the job. Until
+the secret is configured and a release is asked for, a tag just produces the `nuget-packages`
+artifact.
+
+## Built with
+
+<table>
+<tr>
+<td width="50%" valign="top" align="center">
+  <img src="https://raw.githubusercontent.com/DevTeam/dotnet-matrix/afa683e8565b16e24b26b6df277d3244c4d50672/readme/built-with/pure-di.png" width="72" height="72" alt="Pure.DI logo">
+  <h3><a href="https://github.com/DevTeam/Pure.DI">Pure.DI</a></h3>
+  <p align="left">Composes the console build of this repository: one target per step, bound at compile time.</p>
+  <p><a href="https://www.nuget.org/packages/Pure.DI">NuGet</a></p>
+</td>
+<td width="50%" valign="top" align="center">
+  <img src="https://raw.githubusercontent.com/DevTeam/dotnet-matrix/afa683e8565b16e24b26b6df277d3244c4d50672/readme/built-with/ai-client.svg" width="72" height="72" alt="AI Client logo">
+  <h3><a href="https://github.com/DevTeam/AI.Client">AI Client</a></h3>
+  <p align="left">The agent that reads this map and follows its protocols while changing code.</p>
+  <p><a href="https://ai.dev-team.org/">Website</a></p>
+</td>
+</tr>
+</table>
+
+## License
+
+[MIT](LICENSE)

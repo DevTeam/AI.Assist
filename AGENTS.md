@@ -8,12 +8,17 @@ NDJSON format, written by the build and published to `.ai/` on purpose.
 `build` is the console build of this repository: one command per step, composed with Pure.DI.
 
 ```bash
-build test     # build the solution and run the tests
+build compile  # build the solution in Release
+build test     # run the tests of the built solution
 build pack     # create the NuGet packages in .packages/
 build sample   # build samples/Sample.slnx and check that it wrote a map
 build index    # write the map of this repository and publish it into .ai/
 build watch    # keep obj/ai current while you edit
 ```
+
+The CI workflows run exactly these commands, so a green local run and a green CI run mean the same
+thing. The step that compiles the solution is called `compile`, not `build`, because the root command
+of the tool itself is named `build`.
 
 ## Rules of the code
 

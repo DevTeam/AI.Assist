@@ -15,6 +15,10 @@
     <File Path="global.json" />
     <File Path="README.md" />
   </Folder>
+  <Folder Name="/docs/">
+    <File Path="docs/icon.svg" />
+    <File Path="docs/icon.png" />
+  </Folder>
   <Folder Name="/src/">
     <File Path="src/Directory.Build.props" />
     <Project Path="src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj" />

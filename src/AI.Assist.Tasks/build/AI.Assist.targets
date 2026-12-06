@@ -6,11 +6,14 @@
     performs while a person edits, and it skips the work when the inputs have not changed, so staying
     open in an IDE keeps the map current at the cost of a hash of the sources. Publishing the snapshot
     into .ai/ is explicit (dotnet ai-assist publish) unless AI_AssistPublishOnBuild is set.
+
+    Paths in this file use forward slashes: MSBuild normalizes them on Windows as well, so one file
+    serves a Windows developer and a Linux CI runner.
     -->
 
     <PropertyGroup>
         <AI_AssistEnabled Condition="'$(AI_AssistEnabled)' == ''">true</AI_AssistEnabled>
-        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai\$(MSBuildProjectName)</AI_AssistWorkDirectory>
+        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)</AI_AssistWorkDirectory>
 
         <!--
         The map is written during a normal build and during the design-time builds an IDE runs while a
@@ -31,11 +34,11 @@
         serves both. The path is computed in the targets and not in Directory.Build.props, and without
         relying on $(Configuration): a design-time build of an IDE often runs with it empty.
         -->
-        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND Exists('$(MSBuildThisFileDirectory)..\tasks\netstandard2.0\AI.Assist.Tasks.dll')">$(MSBuildThisFileDirectory)..\tasks\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
-        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(Configuration)' != '' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
-        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Debug\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Debug\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
-        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Release\netstandard2.0\AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\Release\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
-        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true'">$(AI_AssistRepositoryRoot)src\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND Exists('$(MSBuildThisFileDirectory)../tasks/netstandard2.0/AI.Assist.Tasks.dll')">$(MSBuildThisFileDirectory)../tasks/netstandard2.0/AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(Configuration)' != '' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/$(Configuration)/netstandard2.0/AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/$(Configuration)/netstandard2.0/AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/Debug/netstandard2.0/AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/Debug/netstandard2.0/AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/Release/netstandard2.0/AI.Assist.Tasks.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/Release/netstandard2.0/AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
+        <AI_AssistTasksAssembly Condition="'$(AI_AssistTasksAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true'">$(AI_AssistRepositoryRoot)src/AI.Assist.Tasks/bin/$(Configuration)/netstandard2.0/AI.Assist.Tasks.dll</AI_AssistTasksAssembly>
     </PropertyGroup>
 
     <UsingTask
@@ -53,7 +56,7 @@
         AfterTargets="CoreCompile;CompileDesignTime"
         Condition="'$(AI_AssistEnabled)' == 'true'"
         Inputs="@(Compile);@(AI_AssistConfigurationFile);$(MSBuildProjectFullPath)"
-        Outputs="$(AI_AssistWorkDirectory)\manifest.json">
+        Outputs="$(AI_AssistWorkDirectory)/manifest.json">
 
         <Error
             Condition="'$(AI_AssistTasksAssembly)' == ''"
@@ -62,8 +65,8 @@
         <ItemGroup>
             <AI_AssistConfigurationFile Include="$(MSBuildProjectFullPath)"/>
             <AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot)Directory.Build.props" Condition="Exists('$(AI_AssistRepositoryRoot)Directory.Build.props')"/>
-            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)\Directory.Build.props" Condition="Exists('$(MSBuildProjectDirectory)\Directory.Build.props')"/>
-            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)\.editorconfig" Condition="Exists('$(MSBuildProjectDirectory)\.editorconfig')"/>
+            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/Directory.Build.props" Condition="Exists('$(MSBuildProjectDirectory)/Directory.Build.props')"/>
+            <AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/.editorconfig" Condition="Exists('$(MSBuildProjectDirectory)/.editorconfig')"/>
             <AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot).editorconfig" Condition="Exists('$(AI_AssistRepositoryRoot).editorconfig')"/>
         </ItemGroup>
 
@@ -72,7 +75,7 @@
             ProjectPath="$([MSBuild]::MakeRelative('$(AI_AssistRepositoryRoot)', '$(MSBuildProjectFullPath)'))"
             RepositoryRoot="$(AI_AssistRepositoryRoot)"
             WorkDirectory="$(AI_AssistWorkDirectory)"
-            IntermediateDirectory="$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)"
+            IntermediateDirectory="$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)"
             Sources="@(Compile)"
             References="@(ReferencePath)"
             ProjectReferences="@(ProjectReference)"

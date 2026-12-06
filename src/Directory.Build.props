@@ -12,11 +12,25 @@
         <AI_AssistGeneratorVersion Condition="'$(AI_AssistGeneratorVersion)' == ''">$(InternalVersion)</AI_AssistGeneratorVersion>
 
         <!--
+        Every package carries the project icon and the readme: the icon is required by nuget.org, and the
+        readme is what a user reads before installing. Paths are relative to a project of src/, so two
+        levels up is the repository root.
+        -->
+        <PackageIcon>icon.png</PackageIcon>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+
+        <!--
         The repository builds the task in place, so a sample project can use it without packing. The
         targets file resolves the path: only there is the configuration known.
         -->
         <AI_AssistRepositoryLayout Condition="'$(AI_AssistRepositoryLayout)' == ''">true</AI_AssistRepositoryLayout>
         <AI_AssistRevision Condition="'$(AI_AssistRevision)' == ''">local</AI_AssistRevision>
     </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Forward slashes: MSBuild normalizes them on Windows, and a Linux runner packs the same file. -->
+        <None Include="../../docs/icon.png" Pack="true" PackagePath="\" Visible="false"/>
+        <None Include="../../README.md" Pack="true" PackagePath="\" Visible="false"/>
+    </ItemGroup>
 
 </Project>

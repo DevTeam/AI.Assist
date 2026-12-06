@@ -8,7 +8,12 @@
         <PackageId>$(BasePackageId)</PackageId>
         <Description>$(Description) Add this package to a project to write its code map into obj/ai/ after a build, then publish the snapshot with the ai-assist tool.</Description>
         <IncludeBuildOutput>false</IncludeBuildOutput>
-        <NoWarn>$(NoWarn);NU5128</NoWarn>
+        <!--
+        The package carries the task assemblies in tasks/ and no lib/ at all: that is the layout of an
+        MSBuild task package, so NU5100 (an assembly outside lib/ is not referenced) and NU5128 (no
+        matching lib/ for the dependencies) describe the intent, not a defect.
+        -->
+        <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>
