@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>AI.Assist.Generator</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId).Generator</PackageId>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+        <!--
+        The assembly is loaded by the compiler of an IDE, which hosts its own copy of Roslyn. It must
+        therefore carry no MSBuild and no second compiler: the Roslyn reference is compile-only and the
+        host supplies the implementation at run time.
+        -->
+        <AnalyzerRoslynPackageVersion>$(AnalyzerRoslynPackageVersion)</AnalyzerRoslynPackageVersion>
+
+        <!--
+        Roslyn's extended analyzer rules apply: a generator may not use the network or keep mutable
+        static state. RS1035 forbids file IO, and writing the map is the purpose of this generator: a
+        source generator cannot return a file, so the only moment it can write one is while the
+        compiler is compiling. Every write is confined to obj/ai/<Project> of the project and is
+        wrapped so that a failure never fails the compilation.
+        -->
+        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+        <NoWarn>$(NoWarn);RS1035</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
+        <!--
+        Compile-only: the IDE already runs a compiler, and a generator that brought its own would be
+        rejected by the loader. PrivateAssets keeps the reference out of anything that consumes it.
+        -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(AnalyzerRoslynPackageVersion)">
+            <PrivateAssets>all</PrivateAssets>
+            <ExcludeAssets>runtime</ExcludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+</Project>

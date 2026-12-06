@@ -13,6 +13,18 @@ public static class FileCards
     public static IEnumerable<FileCard> Build(
         IndexRequest request,
         IReadOnlyCollection<FileSymbolInfo> symbols,
+        CancellationToken cancellationToken) =>
+        Build(request, symbols, static _ => null, cancellationToken);
+
+    /// <summary>
+    /// The media of a compilation can be different from the files on the disk: an editor passes the
+    /// buffer a person is typing, which is what the map has to describe. <paramref name="sourceText"/>
+    /// returns that text, or <c>null</c> to let the card be built from the file.
+    /// </summary>
+    public static IEnumerable<FileCard> Build(
+        IndexRequest request,
+        IReadOnlyCollection<FileSymbolInfo> symbols,
+        Func<string, string?> sourceText,
         CancellationToken cancellationToken)
     {
         var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
@@ -43,14 +55,24 @@ public static class FileCards
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!File.Exists(file) || !request.IsMapped(file))
+            if (!request.IsMapped(file))
             {
                 continue;
             }
 
             var relative = MapPaths.Relative(baseDirectory, file);
-            var bytes = new FileInfo(file).Length;
-            var text = File.ReadAllText(file);
+            var text = sourceText(file);
+            if (text == null)
+            {
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                text = File.ReadAllText(file);
+            }
+
+            var bytes = Encoding.UTF8.GetByteCount(text);
             var lineCount = CountLines(text);
             var role = RoleClassifier.Classify(request.ProjectPath, relative);
 

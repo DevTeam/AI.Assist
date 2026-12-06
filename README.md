@@ -51,17 +51,26 @@ task: importing `build/AI.Assist.targets` is enough for `dotnet build`.
 
 ## While a person works in an IDE
 
-The task runs after `CoreCompile` and after the design-time compilation an IDE performs as you edit,
-so the map follows the code without a separate command. Nothing is parsed when the inputs are
-unchanged: the task compares a fingerprint of the sources, the project file and the configuration
-files, and writes nothing when they match. Idle typing costs one hash, not one compilation.
+The map is written twice, by two paths that share one extractor and produce the same bytes:
 
-The target is deliberately not incremental: MSBuild treats a removed source as a missing input rather
-than a stale output, so an incremental target would keep the card of a file that no longer exists. The
-task decides by itself, and the fingerprint covers a file that disappeared, a new `.editorconfig` in a
-subdirectory and a changed `.globalconfig`.
+- a **source generator**, shipped as an analyzer, runs on the design-time compilation an IDE performs
+  as you type, so `obj/ai/` follows an edit before anything is saved or built;
+- an **MSBuild task** runs after `CoreCompile`, so a `dotnet build`, a CI run and an editor that does
+  not run analyzers in design time all still get the map.
 
-An editor that compiles only on demand can be paired with `dotnet ai-assist watch`, which runs the
+Nothing is parsed when the inputs are unchanged: both paths compare a fingerprint of the sources, the
+references, the project file and the configuration files, and write nothing when they match. Idle
+typing costs one hash, not one compilation. The generator indexes the text of the compilation, not the
+file on disk, so the map of an unsaved buffer describes the code in front of the person.
+
+The MSBuild target is deliberately not incremental: MSBuild treats a removed source as a missing input
+rather than a stale output, so an incremental target would keep the card of a file that no longer
+exists. The task decides by itself, and the fingerprint covers a file that disappeared, a new
+`.editorconfig` in a subdirectory and a changed `.globalconfig`.
+
+A compiler that cannot load the generator — an older Roslyn, a duplicate copy of the assembly — ignores
+it, and the task after the build writes the same map, so the map never depends on the generator being
+present. An editor that compiles only on demand can also use `dotnet ai-assist watch`, which runs the
 same design-time compilation after a save, a delete, a rename and after a change to a project or
 configuration file anywhere in the tree.
 
@@ -92,6 +101,7 @@ generator version instead of trusting it.
 ```
 src/AI.Assist.Abstractions   the format: entries, schema names, NDJSON, hashing, paths
 src/AI.Assist.Core           extraction and rendering: indexer, edges, cards, snapshot, installer
+src/AI.Assist.Generator      the source generator that writes the map while an IDE compiles
 src/AI.Assist.Tasks          the MSBuild task and build/AI.Assist.targets
 src/AI.Assist.Cli            the ai-assist tool
 src/AI.Assist                the package that adds the targets to a project
@@ -100,8 +110,12 @@ agent-context                the files installed into a consumer repository
 build                        console build of this repository, composed with Pure.DI
 docs                         the icon of the project
 samples                      a consumer of the tool, built by samples/Sample.slnx
-tests                        tests of the extraction, the format and the installer
+tests                        tests of the extraction, the format, the generator and the installer
 ```
+
+The generator is a separate assembly from the task, so the compiler loads it without the MSBuild
+dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`
+and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time.
 
 The samples are not a part of `AI.Assist.slnx`: they load the task assembly from this repository's
 build output, and a solution build would rewrite that file while a sample build holds it.

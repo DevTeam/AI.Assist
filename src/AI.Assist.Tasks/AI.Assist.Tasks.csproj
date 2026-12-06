@@ -38,4 +38,22 @@
         -->
     </ItemGroup>
 
+    <PropertyGroup>
+        <!--
+        The assembly is both an MSBuild task and a source generator. The analyzer rules of Roslyn ask
+        for this flag, and it keeps every other extended rule on: the generator may not use the network,
+        a mutable static state or a task of its own, and that is a build error here instead of a
+        surprise in an IDE.
+        -->
+        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+
+        <!--
+        RS1035 forbids file IO in an analyzer. Writing the map is the purpose of this generator: a source
+        generator cannot return a file, so the only moment it can write one is while the compiler is
+        compiling. Every write is confined to the work directory of the project (obj/ai/<Project>) and
+        is wrapped so that a failure never fails the compilation.
+        -->
+        <NoWarn>$(NoWarn);RS1035</NoWarn>
+    </PropertyGroup>
+
 </Project>

@@ -14,6 +14,7 @@
     <PropertyGroup>
         <AI_AssistEnabled Condition="'$(AI_AssistEnabled)' == ''">true</AI_AssistEnabled>
         <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)</AI_AssistWorkDirectory>
+        <AI_AssistWorkDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AI_AssistWorkDirectory)'))</AI_AssistWorkDirectory>
 
         <!--
         The map is written during a normal build and during the design-time builds an IDE runs while a
@@ -45,6 +46,103 @@
         TaskName="AI.Assist.Tasks.IndexTask"
         AssemblyFile="$(AI_AssistTasksAssembly)"
         Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistTasksAssembly)' != ''"/>
+
+    <!--
+    The map also follows an edit without a build: a source generator, shipped as an analyzer, writes it
+    while an IDE compiles the code a person is typing. A compiler that cannot load the analyzer (an
+    older Roslyn, a second copy of the assembly) ignores it, and the task after the build still writes
+    the map, so the map never depends on the generator being present.
+    -->
+    <PropertyGroup>
+        <AI_AssistGeneratorAssembly Condition="'$(AI_AssistGeneratorAssembly)' == '' AND Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/AI.Assist.Generator.dll')">$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/AI.Assist.Generator.dll</AI_AssistGeneratorAssembly>
+        <AI_AssistGeneratorAssembly Condition="'$(AI_AssistGeneratorAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/$(Configuration)/netstandard2.0/AI.Assist.Generator.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/$(Configuration)/netstandard2.0/AI.Assist.Generator.dll</AI_AssistGeneratorAssembly>
+        <AI_AssistGeneratorAssembly Condition="'$(AI_AssistGeneratorAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Debug/netstandard2.0/AI.Assist.Generator.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Debug/netstandard2.0/AI.Assist.Generator.dll</AI_AssistGeneratorAssembly>
+        <AI_AssistGeneratorAssembly Condition="'$(AI_AssistGeneratorAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Release/netstandard2.0/AI.Assist.Generator.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Release/netstandard2.0/AI.Assist.Generator.dll</AI_AssistGeneratorAssembly>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+        <Analyzer Include="$(AI_AssistGeneratorAssembly)"/>
+    </ItemGroup>
+
+    <!--
+    In a repository build the generator sits in its own bin/ with its two libraries beside it. A compiler
+    loads a dependency of an analyzer from the list of analyzers and not from the directory of one, so
+    the same two files are passed again. A package needs nothing here: everything below
+    analyzers/dotnet/cs is added by the package itself.
+    -->
+    <ItemGroup
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+        <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Core.dll"/>
+        <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Abstractions.dll"/>
+    </ItemGroup>
+
+    <!--
+    The properties the generator reads. Roslyn passes a property of MSBuild to an analyzer only when
+    the build declares it here, and only the ones the map needs are declared: a large list would make
+    the analyzer config file of every project bigger for no reason.
+    -->
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+        <CompilerVisibleProperty Include="AI_AssistProjectPath"/>
+        <CompilerVisibleProperty Include="AI_AssistRepositoryRoot"/>
+        <CompilerVisibleProperty Include="AI_AssistWorkDirectory"/>
+        <CompilerVisibleProperty Include="AI_AssistIntermediateDirectory"/>
+        <CompilerVisibleProperty Include="AI_AssistProjectRole"/>
+        <CompilerVisibleProperty Include="AI_AssistGeneratorVersion"/>
+        <CompilerVisibleProperty Include="AI_AssistRevision"/>
+        <CompilerVisibleProperty Include="AI_AssistConfigurationFiles"/>
+        <CompilerVisibleProperty Include="AI_AssistProjectReferences"/>
+        <CompilerVisibleProperty Include="AI_AssistDesignTime"/>
+        <CompilerVisibleProperty Include="DesignTimeBuild"/>
+        <CompilerVisibleProperty Include="LangVersion"/>
+        <CompilerVisibleProperty Include="OutputType"/>
+        <CompilerVisibleProperty Include="MSBuildProjectName"/>
+    </ItemGroup>
+
+    <PropertyGroup>
+        <!--
+        The full path of the project file and the work directory as absolute paths. A generator knows
+        neither: it receives strings and has no notion of a project directory.
+        -->
+        <AI_AssistProjectPath>$(MSBuildProjectFullPath)</AI_AssistProjectPath>
+        <AI_AssistIntermediateDirectory>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)</AI_AssistIntermediateDirectory>
+    </PropertyGroup>
+
+    <!--
+    Fills the two lists the generator cannot compute on its own. It runs before the compiler is
+    called, so the values are in the analyzer config the compiler reads. The MSBuild task computes the
+    configuration files itself; here the same value is passed to the generator, which has no project
+    directory to walk from.
+    -->
+    <Target
+        Name="AI_AssistPrepareGeneratorProperties"
+        BeforeTargets="GenerateMSBuildEditorConfigFile;CoreCompile"
+        Condition="'$(AI_AssistEnabled)' == 'true'">
+
+        <ItemGroup>
+            <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/.editorconfig" Condition="Exists('$(MSBuildProjectDirectory)/.editorconfig')"/>
+            <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/.globalconfig" Condition="Exists('$(MSBuildProjectDirectory)/.globalconfig')"/>
+            <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/Directory.Build.props" Condition="Exists('$(MSBuildProjectDirectory)/Directory.Build.props')"/>
+            <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/Directory.Build.targets" Condition="Exists('$(MSBuildProjectDirectory)/Directory.Build.targets')"/>
+            <_AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot).editorconfig" Condition="Exists('$(AI_AssistRepositoryRoot).editorconfig')"/>
+            <_AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot).globalconfig" Condition="Exists('$(AI_AssistRepositoryRoot).globalconfig')"/>
+            <_AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot)Directory.Build.props" Condition="Exists('$(AI_AssistRepositoryRoot)Directory.Build.props')"/>
+            <_AI_AssistConfigurationFile Include="$(AI_AssistRepositoryRoot)Directory.Build.targets" Condition="Exists('$(AI_AssistRepositoryRoot)Directory.Build.targets')"/>
+        </ItemGroup>
+
+        <!--
+        A project reference is named by its assembly, the same way the task names it, so a dependency
+        edge into another project of the solution is not filtered out as a framework type.
+        -->
+        <ItemGroup>
+            <_AI_AssistProjectReference Include="@(ProjectReference->'%(AssemblyName)')" Condition="'%(ProjectReference.AssemblyName)' != ''"/>
+            <_AI_AssistProjectReference Include="@(ProjectReference->'%(Filename)')" Condition="'%(ProjectReference.AssemblyName)' == ''"/>
+        </ItemGroup>
+
+        <PropertyGroup>
+            <AI_AssistConfigurationFiles>@(_AI_AssistConfigurationFile->'%(FullPath)', ';')</AI_AssistConfigurationFiles>
+            <AI_AssistProjectReferences>@(_AI_AssistProjectReference, ';')</AI_AssistProjectReferences>
+        </PropertyGroup>
+    </Target>
 
     <UsingTask
         TaskName="AI.Assist.Tasks.PublishTask"

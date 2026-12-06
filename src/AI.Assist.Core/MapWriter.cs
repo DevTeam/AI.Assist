@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
@@ -14,17 +16,59 @@ public sealed class MapWriter
 {
     public ProjectManifest Write(string workDirectory, IndexResult result, string generatorVersion)
     {
+        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
         var symbolsPath = Path.Combine(workDirectory, MapSchema.SymbolsFileName);
         var filesPath = Path.Combine(workDirectory, MapSchema.FilesFileName);
         var manifestPath = Path.Combine(workDirectory, MapSchema.ProjectManifestFileName);
 
+        NdJson.WriteText(symbolsPath, symbols);
+        NdJson.WriteText(filesPath, files);
+        NdJson.WriteText(manifestPath, NdJson.Serialize(manifest) + "\n");
+        return manifest;
+    }
+
+    /// <summary>
+    /// The same three files as text, without touching the disk. A caller that has to decide whether it
+    /// needs to write at all builds them once and compares them with what is already there.
+    /// </summary>
+    public MapFiles Render(IndexResult result, string generatorVersion)
+    {
+        var contents = new List<string>(Contents(result, generatorVersion));
+        return new MapFiles(FileNames, contents);
+    }
+
+    /// <summary>Writes files prepared by <see cref="Render"/> whole and last, in their documented order.</summary>
+    public void WriteFiles(string workDirectory, MapFiles files)
+    {
+        for (var i = 0; i < files.Names.Count; i++)
+        {
+            NdJson.WriteText(Path.Combine(workDirectory, files.Names[i]), files.Contents[i]);
+        }
+    }
+
+    /// <summary>The names of the files of a map, in the order they are written.</summary>
+    public static readonly string[] FileNames =
+    {
+        MapSchema.SymbolsFileName,
+        MapSchema.FilesFileName,
+        MapSchema.ProjectManifestFileName
+    };
+
+    private static IEnumerable<string> Contents(IndexResult result, string generatorVersion)
+    {
+        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
+        return new[] { symbols, files, NdJson.Serialize(manifest) + "\n" };
+    }
+
+    private static ProjectManifest Manifest(IndexResult result, string generatorVersion, out string symbols, out string files)
+    {
         int symbolCount;
-        NdJson.Write(symbolsPath, result.Symbols, CompareSymbols, out symbolCount);
+        symbols = NdJson.SerializeAll(result.Symbols, CompareSymbols, out symbolCount);
 
         int fileCount;
-        NdJson.Write(filesPath, result.Files, CompareFiles, out fileCount);
+        files = NdJson.SerializeAll(result.Files, CompareFiles, out fileCount);
 
-        var manifest = new ProjectManifest
+        return new ProjectManifest
         {
             SchemaVersion = MapSchema.SchemaVersion,
             GeneratorVersion = generatorVersion,
@@ -36,9 +80,6 @@ public sealed class MapWriter
             Files = fileCount,
             Symbols = symbolCount
         };
-
-        NdJson.WriteText(manifestPath, NdJson.Serialize(manifest) + "\n");
-        return manifest;
     }
 
     /// <summary>

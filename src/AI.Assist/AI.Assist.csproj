@@ -19,6 +19,7 @@
     <ItemGroup>
         <!-- The package carries no code of its own: it delivers the task, its library and the targets. -->
         <ProjectReference Include="..\AI.Assist.Tasks\AI.Assist.Tasks.csproj" PrivateAssets="all"/>
+        <ProjectReference Include="..\AI.Assist.Generator\AI.Assist.Generator.csproj" PrivateAssets="all"/>
         <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj" PrivateAssets="all"/>
         <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj" PrivateAssets="all"/>
     </ItemGroup>
@@ -30,6 +31,15 @@
         <None Include="..\AI.Assist.Tasks\bin\$(Configuration)\netstandard2.0\AI.Assist.Tasks.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
         <None Include="..\AI.Assist.Core\bin\$(Configuration)\netstandard2.0\AI.Assist.Core.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
         <None Include="..\AI.Assist.Abstractions\bin\$(Configuration)\netstandard2.0\AI.Assist.Abstractions.dll" Pack="true" PackagePath="tasks\netstandard2.0\" Visible="false"/>
+
+        <!--
+        The source generator is an analyzer of the consumer project, so it goes where the compiler looks
+        for one. It needs the same two libraries next to it: a compiler loads a dependency of an
+        analyzer from the directory of the analyzer, and nothing from tasks/ is on that path.
+        -->
+        <None Include="..\AI.Assist.Generator\bin\$(Configuration)\netstandard2.0\AI.Assist.Generator.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false"/>
+        <None Include="..\AI.Assist.Core\bin\$(Configuration)\netstandard2.0\AI.Assist.Core.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false"/>
+        <None Include="..\AI.Assist.Abstractions\bin\$(Configuration)\netstandard2.0\AI.Assist.Abstractions.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false"/>
     </ItemGroup>
 
     <!--

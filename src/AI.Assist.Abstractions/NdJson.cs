@@ -49,6 +49,26 @@ public static class NdJson
         count = list.Count;
     }
 
+    /// <summary>The same lines as <see cref="Write{T}"/> returns, without touching the disk.</summary>
+    public static string SerializeAll<T>(IEnumerable<T> items, Comparison<T> comparison, out int count)
+    {
+        var list = new List<T>();
+        foreach (var item in items)
+        {
+            list.Add(item);
+        }
+
+        list.Sort(comparison);
+        var builder = new StringBuilder();
+        foreach (var item in list)
+        {
+            builder.Append(Serialize(item)).Append('\n');
+        }
+
+        count = list.Count;
+        return builder.ToString();
+    }
+
     public static T[] Read<T>(string path)
     {
         if (!File.Exists(path))

@@ -57,6 +57,13 @@ public sealed class IndexRequest
 
     public string GeneratorVersion { get; set; } = string.Empty;
 
+    /// <summary>
+    /// True when the compilation describes code that is being typed and may not compile yet. A
+    /// design-time compilation never reports its errors: half a method in the editor is not a defect
+    /// of the code, and the map of what parses is still useful.
+    /// </summary>
+    public bool DesignTime { get; set; }
+
     /// <summary>src, test, docs or other.</summary>
     public string Role { get; set; } = "src";
 

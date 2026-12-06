@@ -166,7 +166,8 @@ public sealed class IndexTask : Task
             OutputType = OutputType,
             Revision = Revision,
             GeneratorVersion = GeneratorVersion,
-            Role = string.IsNullOrEmpty(Role) ? MapRoles.Source : Role
+            Role = string.IsNullOrEmpty(Role) ? MapRoles.Source : Role,
+            DesignTime = DesignTime
         };
 
         foreach (var source in Sources)

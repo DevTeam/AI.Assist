@@ -15,11 +15,21 @@ namespace AI.Assist.Core;
 public interface IFingerprintBuilder
 {
     string Build(IndexRequest request);
+
+    /// <summary>
+    /// The fingerprint of the inputs, with the text of a source taken from
+    /// <paramref name="sourceText"/> when it returns one. A source generator indexes the buffer of an
+    /// editor, which may differ from the file on disk; the fingerprint has to describe the same text as
+    /// the map, or a second edit before a save would look like no edit at all.
+    /// </summary>
+    string Build(IndexRequest request, Func<string, string?> sourceText);
 }
 
 public sealed class FingerprintBuilder : IFingerprintBuilder
 {
-    public string Build(IndexRequest request)
+    public string Build(IndexRequest request) => Build(request, static _ => null);
+
+    public string Build(IndexRequest request, Func<string, string?> sourceText)
     {
         var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
         var parts = new List<string>
@@ -37,9 +47,20 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         files.Sort(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            var info = new FileInfo(file);
             var relative = MapPaths.Relative(baseDirectory, file);
-            parts.Add("src=" + relative + ":" + (info.Exists ? Hashing.Sha256(File.ReadAllBytes(file)) : "missing"));
+            var text = sourceText(file);
+            string hash;
+            if (text != null)
+            {
+                hash = Hashing.Sha256(text);
+            }
+            else
+            {
+                var info = new FileInfo(file);
+                hash = info.Exists ? Hashing.Sha256(File.ReadAllBytes(file)) : "missing";
+            }
+
+            parts.Add("src=" + relative + ":" + hash);
         }
 
         var references = new List<string>(request.ReferencePaths);
@@ -91,19 +112,40 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
                 }
             }
 
-            if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+            current = Parent(current, root);
+            if (current.Length == 0)
             {
                 yield break;
             }
-
-            var parent = MapPaths.DirectoryOf(current);
-            if (parent.Length == 0 || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
-            {
-                yield break;
-            }
-
-            current = parent;
         }
+    }
+
+    /// <summary>
+    /// The configuration files an MSBuild build can read only from a file system it shares with the
+    /// compiler. A source generator has neither a project directory nor a repository root, so the
+    /// targets pass it the same list as a property, computed by this method inside the build.
+    /// </summary>
+    public static string ConfigurationFileList(string projectDirectory, string repositoryRoot)
+    {
+        var files = new List<string>(ConfigurationFiles(projectDirectory, repositoryRoot));
+        files.Sort(StringComparer.Ordinal);
+        return string.Join(";", files);
+    }
+
+    private static string Parent(string current, string root)
+    {
+        if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        var parent = MapPaths.DirectoryOf(current);
+        if (parent.Length == 0 || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        return parent;
     }
 
     /// <summary>The file names whose content changes how a source is parsed or bound.</summary>
