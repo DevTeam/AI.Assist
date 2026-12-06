@@ -69,9 +69,12 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
     }
 
     /// <summary>
-    /// The configuration files that win for a project: every <c>.editorconfig</c> and
-    /// <c>Directory.Build.props</c> from the project directory up to the repository root, plus the
-    /// project file itself.
+    /// The configuration files that win for a project: every <c>.editorconfig</c>,
+    /// <c>Directory.Build.props</c> and <c>Directory.Build.targets</c> from the project directory up
+    /// to the repository root, plus every <c>.globalconfig</c> of the same directories. The task calls
+    /// this itself: an item list filled inside an MSBuild target is not visible to the up-to-date
+    /// check of that target, so a repository that adds a <c>.editorconfig</c> would keep a map built
+    /// with the old rules.
     /// </summary>
     public static IEnumerable<string> ConfigurationFiles(string projectDirectory, string repositoryRoot)
     {
@@ -79,7 +82,7 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         var current = MapPaths.TrimTrailingSlash(projectDirectory);
         while (true)
         {
-            foreach (var name in new[] { ".editorconfig", "Directory.Build.props" })
+            foreach (var name in ConfigurationNames)
             {
                 var candidate = current + "/" + name;
                 if (File.Exists(candidate))
@@ -102,4 +105,13 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
             current = parent;
         }
     }
+
+    /// <summary>The file names whose content changes how a source is parsed or bound.</summary>
+    private static readonly string[] ConfigurationNames =
+    {
+        ".editorconfig",
+        ".globalconfig",
+        "Directory.Build.props",
+        "Directory.Build.targets"
+    };
 }

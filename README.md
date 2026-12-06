@@ -56,8 +56,14 @@ so the map follows the code without a separate command. Nothing is parsed when t
 unchanged: the task compares a fingerprint of the sources, the project file and the configuration
 files, and writes nothing when they match. Idle typing costs one hash, not one compilation.
 
+The target is deliberately not incremental: MSBuild treats a removed source as a missing input rather
+than a stale output, so an incremental target would keep the card of a file that no longer exists. The
+task decides by itself, and the fingerprint covers a file that disappeared, a new `.editorconfig` in a
+subdirectory and a changed `.globalconfig`.
+
 An editor that compiles only on demand can be paired with `dotnet ai-assist watch`, which runs the
-same design-time compilation after a save.
+same design-time compilation after a save, a delete, a rename and after a change to a project or
+configuration file anywhere in the tree.
 
 ## Properties
 

@@ -60,6 +60,58 @@ public class IndexCacheTests
     }
 
     [Fact]
+    public void ShouldRebuildWhenASourceWasDeleted()
+    {
+        using var repo = new TempRepo();
+        var work = MapWriter.WorkDirectory(repo.Root, "Sample.Core");
+        var first = Request(repo, "namespace Sample.Core; public class Order { }");
+        var result = new ProjectIndexer(new FingerprintBuilder()).Index(first, default);
+        new MapWriter().Write(work, result, Version);
+
+        // Removing a file from a project takes it out of the source list, and nothing else changes.
+        // The fingerprint must still differ, otherwise a design-time build keeps the card of a file
+        // that no longer exists.
+        var deleted = repo.Write("src/Extra.cs", "namespace Sample.Core; public class Extra { }");
+        first.SourceFiles.Add(deleted);
+        var withExtra = new ProjectIndexer(new FingerprintBuilder()).Index(first, default);
+        new MapWriter().Write(work, withExtra, Version);
+
+        File.Delete(deleted);
+        var afterDelete = Request(repo, "namespace Sample.Core; public class Order { }");
+
+        IndexCache.IsUpToDate(work, afterDelete, Version, new FingerprintBuilder(), out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ShouldRebuildWhenAnEditorConfigAppearsInASubdirectory()
+    {
+        using var repo = new TempRepo();
+        var work = MapWriter.WorkDirectory(repo.Root, "Sample.Core");
+        var request = Request(repo, "namespace Sample.Core; public class Order { }");
+
+        // The task discovers the configuration files itself. A .editorconfig that appears after the
+        // map was written changes how the sources are read, so the map is not trusted any more.
+        var projectDirectory = Path.Combine(repo.Root, "src");
+        foreach (var file in FingerprintBuilder.ConfigurationFiles(projectDirectory, repo.Root))
+        {
+            request.ConfigurationFiles.Add(file);
+        }
+
+        var result = new ProjectIndexer(new FingerprintBuilder()).Index(request, default);
+        new MapWriter().Write(work, result, Version);
+        IndexCache.IsUpToDate(work, request, Version, new FingerprintBuilder(), out _).ShouldBeTrue();
+
+        repo.Write("src/.editorconfig", "root = true\n[*.cs]\nindent_style = space\n");
+        var withEditorConfig = Request(repo, "namespace Sample.Core; public class Order { }");
+        foreach (var file in FingerprintBuilder.ConfigurationFiles(projectDirectory, repo.Root))
+        {
+            withEditorConfig.ConfigurationFiles.Add(file);
+        }
+
+        IndexCache.IsUpToDate(work, withEditorConfig, Version, new FingerprintBuilder(), out _).ShouldBeFalse();
+    }
+
+    [Fact]
     public void ShouldRebuildTheMapOfAnotherGeneratorVersion()
     {
         using var repo = new TempRepo();

@@ -205,11 +205,13 @@ public sealed class IndexTask : Task
         foreach (var file in ConfigurationFiles)
         {
             var path = file.GetMetadata("FullPath");
-            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            if (!string.IsNullOrEmpty(path) && File.Exists(path) && !request.ConfigurationFiles.Contains(path))
             {
                 request.ConfigurationFiles.Add(path);
             }
         }
+
+        AddConfigurationFiles(request);
 
         foreach (var define in DefineConstants.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -221,5 +223,36 @@ public sealed class IndexTask : Task
         }
 
         return request;
+    }
+
+    /// <summary>
+    /// Adds the files that decide how the sources are read, discovered from the project directory up to
+    /// the repository root. The task reads them itself instead of receiving an item list from the
+    /// targets: a list filled inside a target is invisible to that target's own up-to-date check, so a
+    /// repository that adds a <c>.editorconfig</c> during a session would keep a stale map.
+    /// </summary>
+    private void AddConfigurationFiles(IndexRequest request)
+    {
+        var root = MapPaths.Canonicalize(RepositoryRoot);
+        if (root.Length == 0)
+        {
+            return;
+        }
+
+        var project = MapPaths.ToFull(root, request.ProjectPath);
+        var directory = MapPaths.DirectoryOf(project);
+        if (directory.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var file in FingerprintBuilder.ConfigurationFiles(directory, root))
+        {
+            var path = file.Replace('/', Path.DirectorySeparatorChar);
+            if (!request.ConfigurationFiles.Contains(path))
+            {
+                request.ConfigurationFiles.Add(path);
+            }
+        }
     }
 }

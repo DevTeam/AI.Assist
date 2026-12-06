@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using AI.Assist.Abstractions;
 
 namespace AI.Assist.Cli;
 
@@ -20,6 +21,19 @@ public sealed class Watcher
     private const int DebounceMs = 500;
 
     private static readonly string[] IgnoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
+
+    /// <summary>
+    /// Files whose content changes how every source below them is read or bound. A map built with the
+    /// old rules is worse than no map, so a change here rebuilds every project of the directory.
+    /// </summary>
+    private static readonly string[] ConfigurationNames =
+    [
+        ".editorconfig",
+        ".globalconfig",
+        "Directory.Build.props",
+        "Directory.Build.targets",
+        "global.json"
+    ];
 
     private readonly string _root;
     private readonly TextWriter _out;
@@ -61,32 +75,42 @@ public sealed class Watcher
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
             };
 
+            // A deletion is the reason the watcher exists: Deleting never raises Changed, and a map
+            // that keeps the card of a removed file is a map an agent cannot trust.
             watcher.Changed += (_, e) => Touch(e.FullPath);
             watcher.Created += (_, e) => Touch(e.FullPath);
-            watcher.Renamed += (_, e) => Touch(e.FullPath);
-            watcher.EnableRaisingEvents = true;
-            _watchers.Add(watcher);
-        }
-
-        // These files decide how the sources are read, so a change there rebuilds every project.
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", ".editorconfig" })
-        {
-            var path = Path.Combine(_root, name);
-            if (!File.Exists(path))
+            watcher.Deleted += (_, e) => Touch(e.FullPath);
+            watcher.Renamed += (_, e) =>
             {
-                continue;
-            }
-
-            var watcher = new FileSystemWatcher(_root)
-            {
-                Filter = name,
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size
+                Touch(e.OldFullPath);
+                Touch(e.FullPath);
             };
-
-            watcher.Changed += (_, _) => TouchAll();
             watcher.EnableRaisingEvents = true;
             _watchers.Add(watcher);
         }
+
+        // A configuration file may appear, change or disappear anywhere in the tree during a session:
+        // a new .editorconfig in a subfolder decides how the sources below it are read, and a project
+        // file gained or lost from a folder changes what the map should describe.
+        var configurationWatcher = new FileSystemWatcher(_root)
+        {
+            IncludeSubdirectories = true,
+            Filter = "*.*",
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
+        };
+
+        configurationWatcher.Changed += (_, e) => TouchConfiguration(e.FullPath);
+        configurationWatcher.Created += (_, e) => TouchConfiguration(e.FullPath);
+        configurationWatcher.Deleted += (_, e) => TouchConfiguration(e.FullPath);
+        configurationWatcher.Renamed += (_, e) =>
+        {
+            TouchConfiguration(e.OldFullPath);
+            TouchConfiguration(e.FullPath);
+        };
+        configurationWatcher.Error += (_, e) =>
+            _error.WriteLine("AI.Assist: cannot watch the repository, a change may be missed: " + e.GetException().Message);
+        configurationWatcher.EnableRaisingEvents = true;
+        _watchers.Add(configurationWatcher);
 
         Console.CancelKeyPress += (_, e) =>
         {
@@ -161,6 +185,49 @@ public sealed class Watcher
             foreach (var project in _projects)
             {
                 _due[project.Path] = DateTime.UtcNow;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A configuration file or a project file changed. A file in a folder below the root rebuilds the
+    /// projects of that folder and of everything below it; a rename or a creation can move the boundary,
+    /// so a project appearing in the tree is picked up by the next pass over the directory.
+    /// </summary>
+    private void TouchConfiguration(string path)
+    {
+        if (IsIgnored(path))
+        {
+            return;
+        }
+
+        var name = Path.GetFileName(path);
+        var isProject = string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase);
+        if (!isProject && !ConfigurationNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory) || !MapPaths.IsWithin(_root, directory))
+        {
+            return;
+        }
+
+        if (isProject)
+        {
+            TouchAll();
+            return;
+        }
+
+        lock (_gate)
+        {
+            foreach (var project in _projects)
+            {
+                if (MapPaths.IsWithin(directory, project.Directory))
+                {
+                    _due[project.Path] = DateTime.UtcNow;
+                }
             }
         }
     }

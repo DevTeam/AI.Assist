@@ -51,12 +51,16 @@
         AssemblyFile="$(AI_AssistTasksAssembly)"
         Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistTasksAssembly)' != ''"/>
 
+    <!--
+    The target itself is not incremental. An incremental target compares its Inputs with its Outputs,
+    and a source deleted from the project disappears from Inputs instead of making the target stale:
+    the task would never run and the map would keep the card of the deleted file. The task decides on
+    its own, by a hash of the inputs, and that hash changes when a file is removed from the list.
+    -->
     <Target
         Name="AI_AssistIndex"
         AfterTargets="CoreCompile;CompileDesignTime"
-        Condition="'$(AI_AssistEnabled)' == 'true'"
-        Inputs="@(Compile);@(AI_AssistConfigurationFile);$(MSBuildProjectFullPath)"
-        Outputs="$(AI_AssistWorkDirectory)/manifest.json">
+        Condition="'$(AI_AssistEnabled)' == 'true'">
 
         <Error
             Condition="'$(AI_AssistTasksAssembly)' == ''"
