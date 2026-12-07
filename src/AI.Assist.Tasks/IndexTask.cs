@@ -20,8 +20,13 @@ public sealed class IndexTask : Task
     [Required]
     public string ProjectName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The full path of the project file. The map stores the path relative to the repository root, and
+    /// the task computes it here: an MSBuild function over a property that is not set fails the whole
+    /// target with MSB4184, while a path computed in code can always fall back to the project itself.
+    /// </summary>
     [Required]
-    public string ProjectPath { get; set; } = string.Empty;
+    public string ProjectFullPath { get; set; } = string.Empty;
 
     [Required]
     public string RepositoryRoot { get; set; } = string.Empty;
@@ -111,11 +116,14 @@ public sealed class IndexTask : Task
             var items = new List<ITaskItem>();
             foreach (var diagnostic in result.Diagnostics)
             {
-                // A design-time build works on code that is being typed; reporting every error of a
-                // half-written method would flood the error list of the IDE.
+                // The map parses and binds the sources without the source generators of the project, so
+                // this compilation can be wrong about code a generator writes (a composition root, a
+                // serializer). The compiler of the build is authoritative and has already reported every
+                // real error and warning, so these are only logged, never turned into warnings of the
+                // build; a consumer that needs them reads the Diagnostics output of the task.
                 if (!DesignTime)
                 {
-                    Log.LogWarning("AI.Assist: {0}", diagnostic);
+                    Log.LogMessage(MessageImportance.Low, "AI.Assist: {0}", diagnostic);
                 }
 
                 items.Add(new TaskItem(diagnostic));
@@ -159,7 +167,7 @@ public sealed class IndexTask : Task
         var request = new IndexRequest
         {
             ProjectName = ProjectName,
-            ProjectPath = MapPaths.Normalize(ProjectPath),
+            ProjectPath = ProjectPathOf(ProjectFullPath),
             BaseDirectory = RepositoryRoot,
             IntermediateDirectory = IntermediateDirectory,
             LanguageVersion = LangVersion,
@@ -224,6 +232,22 @@ public sealed class IndexTask : Task
         }
 
         return request;
+    }
+
+    /// <summary>
+    /// The project file relative to the repository root, in the form the map stores. A root that does
+    /// not contain the project keeps the full path, so a reader is never shown a relative path that
+    /// points at a different file.
+    /// </summary>
+    private string ProjectPathOf(string projectFullPath)
+    {
+        var project = MapPaths.Canonicalize(projectFullPath);
+        if (project.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return MapPaths.Relative(MapPaths.Canonicalize(RepositoryRoot), project);
     }
 
     /// <summary>

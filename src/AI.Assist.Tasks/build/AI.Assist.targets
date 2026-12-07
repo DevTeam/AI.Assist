@@ -17,6 +17,16 @@
         <AI_AssistWorkDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AI_AssistWorkDirectory)'))</AI_AssistWorkDirectory>
 
         <!--
+        The directory the paths of the map are relative to. A repository that wants a coordinate system
+        of its own sets it, and the repository build here does; a project that only installs the package
+        gets the project directory, so the map of one project is still complete and a build never fails
+        over a property nobody was asked to set. The path is computed in the task and not by an MSBuild
+        function: an empty value in MakeRelative fails the target with MSB4184, which would break a
+        build for a reason the map is not allowed to have.
+        -->
+        <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)' == ''">$(MSBuildProjectDirectory)</AI_AssistRepositoryRoot>
+
+        <!--
         The map is written during a normal build and during the design-time builds an IDE runs while a
         person types, but the task skips its work when the inputs of the map have not changed. A
         repository that wants .ai/ refreshed after every build sets AI_AssistPublishOnBuild to true;
@@ -174,7 +184,7 @@
 
         <IndexTask
             ProjectName="$(MSBuildProjectName)"
-            ProjectPath="$([MSBuild]::MakeRelative('$(AI_AssistRepositoryRoot)', '$(MSBuildProjectFullPath)'))"
+            ProjectFullPath="$(MSBuildProjectFullPath)"
             RepositoryRoot="$(AI_AssistRepositoryRoot)"
             WorkDirectory="$(AI_AssistWorkDirectory)"
             IntermediateDirectory="$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)"
