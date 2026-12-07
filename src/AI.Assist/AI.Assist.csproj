@@ -42,12 +42,4 @@
         <None Include="..\AI.Assist.Abstractions\bin\$(Configuration)\netstandard2.0\AI.Assist.Abstractions.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false"/>
     </ItemGroup>
 
-    <!--
-    The path filled in for a consumer: the targets read AI_AssistTasksAssembly from here, so a
-    package reference and a repository build share one code path.
-    -->
-    <PropertyGroup>
-        <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage)</TargetsForTfmSpecificContentInPackage>
-    </PropertyGroup>
-
 </Project>

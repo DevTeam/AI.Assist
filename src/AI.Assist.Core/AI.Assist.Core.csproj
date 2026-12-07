@@ -8,7 +8,6 @@
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
         <PackageId>$(BasePackageId).Core</PackageId>
-        <IsPackable>true</IsPackable>
     </PropertyGroup>
 
     <ItemGroup>
