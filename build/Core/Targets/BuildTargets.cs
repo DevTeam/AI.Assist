@@ -57,10 +57,15 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
 
     // A consumer installs two packages: the targets and the tool. The libraries next to them are the
     // implementation of both and travel inside them, so they are never packed on their own.
+    //
+    // The exception is the format: AI.Assist.Abstractions is a published contract, because a generator
+    // outside this repository writes facts in it. It keeps a version of its own and is installed as a
+    // library, so it is packed together with the two packages above.
     private readonly string[] Packages =
     {
         "src/AI.Assist/AI.Assist.csproj",
-        "src/AI.Assist.Cli/AI.Assist.Cli.csproj"
+        "src/AI.Assist.Cli/AI.Assist.Cli.csproj",
+        "src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj"
     };
 
     public Task<int> RunAsync(CancellationToken cancellationToken)

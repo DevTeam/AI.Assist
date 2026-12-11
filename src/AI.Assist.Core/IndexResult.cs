@@ -21,4 +21,11 @@ public sealed class IndexResult
     public List<FileCard> Files { get; } = new List<FileCard>();
 
     public List<string> Diagnostics { get; } = new List<string>();
+
+    /// <summary>
+    /// The facts a container generator reported about the compositions of this project, or an empty
+    /// attachment when the project has none. They are never derived from the sources: the generator is
+    /// the author, and the map only carries its statement.
+    /// </summary>
+    public DiFactsAttachment DiFacts { get; set; } = DiFactsAttachment.None;
 }

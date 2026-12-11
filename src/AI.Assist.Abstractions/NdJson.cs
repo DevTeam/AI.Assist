@@ -93,6 +93,29 @@ public sealed class NdJson : INdJson
         return result.ToArray();
     }
 
+    /// <summary>
+    /// One record of one line, for a file that mixes kinds of records. A line that is not an object,
+    /// or that names a member the type does not have, yields <c>null</c> instead of failing the read:
+    /// the rest of the file is still useful.
+    /// </summary>
+    public T? Deserialize<T>(string line)
+        where T : class
+    {
+        if (string.IsNullOrEmpty(line) || line.Trim().Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(line, Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public void WriteText(string path, string content)
     {
         var directory = Path.GetDirectoryName(path);

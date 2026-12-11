@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using AI.Assist.Abstractions;
+using AI.Assist.Core;
+
+namespace AI.Assist.Tests;
+
+/// <summary>
+/// The path a project's facts take through the map: found next to the project, copied into the work
+/// directory, published into the snapshot and compared by <c>verify</c>. Every test drives the real
+/// services over a temporary repository, so the file names and the layout are the ones a build uses.
+/// The project name is the one <see cref="IndexingHarness"/> indexes, so the facts pass the assembly
+/// check of the reader exactly as they do in a build.
+/// </summary>
+public class DiFactsIntegrationTests
+{
+    private const string Project = "Sample.Core";
+
+    private const string Source = """
+        namespace Sample.Core;
+
+        public interface IFoo
+        {
+            void Run();
+        }
+
+        public sealed class Foo : IFoo
+        {
+            public void Run()
+            {
+            }
+        }
+        """;
+
+    private readonly IndexingHarness _map = new IndexingHarness();
+
+    /// <summary>
+    /// A sidecar of one composition, written where a generator writes it: the facts directory of the
+    /// intermediate output of the project.
+    /// </summary>
+    private static DiFacts Facts(string composition = "Sample.Core.Composition", string assembly = Project)
+    {
+        var facts = new DiFacts { GeneratorVersion = "2.5.11", Assembly = assembly };
+        facts.Setups.Add(new DiSetup { Composition = composition });
+        facts.Roots.Add(new DiRoot { Composition = composition, Name = "Root", Type = "Sample.Core.IFoo", IsPublic = true });
+        facts.Bindings.Add(new DiBinding
+        {
+            Composition = composition,
+            Id = 1,
+            Contracts = new[] { "Sample.Core.IFoo" },
+            Lifetime = "Singleton",
+            Implementation = "Sample.Core.Foo",
+            Source = "constructor"
+        });
+
+        return facts;
+    }
+
+    private string Sidecar(TempRepo repo, DiFacts? facts = null, int schema = 1, string relative = "src/obj/ai/" + Project + "/di.ndjson")
+    {
+        var text = new DiFactsWriter(new NdJson(), new Hashing()).Render(facts ?? Facts());
+        if (schema != 1)
+        {
+            text = text.Replace("\"schema\":1", "\"schema\":" + schema.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        return repo.Write(relative, text);
+    }
+
+    /// <summary>The map of one project, attached to facts the way a build attaches them.</summary>
+    private IndexResult Index(TempRepo repo)
+    {
+        return _map.Index(repo, Source);
+    }
+
+    private IndexRequest Request(TempRepo repo)
+    {
+        var request = new IndexRequest(_map.Services.Paths)
+        {
+            ProjectName = Project,
+            ProjectPath = "src/" + Project + ".csproj",
+            BaseDirectory = repo.Root
+        };
+
+        request.IntermediateDirectory = repo.PathOf("src/obj");
+        return request;
+    }
+
+    [Fact]
+    public void ShouldFindTheFactsNextToTheProjectAndAcceptThem()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+
+        var attachment = _map.Services.DiFacts.Read(Request(repo));
+
+        attachment.HasFacts.ShouldBeTrue();
+        attachment.Diagnostic.ShouldBeEmpty();
+        attachment.Facts.Setups.Count.ShouldBe(1);
+        attachment.Facts.Roots.Count.ShouldBe(1);
+        attachment.Entries.ShouldBe(3);
+        attachment.Fingerprint.Length.ShouldBe(64);
+    }
+
+    [Fact]
+    public void ShouldFindTheSecondCandidateWhenTheWorkDirectoryHasNone()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, relative: "src/obj/ai/di.ndjson");
+
+        var attachment = _map.Services.DiFacts.Read(Request(repo));
+
+        attachment.HasFacts.ShouldBeTrue();
+        attachment.Diagnostic.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldAttachTheFactsThroughTheIndexer()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+
+        var result = Index(repo);
+
+        result.Project.ShouldBe(Project);
+        result.DiFacts.HasFacts.ShouldBeTrue();
+        result.Diagnostics.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldHaveNoSectionAndNoErrorWhenTheFileIsAbsent()
+    {
+        using var repo = new TempRepo();
+        var attachment = _map.Services.DiFacts.Read(Request(repo));
+
+        attachment.HasFacts.ShouldBeFalse();
+        attachment.Diagnostic.ShouldBeEmpty();
+        attachment.Entries.ShouldBe(0);
+
+        var map = _map.Services.Aggregator.Aggregate(new[] { Index(repo) }, "rev");
+        var rendered = _map.Services.Renderer.Render(map, IMapSchema.MapBudget);
+        rendered.Text.ShouldNotContain("Dependency injection");
+    }
+
+    [Fact]
+    public void ShouldDiscardAnotherSchemaWithALowImportanceDiagnostic()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, schema: 2);
+
+        var attachment = _map.Services.DiFacts.Read(Request(repo));
+
+        attachment.HasFacts.ShouldBeFalse();
+        attachment.Diagnostic.ShouldStartWith("DI facts:");
+        attachment.Diagnostic.ShouldContain("schema 2");
+
+        // The map is still built; the refusal is a note, not an error of the index.
+        Index(repo).Symbols.Count.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public void ShouldDiscardTheFactsOfAnotherAssembly()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, Facts(assembly: "Other.App"));
+
+        var attachment = _map.Services.DiFacts.Read(Request(repo));
+
+        attachment.HasFacts.ShouldBeFalse();
+        attachment.Diagnostic.ShouldContain("Other.App");
+        attachment.Diagnostic.ShouldContain(Project);
+    }
+
+    [Fact]
+    public void ShouldCopyTheFactsIntoTheWorkDirectoryWhenAMapIsWritten()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+
+        var workDirectory = _map.Services.MapWriter.WorkDirectory(repo.Root, Project);
+        var manifest = _map.Services.MapWriter.Write(workDirectory, result, "1.0.0");
+
+        File.Exists(Path.Combine(workDirectory, DiFactsSchema.FileName)).ShouldBeTrue();
+        manifest.Di.ShouldBe(result.DiFacts.Fingerprint);
+        manifest.DiEntries.ShouldBe(3);
+
+        var read = _map.Services.MapWriter.Read(workDirectory);
+        read.Project.ShouldBe(Project);
+    }
+
+    [Fact]
+    public void ShouldPublishTheFactsIntoTheSnapshot()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+
+        var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
+        var manifest = _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
+
+        manifest.DiFiles.ShouldBe(new[] { DiFactsSchema.Directory + "/" + Project + ".ndjson" });
+        File.Exists(repo.PathOf(".ai/di/" + Project + ".ndjson")).ShouldBeTrue();
+        manifest.Projects[0].Di.ShouldBe(result.DiFacts.Fingerprint);
+        manifest.Projects[0].DiEntries.ShouldBe(3);
+
+        // The published copy is the file the generator wrote, byte for byte: a reader compares the
+        // fingerprint inside it with the work directory and must not see a reformatted file.
+        File.ReadAllBytes(repo.PathOf(".ai/di/" + Project + ".ndjson"))
+            .ShouldBe(File.ReadAllBytes(repo.PathOf("src/obj/ai/" + Project + "/di.ndjson")));
+    }
+
+    [Fact]
+    public void ShouldRenderTheCompositionsInTheMap()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+
+        var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
+        var rendered = _map.Services.Renderer.Render(map, IMapSchema.MapBudget);
+
+        rendered.Text.ShouldContain("## Dependency injection");
+        rendered.Text.ShouldContain("Compositions: 1");
+        rendered.Text.ShouldContain("root `Root`");
+        rendered.Text.ShouldContain("`.ai/di/<Project>.ndjson`");
+    }
+
+    [Fact]
+    public void ShouldNoteTheMismatchOfTheFingerprintsInVerify()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+        var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
+        var manifest = _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
+
+        // The work directory the snapshot was published from agrees with it.
+        _map.Services.Consistency.DiMismatch(manifest, new[] { result }).ShouldBeNull();
+
+        // A build that reports other facts makes the snapshot describe a graph that no longer exists.
+        var rebuilt = new IndexResult { Project = result.Project, ProjectPath = result.ProjectPath, Role = result.Role };
+        rebuilt.DiFacts = new DiFactsAttachment(new DiFacts { Assembly = Project }, "0123456789abcdef", "{}", string.Empty);
+
+        _map.Services.Consistency.DiMismatch(manifest, new[] { rebuilt }).ShouldBe(Project);
+    }
+
+    [Fact]
+    public void ShouldRemoveAFactsFileOfAProjectTheSolutionNoLongerHas()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+        var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
+        _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
+        repo.Write(".ai/di/Old.ndjson", "{}\n");
+
+        // A snapshot never claims a project the solution does not have: the stale copy goes away.
+        _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
+
+        repo.Exists(".ai/di/Old.ndjson").ShouldBeFalse();
+        repo.Exists(".ai/di/" + Project + ".ndjson").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ShouldPublishSymbolsWhenTheProjectHasNoFacts()
+    {
+        using var repo = new TempRepo();
+        var result = Index(repo);
+
+        var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
+        var manifest = _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
+
+        // A project without a container keeps the snapshot it always had: no facts directory claim.
+        manifest.DiFiles.ShouldBeEmpty();
+        manifest.SymbolFiles.ShouldBe(new[] { "symbols/" + Project + ".ndjson" });
+        manifest.Projects[0].Di.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldChangeTheFingerprintWhenOnlyTheFactsChange()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var before = _map.Services.FingerprintBuilder.Build(Request(repo));
+
+        Sidecar(repo, Facts(composition: "Sample.Core.Other"));
+        var after = _map.Services.FingerprintBuilder.Build(Request(repo));
+
+        after.ShouldNotBe(before);
+    }
+}

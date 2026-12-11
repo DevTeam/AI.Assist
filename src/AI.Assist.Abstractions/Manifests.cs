@@ -24,6 +24,16 @@ public sealed class ProjectManifest
     public int Files { get; set; }
 
     public int Symbols { get; set; }
+
+    /// <summary>
+    /// The fingerprint of the facts a container generator reported, or an empty string when the project
+    /// has none. A snapshot keeps it next to its copy of the facts, so a reader can tell whether the
+    /// two describe the same build.
+    /// </summary>
+    public string Di { get; set; } = string.Empty;
+
+    /// <summary>The number of facts records: setups, roots, bindings, edges and diagnostics.</summary>
+    public int DiEntries { get; set; }
 }
 
 /// <summary>What <c>ai-assist publish</c> wrote into the snapshot directory.</summary>
@@ -44,4 +54,7 @@ public sealed class SolutionManifest
     public int MapEntries { get; set; }
 
     public string[] SymbolFiles { get; set; } = Array.Empty<string>();
+
+    /// <summary>The facts of every project that has them, as paths inside the snapshot.</summary>
+    public string[] DiFiles { get; set; } = Array.Empty<string>();
 }

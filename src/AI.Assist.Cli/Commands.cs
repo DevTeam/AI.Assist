@@ -203,9 +203,31 @@ public sealed class Commands : ICommands
             return 1;
         }
 
+        if (!DiFresh(manifest, projects))
+        {
+            _console.WriteError("The snapshot holds facts of a container generator that another build has replaced. Run dotnet ai-assist publish.");
+            return 1;
+        }
+
         _console.WriteLine("The snapshot is fresh: " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
                            + " projects at revision " + manifest.Revision + ".");
         return 0;
+    }
+
+    /// <summary>
+    /// True when every project of the snapshot still reports the same facts as the work directory.
+    /// The comparison itself lives in the services, so the CLI and a test ask the same object.
+    /// </summary>
+    private bool DiFresh(SolutionManifest manifest, List<IndexResult> projects)
+    {
+        var mismatch = _services.Consistency.DiMismatch(manifest, projects);
+        if (mismatch == null)
+        {
+            return true;
+        }
+
+        _console.WriteError("The facts of project " + mismatch + " differ from the snapshot.");
+        return false;
     }
 
     private bool Fresh(SolutionManifest manifest, List<IndexResult> projects, string revision)

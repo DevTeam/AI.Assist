@@ -9,6 +9,9 @@ namespace AI.Assist.Core;
 /// <summary>Renders the one Markdown file an agent reads first.</summary>
 public sealed class MapRenderer : IMapRenderer
 {
+    /// <summary>How many roots and edges of one project the map lists before it points at the facts file.</summary>
+    private const int MaxDiEdges = 60;
+
     private readonly IMapPaths _paths;
 
     public MapRenderer(IMapPaths paths)
@@ -32,6 +35,7 @@ public sealed class MapRenderer : IMapRenderer
 
         AppendProjects(builder, map);
         var entries = AppendTypes(builder, map);
+        entries += AppendDependencyInjection(builder, map);
         AppendTests(builder, map);
 
         var text = builder.ToString();
@@ -147,6 +151,102 @@ public sealed class MapRenderer : IMapRenderer
         var end = documentation.IndexOf(". ", StringComparison.Ordinal);
         var sentence = end > 0 ? documentation.Substring(0, end + 1) : documentation;
         return sentence.Length <= 200 ? sentence : sentence.Substring(0, 197) + "...";
+    }
+
+    /// <summary>
+    /// Lists the compositions a container generator reported, project by project: the roots a consumer
+    /// can ask for and the edges between the types. The facts are another tool's statement, not a
+    /// derivation of the sources, so the section names its own file and a reader who needs the whole
+    /// graph opens it instead of expecting the listing to hold everything.
+    /// </summary>
+    private int AppendDependencyInjection(StringBuilder builder, SolutionMap map)
+    {
+        var entries = 0;
+        var heading = false;
+        foreach (var project in map.Projects)
+        {
+            var facts = project.DiFacts;
+            if (!facts.HasFacts)
+            {
+                continue;
+            }
+
+            var lines = new List<string>();
+            foreach (var root in facts.Facts.Roots)
+            {
+                if (lines.Count >= MaxDiEdges)
+                {
+                    break;
+                }
+
+                var line = "- root `" + Escape(root.Name.Length == 0 ? "(anonymous)" : root.Name) + "` — " + Escape(root.Type);
+                if (root.Args > 0)
+                {
+                    line += " — takes " + Invariant(root.Args) + " argument(s)";
+                }
+
+                lines.Add(line);
+                entries++;
+            }
+
+            foreach (var edge in facts.Facts.Edges)
+            {
+                if (lines.Count >= MaxDiEdges)
+                {
+                    break;
+                }
+
+                var line = "- `" + Escape(edge.Consumer) + "` gets `" + Escape(edge.Injection) + "` from `" + Escape(edge.Dependency) + "`;";
+                if (edge.Tag != null)
+                {
+                    line += " tag `" + Escape(edge.Tag) + "`";
+                }
+
+                lines.Add(line);
+                entries++;
+            }
+
+            if (!heading)
+            {
+                heading = true;
+                builder.Append("## Dependency injection\n\n");
+                builder.Append("Reported by a compile-time container generator in `.ai/")
+                    .Append(DiFactsSchema.Directory)
+                    .Append("/<Project>.ndjson`: signatures and edges of the generated compositions, never the code.\n\n");
+            }
+
+            builder.Append("### ").Append(Escape(project.Project)).Append("\n\n");
+            builder.Append("Compositions: ").Append(Invariant(facts.Facts.Setups.Count))
+                .Append(" · Roots: ").Append(Invariant(facts.Facts.Roots.Count))
+                .Append(" · Bindings: ").Append(Invariant(facts.Facts.Bindings.Count))
+                .Append(" · Edges: ").Append(Invariant(facts.Facts.Edges.Count)).Append("\n\n");
+
+            foreach (var line in lines)
+            {
+                builder.Append(line).Append('\n');
+            }
+
+            if (lines.Count >= MaxDiEdges)
+            {
+                // A cut listing says it is cut: a reader must not take a missing edge for an absent one.
+                builder.Append("> This listing is cut at ").Append(Invariant(MaxDiEdges))
+                    .Append(" lines. The whole graph is in `.ai/").Append(DiFactsSchema.Directory).Append("/<Project>.ndjson`.\n");
+            }
+
+            if (facts.Facts.Diagnostics.Count > 0)
+            {
+                builder.Append('\n');
+                foreach (var diagnostic in facts.Facts.Diagnostics)
+                {
+                    builder.Append("- diagnostic `").Append(Escape(diagnostic.Id)).Append("` — ")
+                        .Append(Escape(Trim(diagnostic.Message))).Append('\n');
+                }
+            }
+
+            builder.Append('\n');
+        }
+
+        return entries;
     }
 
     private void AppendTests(StringBuilder builder, SolutionMap map)

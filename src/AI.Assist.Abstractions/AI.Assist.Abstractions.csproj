@@ -5,6 +5,16 @@
         <RootNamespace>AI.Assist.Abstractions</RootNamespace>
         <ImplicitUsings>false</ImplicitUsings>
         <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+        <!--
+        The format is a contract of its own: a compile-time container generator writes facts in it and
+        the tool reads them. A consumer therefore installs it as a library, so it is packed on its own
+        and keeps a version of its own. The format carries no compiler API: a generator that referenced
+        Roslyn through it would bring a second compiler into the build.
+        -->
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId).Abstractions</PackageId>
+        <Description>The format of the code map of $(BasePackageId): entries, schema names, NDJSON, hashing and paths. Reference it to write map files, including the facts a container generator reports.</Description>
     </PropertyGroup>
 
     <ItemGroup>

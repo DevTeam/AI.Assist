@@ -28,6 +28,7 @@ public sealed class TestServices
         FingerprintBuilder = new FingerprintBuilder(Hashing, Paths, NdJson);
         IndexCache = new IndexCache(FingerprintBuilder, NdJson, Paths);
         FileCards = new FileCards(Hashing, Paths, Roles);
+        DiFacts = new DiFactsProvider(NdJson, Paths, Hashing);
         CompilationIndexer = new CompilationIndexer(
             FingerprintBuilder,
             DocumentationReader,
@@ -35,12 +36,14 @@ public sealed class TestServices
             SymbolFormat,
             FileCards,
             Paths,
-            Hashing);
+            Hashing,
+            DiFacts);
         ProjectIndexer = new ProjectIndexer(Compiler, CompilationIndexer);
         MapWriter = new MapWriter(NdJson, Paths);
         Renderer = new MapRenderer(Paths);
         Aggregator = new SolutionAggregator(Hashing);
         SnapshotWriter = new SnapshotWriter(NdJson, Paths, Renderer, MapWriter);
+        Consistency = new SnapshotConsistency();
         Installers = new AgentsInstallerFactory(Paths, Hashing, NdJson);
         Assets = new EmbeddedAssets();
     }
@@ -77,6 +80,8 @@ public sealed class TestServices
 
     public ICompilationIndexer CompilationIndexer { get; }
 
+    public IDiFactsProvider DiFacts { get; }
+
     public IProjectIndexer ProjectIndexer { get; }
 
     public IMapWriter MapWriter { get; }
@@ -86,6 +91,8 @@ public sealed class TestServices
     public ISolutionAggregator Aggregator { get; }
 
     public ISnapshotWriter SnapshotWriter { get; }
+
+    public ISnapshotConsistency Consistency { get; }
 
     public IAgentsInstallerFactory Installers { get; }
 

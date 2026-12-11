@@ -123,6 +123,21 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
             parts.Add("cfg=" + relative + ":" + _hashing.Sha256(File.ReadAllBytes(file)));
         }
 
+        // The facts a container generator reports are an input of the map: a change of the graph
+        // changes the rendered section and the copied file, so a build that only edited the
+        // composition must not look like an unchanged project.
+        foreach (var facts in DiFactsPaths.Candidates(request, _paths))
+        {
+            var info = new FileInfo(facts);
+            if (!info.Exists)
+            {
+                continue;
+            }
+
+            parts.Add("di=" + _paths.FileName(facts) + ":" + _hashing.Sha256(File.ReadAllBytes(facts)));
+            break;
+        }
+
         return _hashing.OfSet(parts);
     }
 

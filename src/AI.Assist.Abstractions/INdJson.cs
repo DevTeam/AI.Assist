@@ -18,6 +18,14 @@ public interface INdJson
 
     T[] Read<T>(string path);
 
+    /// <summary>
+    /// One record from one line. The map files hold records of one type, but a facts file holds
+    /// records of several kinds, and a reader that dispatches on the kind needs one line at a time.
+    /// Returns <c>null</c> for an empty line or text that is not a JSON object.
+    /// </summary>
+    T? Deserialize<T>(string line)
+        where T : class;
+
     /// <summary>Writes UTF-8 without a byte order mark and with <c>\n</c> line breaks only.</summary>
     void WriteText(string path, string content);
 

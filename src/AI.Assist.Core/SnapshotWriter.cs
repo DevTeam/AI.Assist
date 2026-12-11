@@ -41,6 +41,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
     {
         var snapshot = System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory);
         var symbolsDirectory = System.IO.Path.Combine(snapshot, "symbols");
+        var diDirectory = System.IO.Path.Combine(snapshot, DiFactsSchema.Directory);
 
         var rendered = _renderer.Render(map, budget);
         _ndJson.WriteText(System.IO.Path.Combine(snapshot, IMapSchema.MapFileName), rendered.Text);
@@ -58,6 +59,24 @@ public sealed class SnapshotWriter : ISnapshotWriter
 
         symbolFiles.Sort(System.StringComparer.Ordinal);
 
+        // The facts are copied as the build wrote them, not re-rendered: the fingerprint inside the
+        // file is the generator's own, and a reader that compares it with the work directory must see
+        // the same bytes the build produced.
+        var diFiles = new List<string>();
+        foreach (var project in map.Projects)
+        {
+            if (!project.DiFacts.HasFacts)
+            {
+                continue;
+            }
+
+            var name = _paths.Sanitize(project.Project) + ".ndjson";
+            _ndJson.WriteText(System.IO.Path.Combine(diDirectory, name), project.DiFacts.Text);
+            diFiles.Add(DiFactsSchema.Directory + "/" + name);
+        }
+
+        diFiles.Sort(System.StringComparer.Ordinal);
+
         var projects = new List<ProjectManifest>();
         foreach (var project in map.Projects)
         {
@@ -71,7 +90,9 @@ public sealed class SnapshotWriter : ISnapshotWriter
                 Fingerprint = project.Fingerprint,
                 Revision = map.Revision,
                 Files = project.Files.Count,
-                Symbols = project.Symbols.Count
+                Symbols = project.Symbols.Count,
+                Di = project.DiFacts.Fingerprint,
+                DiEntries = project.DiFacts.Entries
             });
         }
 
@@ -84,7 +105,8 @@ public sealed class SnapshotWriter : ISnapshotWriter
             Projects = projects.ToArray(),
             MapChars = rendered.Text.Length,
             MapEntries = rendered.Entries,
-            SymbolFiles = symbolFiles.ToArray()
+            SymbolFiles = symbolFiles.ToArray(),
+            DiFiles = diFiles.ToArray()
         };
 
         _ndJson.WriteText(
@@ -101,6 +123,23 @@ public sealed class SnapshotWriter : ISnapshotWriter
             foreach (var file in existing)
             {
                 var relative = "symbols/" + System.IO.Path.GetFileName(file);
+                if (!known.Contains(relative))
+                {
+                    System.IO.File.Delete(file);
+                }
+            }
+        }
+
+        // The facts directory is cleaned the same way and for the same reason: a composition of a
+        // project that was removed must not stay in the snapshot as if it still existed.
+        if (System.IO.Directory.Exists(diDirectory))
+        {
+            var known = new HashSet<string>(diFiles, System.StringComparer.OrdinalIgnoreCase);
+            var existing = new List<string>(System.IO.Directory.GetFiles(diDirectory, "*.ndjson"));
+            existing.Sort(System.StringComparer.Ordinal);
+            foreach (var file in existing)
+            {
+                var relative = DiFactsSchema.Directory + "/" + System.IO.Path.GetFileName(file);
                 if (!known.Contains(relative))
                 {
                     System.IO.File.Delete(file);

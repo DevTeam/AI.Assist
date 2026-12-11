@@ -25,6 +25,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
     private readonly IFileCards _fileCards;
     private readonly IMapPaths _paths;
     private readonly IHashing _hashing;
+    private readonly IDiFactsProvider _diFacts;
 
     public CompilationIndexer(
         IFingerprintBuilder fingerprintBuilder,
@@ -33,7 +34,8 @@ public sealed class CompilationIndexer : ICompilationIndexer
         ISymbolFormat symbolFormat,
         IFileCards fileCards,
         IMapPaths paths,
-        IHashing hashing)
+        IHashing hashing,
+        IDiFactsProvider diFacts)
     {
         _fingerprintBuilder = fingerprintBuilder;
         _documentationReader = documentationReader;
@@ -42,6 +44,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         _fileCards = fileCards;
         _paths = paths;
         _hashing = hashing;
+        _diFacts = diFacts;
     }
 
     public string DefaultGeneratorVersion => "0.0.0";
@@ -64,6 +67,12 @@ public sealed class CompilationIndexer : ICompilationIndexer
         }
 
         var result = Index(compilation, request, texts, cancellationToken);
+        result.DiFacts = _diFacts.Read(request);
+        if (result.DiFacts.Diagnostic.Length > 0)
+        {
+            result.Diagnostics.Add(result.DiFacts.Diagnostic);
+        }
+
         result.Fingerprint = _fingerprintBuilder.Build(request, file => TextOf(texts, file));
         return result;
     }

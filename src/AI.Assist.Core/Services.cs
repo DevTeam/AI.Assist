@@ -26,11 +26,13 @@ public sealed class Services : IServices
         IIndexCache indexCache,
         IFileCards fileCards,
         ICompilationIndexer compilationIndexer,
+        IDiFactsProvider diFacts,
         IProjectIndexer projectIndexer,
         IMapWriter mapWriter,
         IMapRenderer renderer,
         ISolutionAggregator aggregator,
         ISnapshotWriter snapshotWriter,
+        ISnapshotConsistency consistency,
         IAgentsInstallerFactory installers,
         IEmbeddedAssets assets)
     {
@@ -50,11 +52,13 @@ public sealed class Services : IServices
         IndexCache = indexCache;
         FileCards = fileCards;
         CompilationIndexer = compilationIndexer;
+        DiFacts = diFacts;
         ProjectIndexer = projectIndexer;
         MapWriter = mapWriter;
         Renderer = renderer;
         Aggregator = aggregator;
         SnapshotWriter = snapshotWriter;
+        Consistency = consistency;
         Installers = installers;
         Assets = assets;
     }
@@ -91,6 +95,8 @@ public sealed class Services : IServices
 
     public ICompilationIndexer CompilationIndexer { get; }
 
+    public IDiFactsProvider DiFacts { get; }
+
     public IProjectIndexer ProjectIndexer { get; }
 
     public IMapWriter MapWriter { get; }
@@ -100,6 +106,8 @@ public sealed class Services : IServices
     public ISolutionAggregator Aggregator { get; }
 
     public ISnapshotWriter SnapshotWriter { get; }
+
+    public ISnapshotConsistency Consistency { get; }
 
     public IAgentsInstallerFactory Installers { get; }
 

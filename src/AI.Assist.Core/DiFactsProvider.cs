@@ -1,0 +1,106 @@
+using System;
+using System.IO;
+using AI.Assist.Abstractions;
+
+namespace AI.Assist.Core;
+
+/// <summary>
+/// Finds the facts a container generator wrote about the compositions of a project and reads them.
+/// The facts are not derived from the sources: they are the generator's own statement, so this class
+/// never re-derives them from Roslyn and never checks a record against a declaration.
+/// </summary>
+public interface IDiFactsProvider
+{
+    /// <summary>
+    /// Reads the facts of a project. A missing file is a normal state and yields
+    /// <see cref="DiFactsAttachment.None"/>; a file of another schema, generator or assembly is
+    /// refused and its reason is returned as a diagnostic of the map.
+    /// </summary>
+    DiFactsAttachment Read(IndexRequest request);
+}
+
+/// <summary>What the provider found: the facts, the text they were read from and how to report a refusal.</summary>
+public sealed class DiFactsAttachment
+{
+    public static readonly DiFactsAttachment None = new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, string.Empty);
+
+    public DiFactsAttachment(DiFacts facts, string fingerprint, string text, string diagnostic)
+    {
+        Facts = facts;
+        Fingerprint = fingerprint;
+        Text = text;
+        Diagnostic = diagnostic;
+    }
+
+    public DiFacts Facts { get; }
+
+    /// <summary>The fingerprint the generator wrote into the meta line; empty when there are no facts.</summary>
+    public string Fingerprint { get; }
+
+    /// <summary>The sidecar text exactly as the generator wrote it, or an empty string.</summary>
+    public string Text { get; }
+
+    /// <summary>Why a found file was refused; empty when the file was accepted or absent.</summary>
+    public string Diagnostic { get; }
+
+    public bool HasFacts => Text.Length > 0;
+
+    /// <summary>The number of records, which the manifest reports next to the symbol count.</summary>
+    public int Entries =>
+        Facts.Setups.Count + Facts.Roots.Count + Facts.Bindings.Count + Facts.Edges.Count + Facts.Diagnostics.Count;
+}
+
+/// <summary>
+/// The provider of the facts of one project. The generator writes them next to the project, because a
+/// source generator knows the directory of a source file and not the work directory of the map; the
+/// map therefore looks for the file next to the project and copies it into the work directory when it
+/// writes a map.
+/// </summary>
+public sealed class DiFactsProvider : IDiFactsProvider
+{
+    private readonly INdJson _ndJson;
+    private readonly IMapPaths _paths;
+    private readonly DiFactsWriter _writer;
+
+    public DiFactsProvider(INdJson ndJson, IMapPaths paths, IHashing hashing)
+    {
+        _ndJson = ndJson;
+        _paths = paths;
+        _writer = new DiFactsWriter(ndJson, hashing);
+    }
+
+    public DiFactsAttachment Read(IndexRequest request)
+    {
+        foreach (var candidate in DiFactsPaths.Candidates(request, _paths))
+        {
+            if (!File.Exists(candidate))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = _ndJson.ReadText(candidate);
+            }
+            catch (IOException)
+            {
+                return DiFactsAttachment.None;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return DiFactsAttachment.None;
+            }
+
+            var result = _writer.Parse(text, request.ProjectName);
+            if (!result.Accepted)
+            {
+                return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: " + result.Reason + " (" + _paths.FileName(candidate) + ")");
+            }
+
+            return new DiFactsAttachment(result.Facts, result.Fingerprint, text, string.Empty);
+        }
+
+        return DiFactsAttachment.None;
+    }
+}

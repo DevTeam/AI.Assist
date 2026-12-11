@@ -71,6 +71,14 @@ public sealed class MapWriter : IMapWriter
 
         _ndJson.WriteText(symbolsPath, symbols);
         _ndJson.WriteText(filesPath, files);
+
+        // The facts are copied as the generator wrote them: the map never reformats another tool's
+        // statement, so the fingerprint inside the file keeps matching what the build produced.
+        if (result.DiFacts.HasFacts)
+        {
+            _ndJson.WriteText(Path.Combine(workDirectory, DiFactsSchema.FileName), result.DiFacts.Text);
+        }
+
         _ndJson.WriteText(manifestPath, _ndJson.Serialize(manifest) + "\n");
         return manifest;
     }
@@ -78,7 +86,19 @@ public sealed class MapWriter : IMapWriter
     public MapFiles Render(IndexResult result, string generatorVersion)
     {
         var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
-        return new MapFiles(FileNames, new[] { symbols, files, _ndJson.Serialize(manifest) + "\n" });
+        var manifestText = _ndJson.Serialize(manifest) + "\n";
+
+        // The facts of a container generator travel with the map: a reader of the work directory finds
+        // them under the name the format documents, and a map without facts keeps exactly the three
+        // files it had before.
+        if (result.DiFacts.HasFacts)
+        {
+            return new MapFiles(
+                new[] { IMapSchema.SymbolsFileName, IMapSchema.FilesFileName, IMapSchema.ProjectManifestFileName, DiFactsSchema.FileName },
+                new[] { symbols, files, manifestText, result.DiFacts.Text });
+        }
+
+        return new MapFiles(FileNames, new[] { symbols, files, manifestText });
     }
 
     public void WriteFiles(string workDirectory, MapFiles files)
@@ -183,7 +203,9 @@ public sealed class MapWriter : IMapWriter
             Fingerprint = result.Fingerprint,
             Revision = result.Revision,
             Files = fileCount,
-            Symbols = symbolCount
+            Symbols = symbolCount,
+            Di = result.DiFacts.Fingerprint,
+            DiEntries = result.DiFacts.Entries
         };
     }
 

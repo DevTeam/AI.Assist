@@ -39,6 +39,9 @@ public interface IServices
 
     ICompilationIndexer CompilationIndexer { get; }
 
+    /// <summary>The facts a container generator reported about the compositions of a project.</summary>
+    IDiFactsProvider DiFacts { get; }
+
     IProjectIndexer ProjectIndexer { get; }
 
     IMapWriter MapWriter { get; }
@@ -48,6 +51,9 @@ public interface IServices
     ISolutionAggregator Aggregator { get; }
 
     ISnapshotWriter SnapshotWriter { get; }
+
+    /// <summary>Compares a snapshot with the work directories it was published from.</summary>
+    ISnapshotConsistency Consistency { get; }
 
     IAgentsInstallerFactory Installers { get; }
 
