@@ -26,6 +26,20 @@ public sealed class MapSettings
 
     public string ProjectName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The assembly name of the project. A facts file identifies its owner by the assembly, because a
+    /// generator knows the compilation and not the file name of the project file, and the two differ
+    /// whenever a project sets <c>AssemblyName</c>.
+    /// </summary>
+    public string AssemblyName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The path the build published for the facts of a container generator, absolute. A generator
+    /// outside this package writes there, and its own generator cannot compute that path: the value
+    /// comes from the targets of the map.
+    /// </summary>
+    public string FactsPath { get; set; } = string.Empty;
+
     public string RepositoryRoot { get; set; } = string.Empty;
 
     /// <summary>Absolute path of the directory the map of this project lands in.</summary>
@@ -61,6 +75,8 @@ public sealed class MapSettings
         var request = new IndexRequest(_paths)
         {
             ProjectName = ProjectName,
+            AssemblyName = AssemblyName,
+            FactsPath = FactsPath,
             ProjectPath = RelativeProjectPath,
             BaseDirectory = RepositoryRoot,
             IntermediateDirectory = IntermediateDirectory,

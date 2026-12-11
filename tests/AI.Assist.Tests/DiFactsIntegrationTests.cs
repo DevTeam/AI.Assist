@@ -280,6 +280,76 @@ public class DiFactsIntegrationTests
     }
 
     [Fact]
+    public void ShouldAcceptFactsOfAnAssemblyThatDiffersFromTheProjectName()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, Facts(assembly: "Company.Foo"));
+
+        var request = Request(repo);
+        request.AssemblyName = "Company.Foo";
+
+        // A project sets AssemblyName and keeps its file name: the facts name the assembly, so the map
+        // must accept them, or it silently loses the graph of a perfectly ordinary project.
+        request.ProjectName.ShouldNotBe(request.AssemblyName);
+        var attachment = _map.Services.DiFacts.Read(request);
+
+        attachment.HasFacts.ShouldBeTrue();
+        attachment.Diagnostic.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldStillRefuseFactsOfAnotherAssemblyWhenTheRequestNamesOne()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, Facts(assembly: "Other.App"));
+
+        var request = Request(repo);
+        request.AssemblyName = "Company.Foo";
+
+        var attachment = _map.Services.DiFacts.Read(request);
+
+        attachment.HasFacts.ShouldBeFalse();
+        attachment.Diagnostic.ShouldContain("Other.App");
+        attachment.Diagnostic.ShouldContain("Company.Foo");
+    }
+
+    [Fact]
+    public void ShouldPreferThePathTheBuildPublished()
+    {
+        using var repo = new TempRepo();
+
+        // The build moved the work directory: the documented guess points at an empty place, while the
+        // published path is the one the container generator actually writes.
+        Sidecar(repo, relative: "custom/facts/di.ndjson");
+
+        var request = Request(repo);
+        request.FactsPath = repo.PathOf("custom/facts/di.ndjson");
+
+        var attachment = _map.Services.DiFacts.Read(request);
+
+        attachment.HasFacts.ShouldBeTrue();
+        attachment.Diagnostic.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldNotDuplicateThePublishedPathAmongTheCandidates()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+
+        var request = Request(repo);
+        request.FactsPath = repo.PathOf("src/obj/ai/" + Project + "/di.ndjson");
+
+        var candidates = DiFactsPaths.Candidates(request, _map.Services.Paths);
+
+        // The published path and the default obj/ai of the project remain, and the work directory that
+        // repeats the published path is dropped instead of being read twice.
+        candidates.Count.ShouldBe(2);
+        candidates[0].ShouldBe(_map.Services.Paths.Canonicalize(request.FactsPath));
+        candidates[1].ShouldBe(_map.Services.Paths.Canonicalize(repo.PathOf("src/obj/ai/di.ndjson")));
+    }
+
+    [Fact]
     public void ShouldChangeTheFingerprintWhenOnlyTheFactsChange()
     {
         using var repo = new TempRepo();

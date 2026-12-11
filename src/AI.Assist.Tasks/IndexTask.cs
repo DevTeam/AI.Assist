@@ -33,6 +33,18 @@ public sealed class IndexTask : Task
     [Required]
     public string ProjectFullPath { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The assembly name of the project. A facts file identifies its owner by the assembly, because
+    /// the generator that writes it knows the compilation and not the file name of the project file.
+    /// </summary>
+    public string AssemblyName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The path the targets published for the facts of a container generator. The task reads exactly
+    /// there, so a project that moved its work directory is still read correctly.
+    /// </summary>
+    public string FactsPath { get; set; } = string.Empty;
+
     [Required]
     public string RepositoryRoot { get; set; } = string.Empty;
 
@@ -171,6 +183,8 @@ public sealed class IndexTask : Task
         var request = new IndexRequest(services.Paths)
         {
             ProjectName = ProjectName,
+            AssemblyName = AssemblyName,
+            FactsPath = FactsPath,
             ProjectPath = ProjectPathOf(services, ProjectFullPath),
             BaseDirectory = RepositoryRoot,
             IntermediateDirectory = IntermediateDirectory,

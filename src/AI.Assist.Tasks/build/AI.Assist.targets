@@ -27,6 +27,16 @@
         <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)' == ''">$(MSBuildProjectDirectory)</AI_AssistRepositoryRoot>
 
         <!--
+        The one path a generator that is not part of this package needs: where the facts of a
+        compile-time container may be written. A source generator cannot read a value of MSBuild, and
+        one that belongs to another package knows neither the intermediate directory nor the name of
+        the work directory, so the path is published here and passed to the compiler as an analyzer
+        config property. It is set whenever the map is on, whether or not this package ships a
+        generator: a container generator writes the facts on its own, and the map only reads them.
+        -->
+        <AI_AssistFactsPath Condition="'$(AI_AssistFactsPath)' == ''">$(AI_AssistWorkDirectory)/di.ndjson</AI_AssistFactsPath>
+
+        <!--
         The map is written during a normal build and during the design-time builds an IDE runs while a
         person types, but the task skips its work when the inputs of the map have not changed. A
         repository that wants .ai/ refreshed after every build sets AI_AssistPublishOnBuild to true;
@@ -118,6 +128,18 @@
     </PropertyGroup>
 
     <!--
+    The facts path is passed to the compiler on its own and without the condition the other properties
+    carry: a container generator from another package writes the facts whether or not this package ships
+    a generator of its own, and it is exactly that generator that needs the value. Tying it to
+    AI_AssistGeneratorAssembly would make the one property a foreign generator depends on disappear in a
+    project that does not use the generator of this package.
+    -->
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true'">
+        <CompilerVisibleProperty Include="AI_AssistFactsPath"/>
+        <CompilerVisibleProperty Include="AssemblyName"/>
+    </ItemGroup>
+
+    <!--
     Fills the two lists the generator cannot compute on its own. It runs before the compiler is
     called, so the values are in the analyzer config the compiler reads. The MSBuild task computes the
     configuration files itself; here the same value is passed to the generator, which has no project
@@ -184,6 +206,8 @@
 
         <IndexTask
             ProjectName="$(MSBuildProjectName)"
+            AssemblyName="$(AssemblyName)"
+            FactsPath="$(AI_AssistFactsPath)"
             ProjectFullPath="$(MSBuildProjectFullPath)"
             RepositoryRoot="$(AI_AssistRepositoryRoot)"
             WorkDirectory="$(AI_AssistWorkDirectory)"

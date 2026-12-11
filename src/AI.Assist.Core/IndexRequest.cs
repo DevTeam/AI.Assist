@@ -17,6 +17,20 @@ public sealed class IndexRequest
 
     public string ProjectName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The assembly name of the project, as the compiler reports it. A facts file is written by a
+    /// generator that knows the assembly and not the file name of the project, so the map identifies
+    /// the owner of a file by this value; <see cref="ProjectName"/> is used only when it is empty.
+    /// </summary>
+    public string AssemblyName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The path the build published for the facts of a container generator, or an empty string. It is
+    /// authoritative when it is set: MSBuild computed it, while every other candidate is a guess about
+    /// the layout of the project.
+    /// </summary>
+    public string FactsPath { get; set; } = string.Empty;
+
     /// <summary>Project file path relative to the repository root, with forward slashes.</summary>
     public string ProjectPath { get; set; } = string.Empty;
 

@@ -17,6 +17,13 @@ public interface IDiFactsProvider
     /// refused and its reason is returned as a diagnostic of the map.
     /// </summary>
     DiFactsAttachment Read(IndexRequest request);
+
+    /// <summary>
+    /// Reads the facts of a project from the path the build published for them. A container generator
+    /// outside this package writes there, so the path is authoritative when it is set: it comes from
+    /// MSBuild and not from a guess about the intermediate directory of the project.
+    /// </summary>
+    DiFactsAttachment Read(IndexRequest request, string factsPath);
 }
 
 /// <summary>What the provider found: the facts, the text they were read from and how to report a refusal.</summary>
@@ -69,7 +76,10 @@ public sealed class DiFactsProvider : IDiFactsProvider
         _writer = new DiFactsWriter(ndJson, hashing);
     }
 
-    public DiFactsAttachment Read(IndexRequest request)
+    public DiFactsAttachment Read(IndexRequest request) =>
+        Read(request, request.FactsPath);
+
+    public DiFactsAttachment Read(IndexRequest request, string factsPath)
     {
         foreach (var candidate in DiFactsPaths.Candidates(request, _paths))
         {
@@ -92,7 +102,7 @@ public sealed class DiFactsProvider : IDiFactsProvider
                 return DiFactsAttachment.None;
             }
 
-            var result = _writer.Parse(text, request.ProjectName);
+            var result = _writer.Parse(text, AssemblyOf(request));
             if (!result.Accepted)
             {
                 return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: " + result.Reason + " (" + _paths.FileName(candidate) + ")");
@@ -103,4 +113,13 @@ public sealed class DiFactsProvider : IDiFactsProvider
 
         return DiFactsAttachment.None;
     }
+
+    /// <summary>
+    /// The assembly the facts must describe. A generator writes the name of the compilation, which is
+    /// <c>AssemblyName</c> and differs from the file name of the project whenever the project sets it;
+    /// a request without an assembly - a hand-built one in a test - falls back to the project name,
+    /// which is what a project without an <c>AssemblyName</c> produces anyway.
+    /// </summary>
+    private static string AssemblyOf(IndexRequest request) =>
+        string.IsNullOrEmpty(request.AssemblyName) ? request.ProjectName : request.AssemblyName;
 }

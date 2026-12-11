@@ -24,6 +24,16 @@ public static class DiFactsSchema
     /// <summary>The generator this format was agreed with; a reader warns about another generator.</summary>
     public const string Generator = "Pure.DI";
 
+    /// <summary>
+    /// The MSBuild property that publishes where this file belongs. A source generator of a container
+    /// package cannot read a value of MSBuild and does not know the intermediate directory of a
+    /// project, so the map publishes the path and passes it to the compiler as an analyzer config
+    /// property; a generator then reads <c>build_property.ai_assistfactspath</c> (Roslyn lowercases a
+    /// property name) and writes exactly there. The property is set whenever the map is on, whether or
+    /// not the project also uses the generator of this package.
+    /// </summary>
+    public const string FactsPathProperty = "AI_AssistFactsPath";
+
     public const string MetaKind = "meta";
     public const string SetupKind = "setup";
     public const string RootKind = "root";
