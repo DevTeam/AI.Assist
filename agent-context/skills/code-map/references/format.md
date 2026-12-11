@@ -14,6 +14,11 @@ mark, so two runs produce the same bytes.
 | `fingerprint` | Hash of all inputs: sources, references, defines, language version, `.editorconfig` and `Directory.Build.props`. |
 | `mapChars`, `mapEntries` | Size of `MAP.md` and the number of declarations it names. |
 | `symbolFiles` | Symbol files of the snapshot, in ordinal order. |
+| `diFiles` | Facts files of the snapshot, in ordinal order. |
+
+A project entry additionally carries `di`, the fingerprint of the facts the generator reported, and
+`diEntries`, their count; `verify` refuses a snapshot whose fingerprints no longer match the work
+directories of the last build.
 
 ## `.ai/symbols/<Project>.ndjson`
 
@@ -56,6 +61,28 @@ Whitespace is collapsed, entities are decoded, `<see cref="..."/>` shows the sim
 declaration it names and `<paramref>`/`<typeparamref>` show the parameter. `<inheritdoc/>` is resolved
 to the overridden or implemented member before the text is taken, so the field never says
 `inheritdoc`. A description is cut at 500 characters and a cut one ends with `...`.
+
+## `.ai/di/<Project>.ndjson`
+
+The facts a compile-time container generator reported about its compositions. The map does not derive
+them: they are the generator's own statement, so a reader never checks a record against a
+declaration. One JSON object per line, lower camel case fields, ordered by kind and composition with
+the ordinal comparer; the first line is `meta`.
+
+| Kind | Fields | Meaning |
+|---|---|---|
+| `meta` | `schema`, `generator`, `generatorVersion`, `assembly`, `fingerprint`, `setups` | what wrote the file and how a copy can be compared with it |
+| `setup` | `composition` | one composition of the project |
+| `root` | `composition`, `name`, `type`, `isPublic`, `args` | an entry point; `args` is the number of arguments of a root method |
+| `binding` | `composition`, `id`, `contracts`, `tag`, `lifetime`, `implementation`, `source` | what the container returns for a contract |
+| `edge` | `composition`, `consumer`, `injection`, `tag`, `dependency`, `position` | which consumer needs which dependency |
+| `diagnostic` | `composition`, `id`, `message` | a generator diagnostic, identified by `id` rather than by its localized text |
+
+A reader accepts the file only when `schema` is the version it knows and `assembly` names the
+assembly of the project; anything else is refused with a reason and reported as a diagnostic of the
+map. A missing file is a normal state: the project simply uses no such generator. The `fingerprint`
+is the SHA256 of the record lines without the `meta` line, so it cannot cover itself; a snapshot
+stores it and `verify` compares the two.
 
 ## `.ai/files.ndjson`
 

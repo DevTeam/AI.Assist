@@ -30,6 +30,10 @@ of the tool itself is named `build`.
   means "not indexed", not "does not exist".
 - `obj/ai/` is build output. `.ai/` is a snapshot and changes only on `dotnet ai-assist publish`.
 - A failed map never breaks a build, and a map of another generator version is rebuilt, not trusted.
+- The facts of a container generator (`di.ndjson`) are another tool's statement, not a derivation of
+  the map: the map reads them, never re-validates a record against a declaration, and refuses a file
+  whose `schema` or `assembly` does not match. `AI_AssistFactsPath` publishes where the file belongs
+  and is visible to every analyzer as `build_property.ai_assistfactspath` whenever the map is on.
 - The sample projects are a consumer of the tool: they are built by `samples/Sample.slnx`, not with
   the solution, because they load the task assembly this repository produces.
 - The tests cover the extraction path, the format and the installer. A bug in the map is a bug in the

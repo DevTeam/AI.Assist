@@ -32,12 +32,39 @@ resolve by search.
 | `obj/ai/<Project>/symbols.ndjson` | one declaration per line, ordered by documentation id |
 | `obj/ai/<Project>/files.ndjson` | one card per file: sha256, size, lines, public symbols, summary |
 | `obj/ai/<Project>/manifest.json` | the fingerprint of the inputs that produced the map |
+| `obj/ai/<Project>/di.ndjson` | the compositions a container generator reported, copied here from the build |
 | `.ai/MAP.md` | the short overview an agent reads first (bounded budget) |
 | `.ai/symbols/<Project>.ndjson`, `.ai/files.ndjson` | the snapshot for the repository, published on purpose |
+| `.ai/di/<Project>.ndjson` | the same facts, published with the snapshot |
 | `.ai/MANIFEST.json` | schema version, generator version, revision, fingerprint, counters |
 
 `obj/ai/` is build output and never committed. `.ai/` is a snapshot that a person publishes, so a
 build never touches tracked files.
+
+## Facts of a container generator
+
+A compile-time container knows the object graph exactly, so it can report it instead of leaving an
+agent to read generated code. AI.Assist owns the format of that report, and a container package
+writes it: with Pure.DI it is the `Hint.AiAssist` setup hint.
+
+```c#
+DI.Setup("Composition")
+    .Hint(Hint.AiAssist, "On")
+    .Bind<IService>().To<Service>()
+    .Root<IService>("Root");
+```
+
+The generator writes `di.ndjson` to `$(AI_AssistFactsPath)`, which the build publishes and passes to
+the compiler as `build_property.ai_assistfactspath`; the property is set whenever the map is on,
+whether or not the project uses the generator of this package. The generator does not reference
+AI.Assist and does not need it installed: without the property it falls back to `obj/ai/<Project>`.
+
+The map reads the file as the generator's own statement and never re-derives it from Roslyn. A file
+of another `schema`, `generator` or `assembly` is refused with a reason and reported as a diagnostic
+of the map; a missing file is a normal state. `publish` copies the facts into `.ai/di/` together
+with their fingerprint, and `verify` reports a snapshot whose fingerprints no longer match the work
+directories of the last build. The record reference is in
+[the format](agent-context/skills/code-map/references/format.md).
 
 ## Use it
 
@@ -86,6 +113,7 @@ configuration file anywhere in the tree.
 | `AI_AssistEnabled` | `true` | turns the map off for one project |
 | `AI_AssistProjectRole` | `src` | `src`, `test`, `docs`; a test project gets compact cards |
 | `AI_AssistWorkDirectory` | `obj/ai/<Project>` | where the map of this project lands |
+| `AI_AssistFactsPath` | `$(AI_AssistWorkDirectory)/di.ndjson` | where a container generator writes the facts of its compositions; also visible to every analyzer as `build_property.ai_assistfactspath`, set whenever the map is on |
 | `AI_AssistPublishOnBuild` | `false` | also refresh `.ai/` after a build |
 | `AI_AssistContinueOnError` | `true` | a broken map never breaks the build |
 | `AI_AssistRevision` | | value stored in `revision`, normally set by CI |

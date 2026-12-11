@@ -15,6 +15,12 @@ where a declaration is, what it depends on, and who uses it.
    Filter it by `file` or by `id` instead of listing a folder.
 3. The source file at `span` — the map never contains bodies.
 
+When a project uses a compile-time container, `.ai/MAP.md` also carries a "Dependency injection"
+section built from `.ai/di/<Project>.ndjson`: the roots, the bindings with their lifetimes and tags,
+and the edges of the composition the generator produced. Use it to answer "what does this contract
+resolve to" without reading the generated code, and read the section only as far as the budget shows
+it — the source of the graph stays the `DI.Setup` in the sources.
+
 ## Prefer the comment to the code
 
 `documentation` is the comment of the declaration, not its body: a summary, then the parameters, the
