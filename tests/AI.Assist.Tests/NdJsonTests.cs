@@ -8,6 +8,8 @@ namespace AI.Assist.Tests;
 
 public class NdJsonTests
 {
+    private readonly TestServices _services = new TestServices();
+
     [Fact]
     public void ShouldWriteOneRecordPerLineInOrdinalOrder()
     {
@@ -22,7 +24,7 @@ public class NdJsonTests
         };
 
         // When
-        NdJson.Write(path, items, (left, right) => string.CompareOrdinal(left.Path, right.Path), out var count);
+        _services.NdJson.Write(path, items, (left, right) => string.CompareOrdinal(left.Path, right.Path), out var count);
 
         // Then
         count.ShouldBe(3);
@@ -41,7 +43,7 @@ public class NdJsonTests
         var path = repo.PathOf("out/files.ndjson");
 
         // When
-        NdJson.WriteText(path, "первая\r\nвторая\r\n");
+        _services.NdJson.WriteText(path, "первая\r\nвторая\r\n");
 
         // Then
         var bytes = File.ReadAllBytes(path);
@@ -64,8 +66,8 @@ public class NdJsonTests
         };
 
         // When
-        NdJson.Write(first, items, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
-        NdJson.Write(second, items, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
+        _services.NdJson.Write(first, items, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
+        _services.NdJson.Write(second, items, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
 
         // Then
         File.ReadAllBytes(first).ShouldBe(File.ReadAllBytes(second));
@@ -96,8 +98,8 @@ public class NdJsonTests
         };
 
         // When
-        NdJson.Write(path, new[] { entry }, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
-        var read = NdJson.Read<SymbolEntry>(path);
+        _services.NdJson.Write(path, new[] { entry }, (left, right) => string.CompareOrdinal(left.Id, right.Id), out _);
+        var read = _services.NdJson.Read<SymbolEntry>(path);
 
         // Then
         read.Length.ShouldBe(1);
@@ -115,7 +117,7 @@ public class NdJsonTests
         var path = repo.PathOf("symbols.ndjson");
 
         // When
-        NdJson.Write(path, new[] { new SymbolEntry { Id = "T:Sample.Имя+Inner", Signature = "class Имя" } }, (left, right) => 0, out _);
+        _services.NdJson.Write(path, new[] { new SymbolEntry { Id = "T:Sample.Имя+Inner", Signature = "class Имя" } }, (left, right) => 0, out _);
 
         // Then
         repo.Read("symbols.ndjson").ShouldContain("Sample.Имя+Inner");
@@ -126,23 +128,25 @@ public class NdJsonTests
     public void ShouldReadMissingFileAsEmpty()
     {
         using var repo = new TempRepo();
-        NdJson.Read<FileCard>(repo.PathOf("nothing.ndjson")).ShouldBeEmpty();
+        _services.NdJson.Read<FileCard>(repo.PathOf("nothing.ndjson")).ShouldBeEmpty();
     }
 }
 
 public class HashingTests
 {
+    private readonly TestServices _services = new TestServices();
+
     [Fact]
     public void ShouldHashWithLowercaseHex()
     {
-        Hashing.Sha256("abc").ShouldBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        _services.Hashing.Sha256("abc").ShouldBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     [Fact]
     public void ShouldNotDependOnTheOrderOfInput()
     {
-        var first = Hashing.OfSet(new[] { "b", "a", "c" });
-        var second = Hashing.OfSet(new[] { "c", "b", "a" });
+        var first = _services.Hashing.OfSet(new[] { "b", "a", "c" });
+        var second = _services.Hashing.OfSet(new[] { "c", "b", "a" });
 
         first.ShouldBe(second);
     }

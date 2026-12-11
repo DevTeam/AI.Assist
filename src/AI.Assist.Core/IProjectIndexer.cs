@@ -1,4 +1,5 @@
 using System.Threading;
+using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Core;
 
@@ -6,4 +7,6 @@ namespace AI.Assist.Core;
 public interface IProjectIndexer
 {
     IndexResult Index(IndexRequest request, CancellationToken cancellationToken);
+
+    IndexResult Index(Compilation compilation, IndexRequest request, CancellationToken cancellationToken);
 }

@@ -1,22 +1,44 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
 
 /// <summary>Finds the repository the command works in and its revision.</summary>
-public static class Repository
+public interface IRepositoryLocator
 {
     /// <summary>
     /// The repository root of a path: the nearest directory that has <c>.git</c> or a solution file.
     /// A directory that has neither is used as is, so the tool works in a folder that is not a repo.
     /// </summary>
-    public static string FindRoot(string start)
+    string FindRoot(string start);
+
+    /// <summary>
+    /// <c>HEAD</c> and <c>-dirty</c> when the work tree has changes. Without git the revision is
+    /// <c>nogit</c>: a reader then knows that the map cannot be checked against a commit.
+    /// </summary>
+    string Revision(string root);
+
+    /// <summary>Reads every project work directory of the repository, in ordinal order of the name.</summary>
+    List<IndexResult> ReadWorkDirectories(string root);
+}
+
+/// <summary>The repository of a command and the maps the last build left in it.</summary>
+public sealed class RepositoryLocator : IRepositoryLocator
+{
+    private readonly IServices _services;
+
+    public RepositoryLocator(IServices services)
     {
-        var directory = Path.GetFullPath(start);
+        _services = services;
+    }
+
+    public string FindRoot(string start)
+    {
+        var directory = _services.Paths.Canonicalize(start);
         var current = directory;
         while (!string.IsNullOrEmpty(current))
         {
@@ -48,11 +70,7 @@ public static class Repository
         return directory;
     }
 
-    /// <summary>
-    /// <c>HEAD</c> and <c>-dirty</c> when the work tree has changes. Without git the revision is
-    /// <c>nogit</c>: a reader then knows that the map cannot be checked against a commit.
-    /// </summary>
-    public static string Revision(string root)
+    public string Revision(string root)
     {
         if (!Directory.Exists(Path.Combine(root, ".git")))
         {
@@ -69,11 +87,27 @@ public static class Repository
         return string.IsNullOrEmpty(status) ? head! : head + "-dirty";
     }
 
-    public static string? Run(string workingDirectory, string arguments)
+    public List<IndexResult> ReadWorkDirectories(string root)
+    {
+        var result = new List<IndexResult>();
+        foreach (var directory in _services.MapWriter.EnumerateWorkDirectories(root))
+        {
+            var index = _services.MapWriter.Read(directory);
+            if (!string.IsNullOrEmpty(index.Project))
+            {
+                result.Add(index);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Runs git and returns its trimmed output, or <c>null</c> when git is absent or failed.</summary>
+    private string? Run(string workingDirectory, string arguments)
     {
         try
         {
-            var startInfo = new System.Diagnostics.ProcessStartInfo("git", arguments)
+            var startInfo = new ProcessStartInfo("git", arguments)
             {
                 WorkingDirectory = workingDirectory,
                 RedirectStandardOutput = true,
@@ -82,7 +116,7 @@ public static class Repository
                 CreateNoWindow = true
             };
 
-            using (var process = System.Diagnostics.Process.Start(startInfo))
+            using (var process = Process.Start(startInfo))
             {
                 if (process == null)
                 {
@@ -99,25 +133,12 @@ public static class Repository
                 return process.ExitCode == 0 ? output.Trim() : null;
             }
         }
-        catch (Exception)
+        catch (Exception exception) when (exception is IOException
+                                          || exception is System.ComponentModel.Win32Exception
+                                          || exception is InvalidOperationException)
         {
+            // No git, or no process to start: a map without a revision is still a readable map.
             return null;
         }
-    }
-
-    /// <summary>Reads every project work directory of the repository, in ordinal order of the name.</summary>
-    public static List<IndexResult> ReadWorkDirectories(string root)
-    {
-        var result = new List<IndexResult>();
-        foreach (var directory in MapWriter.EnumerateWorkDirectories(root))
-        {
-            var index = MapWriter.Read(directory);
-            if (!string.IsNullOrEmpty(index.Project))
-            {
-                result.Add(index);
-            }
-        }
-
-        return result;
     }
 }

@@ -43,13 +43,15 @@ public class DocumentationTests
         }
         """;
 
+    private readonly IndexingHarness _map = new IndexingHarness();
+
     [Fact]
     public void ShouldDescribeAParameterAResultAndAThrownException()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
-        var format = IndexerTests.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
+        var format = _map.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
         format.ShouldNotBeNull();
         format!.Documentation.ShouldStartWith("Formats an order.");
         format.Documentation.ShouldContain("Params: order — The order to print.");
@@ -61,9 +63,9 @@ public class DocumentationTests
     public void ShouldKeepTheSummaryOfAShortCommentShort()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
-        var count = IndexerTests.Find(result, "P:Sample.Core.Order.Count");
+        var count = _map.Find(result, "P:Sample.Core.Order.Count");
         count.ShouldNotBeNull();
 
         // A comment that says one thing renders as exactly that thing: a label would only add noise.
@@ -74,9 +76,9 @@ public class DocumentationTests
     public void ShouldCollapseTheWhitespaceOfAMultiLineSection()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
-        var formatter = IndexerTests.Find(result, "T:Sample.Core.IOrderFormatter");
+        var formatter = _map.Find(result, "T:Sample.Core.IOrderFormatter");
         formatter.ShouldNotBeNull();
         formatter!.Documentation.ShouldContain("Remarks: Holds nothing between calls, so one instance serves the whole application.");
         formatter.Documentation.ShouldNotContain("\n");
@@ -86,11 +88,11 @@ public class DocumentationTests
     public void ShouldTakeTheDocumentationOfTheMemberItOverrides()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         // The implementation says only <inheritdoc/>; left unresolved, the map would claim that a
         // documented contract is implemented by undocumented code.
-        var inherited = IndexerTests.Find(result, "M:Sample.Core.TextOrderFormatter.Format(Sample.Core.Order)~System.String");
+        var inherited = _map.Find(result, "M:Sample.Core.TextOrderFormatter.Format(Sample.Core.Order)~System.String");
         inherited.ShouldNotBeNull();
         inherited!.Documentation.ShouldStartWith("Formats an order.");
         inherited.Documentation.ShouldContain("Returns: The text of the order.");
@@ -100,9 +102,9 @@ public class DocumentationTests
     public void ShouldNotClaimToKnowWhatAnEmptyCommentSays()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source + "\npublic sealed class Undocumented { public void Run() { } }\n");
+        var result = _map.Index(repo, Source + "\npublic sealed class Undocumented { public void Run() { } }\n");
 
-        var run = IndexerTests.Find(result, "M:Sample.Core.Undocumented.Run");
+        var run = _map.Find(result, "M:Sample.Core.Undocumented.Run");
         run.ShouldNotBeNull();
         run!.Documentation.ShouldBeEmpty();
     }
@@ -111,11 +113,11 @@ public class DocumentationTests
     public void ShouldLinkTheDeclarationsACommentNames()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         // The comment of a fully documented contract names two types that the body of the file may not
         // mention at all; a reader of the map has to be able to follow them.
-        var formatter = IndexerTests.Find(result, "T:Sample.Core.TextOrderFormatter");
+        var formatter = _map.Find(result, "T:Sample.Core.TextOrderFormatter");
         formatter.ShouldNotBeNull();
         formatter!.Documentation.ShouldContain("See Order and IOrderFormatter.");
         formatter.Documentation.ShouldNotContain("T:Sample.Core.Order");
@@ -128,11 +130,11 @@ public class DocumentationTests
     public void ShouldNotLinkATypeTheMapCannotDescribe()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         // ArgumentNullException is a framework type: it is not a declaration of any map, so an edge to
         // it would promise a neighbouring entry that does not exist.
-        var format = IndexerTests.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
+        var format = _map.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
         format.ShouldNotBeNull();
         format!.Dependencies.ShouldNotContain("T:System.ArgumentNullException");
     }
@@ -141,7 +143,7 @@ public class DocumentationTests
     public void ShouldDescribeTheFileByItsDocumentedType()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source + "\n/// <summary>An internal helper.</summary>\ninternal sealed class Helper { }\n");
+        var result = _map.Index(repo, Source + "\n/// <summary>An internal helper.</summary>\ninternal sealed class Helper { }\n");
 
         var card = result.Files.Single();
         card.Summary.ShouldBe("A formatter that prints an order.");
@@ -151,7 +153,7 @@ public class DocumentationTests
     public void ShouldSurviveAMalformedComment()
     {
         // A comment is code a person types: half a tag must not take the map of the whole project down.
-        var documentation = XmlDocumentation.Read("<member name=\"T:Demo.Broken\"><summary>Half a <see cref=\"T:Demo\"");
+        var documentation = _map.Services.XmlDocumentation.Read("<member name=\"T:Demo.Broken\"><summary>Half a <see cref=\"T:Demo\"");
 
         documentation.Summary.ShouldBe("Half a");
         documentation.References.ShouldBeEmpty();
@@ -160,7 +162,7 @@ public class DocumentationTests
     [Fact]
     public void ShouldReadThePartsOfACommentWithoutATypeSymbol()
     {
-        var documentation = XmlDocumentation.Read(
+        var documentation = _map.Services.XmlDocumentation.Read(
             "<member name=\"M:Demo.Run(System.Int32)\">\n"
             + "  <summary>Runs &lt;it&gt; &amp; returns a value.</summary>\n"
             + "  <typeparam name=\"T\">The item.</typeparam>\n"
@@ -184,10 +186,10 @@ public class DocumentationTests
     [Fact]
     public void ShouldNameACrefByItsSimpleName()
     {
-        XmlDocumentation.DisplayName("T:Sample.Core.Order`1").ShouldBe("Order");
-        XmlDocumentation.DisplayName("M:Sample.Core.Order.Add(Sample.Core.Line)").ShouldBe("Add");
-        XmlDocumentation.DisplayName("!:Nope").ShouldBeEmpty();
-        XmlDocumentation.DisplayName(string.Empty).ShouldBeEmpty();
+        _map.Services.XmlDocumentation.DisplayName("T:Sample.Core.Order`1").ShouldBe("Order");
+        _map.Services.XmlDocumentation.DisplayName("M:Sample.Core.Order.Add(Sample.Core.Line)").ShouldBe("Add");
+        _map.Services.XmlDocumentation.DisplayName("!:Nope").ShouldBeEmpty();
+        _map.Services.XmlDocumentation.DisplayName(string.Empty).ShouldBeEmpty();
     }
 
     [Fact]
@@ -195,7 +197,7 @@ public class DocumentationTests
     {
         // The map is read in a prompt: one long comment may not crowd out the rest of the project.
         var text = new string('x', DocumentationInfo.MaxLength * 2);
-        var documentation = XmlDocumentation.Read("<member name=\"T:Demo.Long\"><summary>" + text + "</summary></member>");
+        var documentation = _map.Services.XmlDocumentation.Read("<member name=\"T:Demo.Long\"><summary>" + text + "</summary></member>");
 
         var rendered = documentation.Render();
         rendered.Length.ShouldBe(DocumentationInfo.MaxLength);
@@ -206,7 +208,7 @@ public class DocumentationTests
     public void ShouldPutTheDescriptionOfATypeIntoTheRenderedMap()
     {
         using var repo = new TempRepo();
-        var result = IndexerTests.Index(repo, Source);
+        var result = _map.Index(repo, Source);
         var map = new SolutionMap { Revision = "local" };
         map.Projects.Add(result);
         foreach (var symbol in result.Symbols)
@@ -223,7 +225,7 @@ public class DocumentationTests
                 symbol.UsedBy));
         }
 
-        var rendered = new MapRenderer(MapSchema.MapBudget).Render(map);
+        var rendered = _map.Services.Renderer.Render(map, IMapSchema.MapBudget);
         var line = rendered.Text.Split('\n').Single(text => text.Contains("T:Sample.Core.TextOrderFormatter", StringComparison.Ordinal));
         line.ShouldContain("Prints an order as plain text.");
     }

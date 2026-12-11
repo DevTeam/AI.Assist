@@ -168,7 +168,7 @@ public sealed class DocumentationInfo
         }
     }
 
-    private static void Add(List<string> parts, string label, string text)
+    private void Add(List<string> parts, string label, string text)
     {
         if (text.Length > 0)
         {
@@ -176,7 +176,7 @@ public sealed class DocumentationInfo
         }
     }
 
-    private static void Add(List<string> parts, string label, List<DocumentationMember> members)
+    private void Add(List<string> parts, string label, List<DocumentationMember> members)
     {
         var text = Describe(members);
         if (text.Length > 0)
@@ -186,7 +186,7 @@ public sealed class DocumentationInfo
     }
 
     /// <summary>The named parts of a comment as one phrase: <c>count — how many; name — what it is</c>.</summary>
-    private static string Describe(List<DocumentationMember> members)
+    private string Describe(List<DocumentationMember> members)
     {
         var builder = new StringBuilder();
         foreach (var member in members)
@@ -208,9 +208,25 @@ public sealed class DocumentationInfo
 /// hand written: a source generator runs inside the compiler process, where an assembly the compiler
 /// does not already have would fail to load, so the map may not depend on a library for this.
 /// </summary>
-public static class XmlDocumentation
+public interface IXmlDocumentation
 {
-    public static DocumentationInfo Read(string? xml)
+    DocumentationInfo Read(string? xml);
+
+    /// <summary>The name a cref shows in prose: the simple name without generic arity or a parameter list.</summary>
+    string DisplayName(string? id);
+}
+
+/// <summary>The documentation parser of the map, shared by every consumer of a map.</summary>
+public sealed class XmlDocumentation : IXmlDocumentation
+{
+    private readonly ISymbolEdges _symbolEdges;
+
+    public XmlDocumentation(ISymbolEdges symbolEdges)
+    {
+        _symbolEdges = symbolEdges;
+    }
+
+    public DocumentationInfo Read(string? xml)
     {
         var result = new DocumentationInfo();
         if (string.IsNullOrEmpty(xml))
@@ -218,12 +234,12 @@ public static class XmlDocumentation
             return result;
         }
 
-        new Reader(xml!, result).Run();
+        new Reader(xml!, result, this).Run();
         return result;
     }
 
     /// <summary>The name a cref shows in prose: the simple name without generic arity or a parameter list.</summary>
-    public static string DisplayName(string? id)
+    public string DisplayName(string? id)
     {
         // Roslyn prefixes a cref it could not bind with '!'. Such a reference names nothing, and a
         // reader must not be shown a declaration that does not exist.
@@ -232,7 +248,7 @@ public static class XmlDocumentation
             return string.Empty;
         }
 
-        var name = SymbolEdges.SimpleNameOf(id!);
+        var name = _symbolEdges.SimpleNameOf(id!);
         var tick = name.IndexOf('`');
         return tick > 0 ? name.Substring(0, tick) : name;
     }
@@ -241,13 +257,15 @@ public static class XmlDocumentation
     {
         private readonly string _xml;
         private readonly DocumentationInfo _documentation;
+        private readonly IXmlDocumentation _owner;
         private readonly List<Frame> _frames = new List<Frame>();
         private int _position;
 
-        public Reader(string xml, DocumentationInfo documentation)
+        public Reader(string xml, DocumentationInfo documentation, IXmlDocumentation owner)
         {
             _xml = xml;
             _documentation = documentation;
+            _owner = owner;
         }
 
         public void Run()
@@ -355,7 +373,7 @@ public static class XmlDocumentation
                     var cref = Value(attributes, "cref");
                     if (!string.IsNullOrEmpty(cref))
                     {
-                        Text(XmlDocumentation.DisplayName(cref));
+                        Text(_owner.DisplayName(cref));
                         return;
                     }
 
@@ -413,20 +431,20 @@ public static class XmlDocumentation
                 case "exception":
                     var type = Value(attributes, "cref");
                     _documentation.AddReference(type);
-                    Push(name, Callback(_documentation.Exceptions, XmlDocumentation.DisplayName(type)));
+                    Push(name, Callback(_documentation.Exceptions, _owner.DisplayName(type)));
                     return;
             }
 
             // Any other element — a paragraph, a list, a code sample, an inline reference with a body —
             // is a container: its text belongs to the section it sits in.
-            _frames.Add(new Frame(name, null, null));
+            _frames.Add(new Frame(name, null, null, Normalize));
         }
 
-        private static Action<string> Callback(List<DocumentationMember> members, string? name) =>
+        private Action<string> Callback(List<DocumentationMember> members, string? name) =>
             text => members.Add(new DocumentationMember(string.IsNullOrEmpty(name) ? "?" : name!, text));
 
         private void Push(string name, Action<string> set) =>
-            _frames.Add(new Frame(name, new StringBuilder(), set));
+            _frames.Add(new Frame(name, new StringBuilder(), set, Normalize));
 
         private void Close(string name)
         {
@@ -538,12 +556,14 @@ public static class XmlDocumentation
         {
             private readonly StringBuilder? _text;
             private readonly Action<string>? _set;
+            private readonly Func<string, string> _normalize;
 
-            public Frame(string name, StringBuilder? text, Action<string>? set)
+            public Frame(string name, StringBuilder? text, Action<string>? set, Func<string, string> normalize)
             {
                 Name = name;
                 _text = text;
                 _set = set;
+                _normalize = normalize;
             }
 
             public string Name { get; }
@@ -558,13 +578,13 @@ public static class XmlDocumentation
                     return;
                 }
 
-                _set(Normalize(_text.ToString()));
+                _set(_normalize(_text.ToString()));
             }
         }
 
-        private static string Lower(string value) => value.ToLowerInvariant();
+        private string Lower(string value) => value.ToLowerInvariant();
 
-        private static Dictionary<string, string> Attributes(string body, out string name)
+        private Dictionary<string, string> Attributes(string body, out string name)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
             var position = 0;
@@ -632,14 +652,14 @@ public static class XmlDocumentation
             return result;
         }
 
-        private static string? Value(Dictionary<string, string> attributes, string name)
+        private string? Value(Dictionary<string, string> attributes, string name)
         {
             string value;
             return attributes.TryGetValue(name, out value) ? value : null;
         }
 
         /// <summary>Decodes the entities of an attribute value or a text run; <c>null</c> means "not an entity".</summary>
-        private static string? Decode(string name)
+        private string? Decode(string name)
         {
             switch (name)
             {
@@ -674,7 +694,7 @@ public static class XmlDocumentation
             return null;
         }
 
-        private static string DecodeText(string value)
+        private string DecodeText(string value)
         {
             if (value.IndexOf('&') < 0)
             {
@@ -712,7 +732,7 @@ public static class XmlDocumentation
         }
 
         /// <summary>Collapses the whitespace of a comment, whose line breaks carry no meaning.</summary>
-        private static string Normalize(string text)
+        private string Normalize(string text)
         {
             var builder = new StringBuilder(text.Length);
             var space = false;
@@ -743,15 +763,28 @@ public static class XmlDocumentation
 /// the comment refers to. Roslyn leaves that tag unresolved: an override that says only
 /// <c>&lt;inheritdoc/&gt;</c> would otherwise be described as undocumented.
 /// </summary>
-public static class DocumentationReader
+public interface IDocumentationReader
+{
+    DocumentationInfo Read(ISymbol symbol, Compilation compilation, System.Threading.CancellationToken cancellationToken);
+}
+
+/// <summary>The reader follows an <c>inheritdoc</c> chain with the parser of the map.</summary>
+public sealed class DocumentationReader : IDocumentationReader
 {
     /// <summary>How many declarations an <c>inheritdoc</c> chain may cross before it is left alone.</summary>
     private const int MaxDepth = 8;
 
-    public static DocumentationInfo Read(ISymbol symbol, Compilation compilation, System.Threading.CancellationToken cancellationToken) =>
+    private readonly IXmlDocumentation _xmlDocumentation;
+
+    public DocumentationReader(IXmlDocumentation xmlDocumentation)
+    {
+        _xmlDocumentation = xmlDocumentation;
+    }
+
+    public DocumentationInfo Read(ISymbol symbol, Compilation compilation, System.Threading.CancellationToken cancellationToken) =>
         Read(symbol, compilation, 0, new List<ISymbol>(), cancellationToken);
 
-    private static DocumentationInfo Read(
+    private DocumentationInfo Read(
         ISymbol symbol,
         Compilation compilation,
         int depth,
@@ -760,7 +793,7 @@ public static class DocumentationReader
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var documentation = XmlDocumentation.Read(symbol.GetDocumentationCommentXml(expandIncludes: false, cancellationToken: cancellationToken));
+        var documentation = _xmlDocumentation.Read(symbol.GetDocumentationCommentXml(expandIncludes: false, cancellationToken: cancellationToken));
         if (!documentation.HasInheritdoc || depth >= MaxDepth)
         {
             return documentation;
@@ -779,7 +812,7 @@ public static class DocumentationReader
     }
 
     /// <summary>The declaration whose documentation a comment inherits.</summary>
-    private static ISymbol? Target(ISymbol symbol, DocumentationInfo documentation, Compilation compilation)
+    private ISymbol? Target(ISymbol symbol, DocumentationInfo documentation, Compilation compilation)
     {
         if (documentation.InheritdocReference.Length > 0)
         {
@@ -832,7 +865,7 @@ public static class DocumentationReader
     }
 
     /// <summary>The interface member a declaration implements, the other source of an inherited summary.</summary>
-    private static ISymbol? InterfaceMember(ISymbol symbol)
+    private ISymbol? InterfaceMember(ISymbol symbol)
     {
         var type = symbol.ContainingType;
         if (type == null)
@@ -854,7 +887,7 @@ public static class DocumentationReader
         return null;
     }
 
-    private static bool Contains(List<ISymbol> symbols, ISymbol symbol)
+    private bool Contains(List<ISymbol> symbols, ISymbol symbol)
     {
         foreach (var candidate in symbols)
         {

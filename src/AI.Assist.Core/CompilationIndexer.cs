@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text;
 using System.Threading;
 using AI.Assist.Abstractions;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace AI.Assist.Core;
@@ -18,15 +16,36 @@ namespace AI.Assist.Core;
 /// what makes the two paths interchangeable: a map written during a design-time build is the map the
 /// task would have written.
 /// </summary>
-public sealed class CompilationIndexer
+public sealed class CompilationIndexer : ICompilationIndexer
 {
-    /// <summary>The suffixes assigned to a compilation whose assembly has no version; a map never carries one.</summary>
-    public const string DefaultGeneratorVersion = "0.0.0";
+    private readonly IFingerprintBuilder _fingerprintBuilder;
+    private readonly IDocumentationReader _documentationReader;
+    private readonly ISymbolEdges _symbolEdges;
+    private readonly ISymbolFormat _symbolFormat;
+    private readonly IFileCards _fileCards;
+    private readonly IMapPaths _paths;
+    private readonly IHashing _hashing;
 
-    /// <summary>
-    /// Indexes a compilation. <paramref name="request"/> supplies the project identity, the paths and
-    /// the role; its source and reference lists are not read, because the compilation is the truth.
-    /// </summary>
+    public CompilationIndexer(
+        IFingerprintBuilder fingerprintBuilder,
+        IDocumentationReader documentationReader,
+        ISymbolEdges symbolEdges,
+        ISymbolFormat symbolFormat,
+        IFileCards fileCards,
+        IMapPaths paths,
+        IHashing hashing)
+    {
+        _fingerprintBuilder = fingerprintBuilder;
+        _documentationReader = documentationReader;
+        _symbolEdges = symbolEdges;
+        _symbolFormat = symbolFormat;
+        _fileCards = fileCards;
+        _paths = paths;
+        _hashing = hashing;
+    }
+
+    public string DefaultGeneratorVersion => "0.0.0";
+
     public IndexResult Index(Compilation compilation, IndexRequest request, CancellationToken cancellationToken)
     {
         // The compilation is the truth about the text: an editor passes the buffer a person is typing,
@@ -37,7 +56,7 @@ public sealed class CompilationIndexer
         var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var path = MapPaths.Canonicalize(tree.FilePath);
+            var path = _paths.Canonicalize(tree.FilePath);
             if (path.Length > 0)
             {
                 texts[path] = tree.GetText(cancellationToken).ToString();
@@ -45,11 +64,10 @@ public sealed class CompilationIndexer
         }
 
         var result = Index(compilation, request, texts, cancellationToken);
-        result.Fingerprint = new FingerprintBuilder().Build(request, file => TextOf(texts, file));
+        result.Fingerprint = _fingerprintBuilder.Build(request, file => TextOf(texts, file));
         return result;
     }
 
-    /// <summary>Indexes the compilation, taking the text of a source from <paramref name="texts"/>.</summary>
     public IndexResult Index(
         Compilation compilation,
         IndexRequest request,
@@ -59,11 +77,11 @@ public sealed class CompilationIndexer
         var result = new IndexResult
         {
             Project = request.ProjectName,
-            ProjectPath = MapPaths.Normalize(request.ProjectPath),
+            ProjectPath = _paths.Normalize(request.ProjectPath),
             Role = request.Role
         };
 
-        var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
+        var baseDirectory = _paths.TrimTrailingSlash(request.BaseDirectory);
 
         // The trees of a compilation may arrive in any order, and the map must not depend on it.
         var ordered = new List<SyntaxTree>(compilation.SyntaxTrees);
@@ -72,7 +90,7 @@ public sealed class CompilationIndexer
         var filesByTree = new Dictionary<SyntaxTree, string>();
         foreach (var tree in ordered)
         {
-            filesByTree[tree] = MapPaths.Relative(baseDirectory, tree.FilePath);
+            filesByTree[tree] = _paths.Relative(baseDirectory, tree.FilePath);
         }
 
         var declarations = new List<Declaration>();
@@ -87,7 +105,7 @@ public sealed class CompilationIndexer
 
             var model = compilation.GetSemanticModel(tree);
             var root = tree.GetRoot(cancellationToken);
-            Collect(model, root, file, request.ProjectName, declarations);
+            Collect(model, root, file, request.ProjectName, declarations, cancellationToken);
         }
 
         var ids = new List<string>(declarations.Count);
@@ -96,7 +114,7 @@ public sealed class CompilationIndexer
             ids.Add(declaration.Id);
         }
 
-        var nameIndex = SymbolEdges.BuildNameIndex(ids);
+        var nameIndex = _symbolEdges.BuildNameIndex(ids);
         var projectAssemblies = new List<string>(request.ProjectReferenceAssemblies);
         projectAssemblies.Sort(StringComparer.OrdinalIgnoreCase);
         var knownIds = new HashSet<string>(ids, StringComparer.Ordinal);
@@ -104,7 +122,7 @@ public sealed class CompilationIndexer
         foreach (var declaration in declarations)
         {
             var found = new HashSet<string>(StringComparer.Ordinal);
-            SymbolEdges.CollectReferences(declaration.Syntax, declaration.Model, nameIndex, projectAssemblies, found);
+            _symbolEdges.CollectReferences(declaration.Syntax, declaration.Model, nameIndex, projectAssemblies, found);
 
             // A <see cref="..."/> is a statement about the code as binding cannot see it: the text names
             // a declaration a reader has to open next, even when no identifier of the body does.
@@ -164,7 +182,7 @@ public sealed class CompilationIndexer
             result.Symbols.Add(builder.Build(declaration.Text));
         }
 
-        foreach (var card in FileCards.Build(request, FileSymbols(declarations), file => TextOf(texts, file), cancellationToken))
+        foreach (var card in _fileCards.Build(request, FileSymbols(declarations), file => TextOf(texts, file), cancellationToken))
         {
             result.Files.Add(card);
         }
@@ -191,7 +209,7 @@ public sealed class CompilationIndexer
     /// reference. A cref may name a framework type, a package type or nothing at all; an edge to such
     /// a declaration would only make the map claim a neighbour it cannot describe.
     /// </summary>
-    private static bool IsDocumentedEdge(
+    private bool IsDocumentedEdge(
         Compilation compilation,
         string id,
         HashSet<string> knownIds,
@@ -225,18 +243,36 @@ public sealed class CompilationIndexer
         return false;
     }
 
-    /// <summary>The text of a source the compilation holds, or <c>null</c> for a file it does not.</summary>
-    private static string? TextOf(IReadOnlyDictionary<string, string> texts, string path)
+    private string? TextOf(IReadOnlyDictionary<string, string> texts, string path)
     {
         string text;
-        return texts.TryGetValue(MapPaths.Canonicalize(path), out text) ? text : null;
+        return texts.TryGetValue(_paths.Canonicalize(path), out text) ? text : null;
     }
 
-    /// <summary>The documentation ids of the declarations of one syntax tree, ordered by ordinal.</summary>
-    public static List<string> DeclarationIds(Compilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
+    public string? TextOf(Compilation compilation, string path)
+    {
+        var canonical = _paths.Canonicalize(path);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (string.Equals(_paths.Canonicalize(tree.FilePath), canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                return tree.GetText().ToString();
+            }
+        }
+
+        return null;
+    }
+
+    public List<string> DeclarationIds(Compilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
     {
         var declarations = new List<Declaration>();
-        Collect(compilation.GetSemanticModel(tree), tree.GetRoot(cancellationToken), MapPaths.Normalize(tree.FilePath), compilation.AssemblyName ?? string.Empty, declarations);
+        Collect(
+            compilation.GetSemanticModel(tree),
+            tree.GetRoot(cancellationToken),
+            _paths.Normalize(tree.FilePath),
+            compilation.AssemblyName ?? string.Empty,
+            declarations,
+            cancellationToken);
 
         var ids = new List<string>(declarations.Count);
         foreach (var declaration in declarations)
@@ -248,7 +284,7 @@ public sealed class CompilationIndexer
         return ids;
     }
 
-    private static List<FileSymbolInfo> FileSymbols(IEnumerable<Declaration> declarations)
+    private List<FileSymbolInfo> FileSymbols(IEnumerable<Declaration> declarations)
     {
         var result = new List<FileSymbolInfo>();
         foreach (var declaration in declarations)
@@ -267,7 +303,13 @@ public sealed class CompilationIndexer
         return result;
     }
 
-    private static void Collect(SemanticModel model, SyntaxNode root, string relativePath, string project, List<Declaration> declarations)
+    private void Collect(
+        SemanticModel model,
+        SyntaxNode root,
+        string relativePath,
+        string project,
+        List<Declaration> declarations,
+        CancellationToken cancellationToken)
     {
         // Namespaces nest arbitrarily; walk them iteratively so a deeply nested file does not
         // exhaust the stack of the compiler process.
@@ -290,7 +332,7 @@ public sealed class CompilationIndexer
                     namespaceDeclaration = @namespace;
                     break;
                 case BaseTypeDeclarationSyntax type:
-                    AddType(model, type, relativePath, project, declarations);
+                    AddType(model, type, relativePath, project, declarations, cancellationToken);
                     break;
                 case DelegateDeclarationSyntax @delegate:
                     Add(model, @delegate, model.GetDeclaredSymbol(@delegate), relativePath, project, declarations);
@@ -307,7 +349,13 @@ public sealed class CompilationIndexer
         }
     }
 
-    private static void AddType(SemanticModel model, BaseTypeDeclarationSyntax syntax, string relativePath, string project, List<Declaration> declarations)
+    private void AddType(
+        SemanticModel model,
+        BaseTypeDeclarationSyntax syntax,
+        string relativePath,
+        string project,
+        List<Declaration> declarations,
+        CancellationToken cancellationToken)
     {
         Add(model, syntax, model.GetDeclaredSymbol(syntax), relativePath, project, declarations);
 
@@ -338,7 +386,7 @@ public sealed class CompilationIndexer
             switch (member)
             {
                 case BaseTypeDeclarationSyntax nested:
-                    AddType(model, nested, relativePath, project, declarations);
+                    AddType(model, nested, relativePath, project, declarations, cancellationToken);
                     break;
                 case FieldDeclarationSyntax field:
                     foreach (var variable in field.Declaration.Variables)
@@ -382,7 +430,13 @@ public sealed class CompilationIndexer
         }
     }
 
-    private static void Add(SemanticModel model, SyntaxNode syntax, ISymbol? symbol, string relativePath, string project, List<Declaration> declarations)
+    private void Add(
+        SemanticModel model,
+        SyntaxNode syntax,
+        ISymbol? symbol,
+        string relativePath,
+        string project,
+        List<Declaration> declarations)
     {
         if (symbol == null || symbol.DeclaredAccessibility == Accessibility.NotApplicable)
         {
@@ -404,13 +458,13 @@ public sealed class CompilationIndexer
             lineSpan.EndLinePosition.Line + 1,
             lineSpan.EndLinePosition.Character + 1);
 
-        var documentation = DocumentationReader.Read(symbol, model.Compilation, CancellationToken.None);
-        var builder = new SymbolEntryBuilder(id!, SymbolFormat.KindOf(symbol), relativePath, project)
+        var documentation = _documentationReader.Read(symbol, model.Compilation, CancellationToken.None);
+        var builder = new SymbolEntryBuilder(_hashing, id!, _symbolFormat.KindOf(symbol), relativePath, project)
         {
             Name = symbol.Name,
-            Namespace = NamespaceOf(symbol),
-            Signature = Compact(SymbolFormat.Signature, symbol),
-            Accessibility = AccessibilityText(symbol.DeclaredAccessibility),
+            Namespace = _symbolFormat.NamespaceOf(symbol),
+            Signature = _symbolFormat.Compact(symbol),
+            Accessibility = _symbolFormat.AccessibilityOf(symbol.DeclaredAccessibility),
             Span = span,
             Documentation = documentation.Render(),
             IsObsolete = IsObsolete(symbol)
@@ -419,7 +473,7 @@ public sealed class CompilationIndexer
         declarations.Add(new Declaration(builder, symbol, syntax, model, syntax.ToFullString(), documentation));
     }
 
-    private static bool IsObsolete(ISymbol symbol)
+    private bool IsObsolete(ISymbol symbol)
     {
         foreach (var attribute in symbol.GetAttributes())
         {
@@ -431,63 +485,6 @@ public sealed class CompilationIndexer
         }
 
         return false;
-    }
-
-    private static string NamespaceOf(ISymbol symbol)
-    {
-        var container = symbol.ContainingNamespace;
-        if (container == null || container.IsGlobalNamespace)
-        {
-            return string.Empty;
-        }
-
-        return container.ToDisplayString();
-    }
-
-    private static string Compact(SymbolDisplayFormat format, ISymbol symbol)
-    {
-        var text = symbol.ToDisplayString(format);
-        var builder = new StringBuilder(text.Length);
-        var space = false;
-        foreach (var symbolChar in text)
-        {
-            if (char.IsWhiteSpace(symbolChar))
-            {
-                space = true;
-                continue;
-            }
-
-            if (space && builder.Length > 0)
-            {
-                builder.Append(' ');
-            }
-
-            space = false;
-            builder.Append(symbolChar);
-        }
-
-        return builder.ToString();
-    }
-
-    public static string AccessibilityText(Accessibility accessibility)
-    {
-        switch (accessibility)
-        {
-            case Accessibility.Public:
-                return "public";
-            case Accessibility.Internal:
-                return "internal";
-            case Accessibility.Protected:
-                return "protected";
-            case Accessibility.ProtectedOrInternal:
-                return "protected internal";
-            case Accessibility.ProtectedAndInternal:
-                return "private protected";
-            case Accessibility.Private:
-                return "private";
-            default:
-                return "public";
-        }
     }
 
     internal sealed class Declaration
@@ -517,52 +514,5 @@ public sealed class CompilationIndexer
 
         /// <summary>The comment of the declaration, which also names the declarations a reader may follow.</summary>
         public DocumentationInfo Documentation { get; }
-    }
-}
-
-/// <summary>Turns a configured language version name into the Roslyn enum value.</summary>
-public static class LanguageVersionEx
-{
-    public static LanguageVersion Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return LanguageVersion.Latest;
-        }
-
-        var normalized = value!.Trim();
-        if (normalized.StartsWith("C#", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized.Substring(2).Trim();
-        }
-
-        if (normalized.StartsWith("ISO-", StringComparison.OrdinalIgnoreCase))
-        {
-            return LanguageVersion.Default;
-        }
-
-        // "11.0" and "11" both name C# 11. A newer number than the Roslyn build knows falls back to
-        // the newest version, which is the behaviour of the compiler property itself.
-        var numeric = normalized.Replace(".", string.Empty);
-        int major;
-        if (int.TryParse(numeric, NumberStyles.Integer, CultureInfo.InvariantCulture, out major))
-        {
-            var name = "CSharp" + major.ToString(CultureInfo.InvariantCulture);
-            LanguageVersion version;
-            if (Enum.TryParse(name, true, out version))
-            {
-                return version;
-            }
-
-            return LanguageVersion.Latest;
-        }
-
-        LanguageVersion parsed;
-        if (Enum.TryParse(normalized, true, out parsed))
-        {
-            return parsed;
-        }
-
-        return LanguageVersion.Latest;
     }
 }

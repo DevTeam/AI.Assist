@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AI.Assist.Abstractions;
@@ -56,13 +55,15 @@ public class IndexerTests
         }
         """;
 
+    private readonly IndexingHarness _map = new IndexingHarness();
+
     [Fact]
     public void ShouldExtractSignaturesSpansAndDocumentation()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
-        var order = Find(result, "T:Sample.Core.Order");
+        var order = _map.Find(result, "T:Sample.Core.Order");
         order.ShouldNotBeNull();
         order!.Kind.ShouldBe("class");
         order.Accessibility.ShouldBe("public");
@@ -74,7 +75,7 @@ public class IndexerTests
         var startLine = int.Parse(order.Span.Split(':')[0], System.Globalization.CultureInfo.InvariantCulture);
         Source.Split('\n')[startLine - 1].ShouldContain("public class Order");
 
-        var total = Find(result, "P:Sample.Core.Order.Total");
+        var total = _map.Find(result, "P:Sample.Core.Order.Total");
         total.ShouldNotBeNull();
         total!.Kind.ShouldBe("property");
         total.Documentation.ShouldBe("Sum of the lines.");
@@ -85,7 +86,7 @@ public class IndexerTests
     public void ShouldNotIncludeBodies()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         foreach (var symbol in result.Symbols)
         {
@@ -99,26 +100,25 @@ public class IndexerTests
     public void ShouldRecordDependenciesAndReverseEdges()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
-        var order = Find(result, "T:Sample.Core.Order");
+        var order = _map.Find(result, "T:Sample.Core.Order");
         order!.Dependencies.ShouldContain("T:Sample.Core.Line");
 
-        var line = Find(result, "T:Sample.Core.Line");
+        var line = _map.Find(result, "T:Sample.Core.Line");
         line!.UsedBy.ShouldContain("T:Sample.Core.Order");
 
-        Find(result, "M:Sample.Core.Order.Add(Sample.Core.Line)")!.Dependencies.ShouldContain("T:Sample.Core.Line");
+        _map.Find(result, "M:Sample.Core.Order.Add(Sample.Core.Line)")!.Dependencies.ShouldContain("T:Sample.Core.Line");
     }
 
     [Fact]
     public void ShouldBeDeterministic()
     {
         using var repo = new TempRepo();
-        var first = Index(repo, Source);
-        var second = Index(repo, Source);
+        var first = _map.Index(repo, Source);
+        var second = _map.Index(repo, Source);
 
-        first.Symbols.Select(symbol => symbol.Id).OrderBy(id => id, StringComparer.Ordinal)
-            .ShouldBe(second.Symbols.Select(symbol => symbol.Id).OrderBy(id => id, StringComparer.Ordinal));
+        _map.Ids(second).ShouldBe(_map.Ids(first));
         first.Fingerprint.ShouldBe(second.Fingerprint);
     }
 
@@ -126,8 +126,8 @@ public class IndexerTests
     public void ShouldChangeTheFingerprintWhenASourceChanges()
     {
         using var repo = new TempRepo();
-        var first = Index(repo, Source);
-        var second = Index(repo, Source + "\n// a comment that a reader of the map does not need\n");
+        var first = _map.Index(repo, Source);
+        var second = _map.Index(repo, Source + "\n// a comment that a reader of the map does not need\n");
 
         second.Fingerprint.ShouldNotBe(first.Fingerprint);
     }
@@ -136,25 +136,26 @@ public class IndexerTests
     public void ShouldReportACompilerErrorAsADiagnostic()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, "namespace Sample.Core; public class Broken { public void Run() { Unknown(); } }");
+        var result = _map.Index(repo, "namespace Sample.Core; public class Broken { public void Run() { Unknown(); } }");
 
         result.Diagnostics.ShouldContain(message => message.StartsWith("CS0103", StringComparison.Ordinal));
-        Find(result, "T:Sample.Core.Broken").ShouldNotBeNull();
+        _map.Find(result, "T:Sample.Core.Broken").ShouldNotBeNull();
     }
 
     [Fact]
     public void ShouldWriteAndReadTheWorkDirectory()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
-        var work = MapWriter.WorkDirectory(repo.Root, "Sample.Core");
-        new MapWriter().Write(work, result, "1.0.0");
+        var result = _map.Index(repo, Source);
+        var services = _map.Services;
+        var work = services.MapWriter.WorkDirectory(repo.Root, "Sample.Core");
+        services.MapWriter.Write(work, result, "1.0.0");
 
-        File.Exists(Path.Combine(work, MapSchema.SymbolsFileName)).ShouldBeTrue();
-        File.Exists(Path.Combine(work, MapSchema.FilesFileName)).ShouldBeTrue();
-        File.Exists(Path.Combine(work, MapSchema.ProjectManifestFileName)).ShouldBeTrue();
+        File.Exists(Path.Combine(work, IMapSchema.SymbolsFileName)).ShouldBeTrue();
+        File.Exists(Path.Combine(work, IMapSchema.FilesFileName)).ShouldBeTrue();
+        File.Exists(Path.Combine(work, IMapSchema.ProjectManifestFileName)).ShouldBeTrue();
 
-        var read = MapWriter.Read(work);
+        var read = services.MapWriter.Read(work);
         read.Project.ShouldBe("Sample.Core");
         read.Symbols.Count.ShouldBe(result.Symbols.Count);
         read.Fingerprint.ShouldBe(result.Fingerprint);
@@ -164,7 +165,7 @@ public class IndexerTests
     public void ShouldFillFileCards()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         var card = result.Files.Single();
         card.Path.ShouldBe("src/Order.cs");
@@ -180,72 +181,12 @@ public class IndexerTests
     public void ShouldNotAcceptAnAbsolutePathInTheMap()
     {
         using var repo = new TempRepo();
-        var result = Index(repo, Source);
+        var result = _map.Index(repo, Source);
 
         foreach (var symbol in result.Symbols)
         {
-            MapPaths.IsRooted(symbol.File).ShouldBeFalse();
+            _map.Services.Paths.IsRooted(symbol.File).ShouldBeFalse();
             symbol.File.ShouldNotContain(repo.Root.Replace('\\', '/'));
         }
-    }
-
-    internal static IndexResult Index(TempRepo repo, string source)
-    {
-        var file = repo.Write("src/Order.cs", source);
-        var request = new IndexRequest
-        {
-            ProjectName = "Sample.Core",
-            ProjectPath = "src/Sample.Core.csproj",
-            BaseDirectory = repo.Root,
-            LanguageVersion = "latest",
-            OutputType = "Library",
-            Role = "src"
-        };
-
-        request.SourceFiles.Add(file);
-        foreach (var reference in Framework())
-        {
-            request.ReferencePaths.Add(reference);
-        }
-
-        return new ProjectIndexer(new FingerprintBuilder()).Index(request, default);
-    }
-
-    internal static SymbolEntry? Find(IndexResult result, string id)
-    {
-        foreach (var symbol in result.Symbols)
-        {
-            if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
-            {
-                return symbol;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>The reference assemblies of the running framework, so a test needs no SDK probe.</summary>
-    private static IEnumerable<string> Framework()
-    {
-        var directory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
-        var result = new List<string>();
-        if (!string.IsNullOrEmpty(trusted))
-        {
-            foreach (var path in trusted!.Split(Path.PathSeparator))
-            {
-                if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
-                {
-                    result.Add(path);
-                }
-            }
-        }
-
-        if (result.Count == 0)
-        {
-            result.AddRange(Directory.GetFiles(directory, "System*.dll"));
-        }
-
-        return result;
     }
 }

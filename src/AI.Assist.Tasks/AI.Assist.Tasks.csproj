@@ -12,7 +12,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
+        <!-- The guidance the tool installs is embedded in AI.Assist.Core, next to the service that reads it. -->
     </ItemGroup>
 
     <ItemGroup>

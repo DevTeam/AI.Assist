@@ -23,7 +23,7 @@ of the tool itself is named `build`.
 ## Rules of the code
 
 - The format is a contract: `src/AI.Assist.Abstractions` owns names and versions. Changing a field is
-  a schema change, so bump `MapSchema.SchemaVersion` and keep the reader able to refuse an old file.
+  a schema change, so bump `IMapSchema.SchemaVersion` and keep the reader able to refuse an old file.
 - The map is deterministic: `StringComparer.Ordinal`, UTF-8 without a byte order mark, `\n`,
   `InvariantCulture`, no absolute paths, no dates, no machine names, no bodies, no string literals.
 - The map never invents: a generated file under `obj/` is compiled but not mapped, and a missing entry
@@ -34,3 +34,21 @@ of the tool itself is named `build`.
   the solution, because they load the task assembly this repository produces.
 - The tests cover the extraction path, the format and the installer. A bug in the map is a bug in the
   tests first.
+
+## Composition
+
+Every object graph is composed by Pure.DI; a service is reached through its interface and never
+through a static member, so no class of `src/` is static and no method of one is static either.
+
+- `src/AI.Assist.Core` holds the single setup of the map (`Composition.cs`) and the root interface
+  `IServices`, which is what a consumer asks for. Adding a service is a `Bind`, a property on
+  `IServices` and the matching constructor parameter of `Services` — nothing else constructs it.
+- The setup does not cross an assembly boundary: `src/AI.Assist.Cli` takes the graph as an `Arg`, and
+  a command composes only the few types of the tool itself (`IConsole`, `ICommands`, `IWatcher`).
+- MSBuild creates a task with a parameterless constructor, so `IndexTask` and `PublishTask` obtain
+  `new Composition().Services` once per execution. That is the only construction left outside a setup.
+- A host that owns its entry point — an MSBuild task, a source generator — may keep the `static`
+  `Main` of the host, nothing of the map. A test builds implementations explicitly through
+  `TestServices`; it does not use Pure.DI, because it asserts on one implementation.
+- Constants of the format sit on the contract interface (`IMapSchema`, `IMapRoles`) as `const`, so a
+  reader and a writer refer to the same name without a static class to hold it.

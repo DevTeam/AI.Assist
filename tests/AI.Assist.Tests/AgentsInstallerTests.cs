@@ -23,16 +23,20 @@ public class AgentsInstallerTests
         <!-- ai-assist: end -->
         """;
 
-    private static Dictionary<string, string> Files() => new(StringComparer.Ordinal)
+    private readonly TestServices _services = new TestServices();
+
+    private Dictionary<string, string> Files() => new(StringComparer.Ordinal)
     {
         [".agents/skills/code-map/SKILL.md"] = "# Skill\n"
     };
+
+    private IAgentsInstaller InstallerAt(TempRepo repo) => _services.Installers.Create(repo.Root);
 
     [Fact]
     public void ShouldInstallOnceAndThenReportKeep()
     {
         using var repo = new TempRepo();
-        var installer = new AgentsInstaller(repo.Root);
+        var installer = InstallerAt(repo);
 
         var first = installer.Install(Files(), Block, false, out var conflicts);
         first.ShouldContain(change => change.Action == "install" && change.Path == "AGENTS.md");
@@ -47,7 +51,7 @@ public class AgentsInstallerTests
     public void ShouldNotRepeatTheHeadingOfTheBlock()
     {
         using var repo = new TempRepo();
-        var installer = new AgentsInstaller(repo.Root);
+        var installer = InstallerAt(repo);
         installer.Install(Files(), Block, false, out _);
         installer.Install(Files(), Block, false, out _);
 
@@ -59,7 +63,7 @@ public class AgentsInstallerTests
     public void ShouldKeepAHandEditedFile()
     {
         using var repo = new TempRepo();
-        var installer = new AgentsInstaller(repo.Root);
+        var installer = InstallerAt(repo);
         installer.Install(Files(), Block, false, out _);
 
         repo.Write(".agents/skills/code-map/SKILL.md", "# My own skill\n");
@@ -74,7 +78,7 @@ public class AgentsInstallerTests
     public void ShouldNotChangeAnythingInADryRun()
     {
         using var repo = new TempRepo();
-        var installer = new AgentsInstaller(repo.Root);
+        var installer = InstallerAt(repo);
 
         var changes = installer.Install(Files(), Block, true, out _);
 
@@ -87,7 +91,7 @@ public class AgentsInstallerTests
     public void ShouldRemoveTheBlockAndTheHeadingButKeepTheNotes()
     {
         using var repo = new TempRepo();
-        var installer = new AgentsInstaller(repo.Root);
+        var installer = InstallerAt(repo);
         installer.Install(Files(), Block, false, out _);
         File.AppendAllText(repo.PathOf("AGENTS.md"), "\nMy own note.\n");
 
@@ -103,8 +107,8 @@ public class AgentsInstallerTests
     public void ShouldRefuseAHalfWrittenBlock()
     {
         using var repo = new TempRepo();
-        repo.Write("AGENTS.md", MapSchema.BeginMarker + "\nno end\n");
-        var installer = new AgentsInstaller(repo.Root);
+        repo.Write("AGENTS.md", IMapSchema.BeginMarker + "\nno end\n");
+        var installer = InstallerAt(repo);
 
         var changes = installer.Install(Files(), Block, true, out _);
 
@@ -115,16 +119,16 @@ public class AgentsInstallerTests
     public void ShouldFindTheMapOfEveryProject()
     {
         using var repo = new TempRepo();
-        var first = MapWriter.WorkDirectory(repo.PathOf("src/First"), "First");
-        var second = MapWriter.WorkDirectory(repo.PathOf("src/Second"), "Second");
+        var first = _services.MapWriter.WorkDirectory(repo.PathOf("src/First"), "First");
+        var second = _services.MapWriter.WorkDirectory(repo.PathOf("src/Second"), "Second");
         foreach (var directory in new[] { first, second })
         {
             Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, MapSchema.ProjectManifestFileName), "{\"project\":\"x\"}");
+            File.WriteAllText(Path.Combine(directory, IMapSchema.ProjectManifestFileName), "{\"project\":\"x\"}");
         }
 
         // A map of a project inside a nested folder is still a map of this repository.
-        var found = MapWriter.EnumerateWorkDirectories(repo.Root);
+        var found = _services.MapWriter.EnumerateWorkDirectories(repo.Root);
 
         found.Count.ShouldBe(2);
         found.Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(new[] { "First", "Second" });

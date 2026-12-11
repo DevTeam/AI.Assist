@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Threading;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 using Microsoft.Build.Framework;
@@ -23,7 +22,7 @@ public sealed class PublishTask : Task
 
     public string GeneratorVersion { get; set; } = string.Empty;
 
-    public int Budget { get; set; } = MapSchema.MapBudget;
+    public int Budget { get; set; } = IMapSchema.MapBudget;
 
     [Output]
     public string SnapshotDirectory { get; private set; } = string.Empty;
@@ -32,10 +31,11 @@ public sealed class PublishTask : Task
     {
         try
         {
+            var services = new Composition().Services;
             var projects = new List<IndexResult>();
-            foreach (var directory in MapWriter.EnumerateWorkDirectories(RepositoryRoot))
+            foreach (var directory in services.MapWriter.EnumerateWorkDirectories(RepositoryRoot))
             {
-                var index = MapWriter.Read(directory);
+                var index = services.MapWriter.Read(directory);
                 if (!string.IsNullOrEmpty(index.Project))
                 {
                     projects.Add(index);
@@ -48,20 +48,20 @@ public sealed class PublishTask : Task
                 return true;
             }
 
-            var map = new SolutionAggregator().Aggregate(projects, Revision);
+            var map = services.Aggregator.Aggregate(projects, Revision);
             foreach (var diagnostic in map.Diagnostics)
             {
                 Log.LogMessage(MessageImportance.Low, "AI.Assist: {0}", diagnostic);
             }
 
             var version = string.IsNullOrEmpty(GeneratorVersion) ? "0.0.0" : GeneratorVersion;
-            var manifest = new SnapshotWriter().Write(RepositoryRoot, map, version, Budget);
-            SnapshotDirectory = Path.Combine(RepositoryRoot, MapSchema.SnapshotDirectory);
+            var manifest = services.SnapshotWriter.Write(RepositoryRoot, map, version, Budget);
+            SnapshotDirectory = Path.Combine(RepositoryRoot, IMapSchema.SnapshotDirectory);
 
-            var block = Block();
+            var block = services.Assets.Block();
             if (!string.IsNullOrEmpty(block))
             {
-                SnapshotWriter.WriteBlock(RepositoryRoot, block!);
+                services.SnapshotWriter.WriteBlock(RepositoryRoot, block!);
             }
 
             Log.LogMessage(
@@ -69,7 +69,7 @@ public sealed class PublishTask : Task
                 "AI.Assist: published {0} projects and {1} characters of {2}",
                 manifest.Projects.Length,
                 manifest.MapChars,
-                MapSchema.MapFileName);
+                IMapSchema.MapFileName);
 
             return true;
         }
@@ -85,22 +85,5 @@ public sealed class PublishTask : Task
             Log.LogError("AI.Assist: publishing the snapshot failed: {0}", exception.Message);
             return false;
         }
-    }
-
-    /// <summary>
-    /// The instruction block of the repository: the embedded copy when the task is packed, otherwise
-    /// nothing, because a repository build has the file next to its sources.
-    /// </summary>
-    private static string? Block()
-    {
-        var assembly = typeof(PublishTask).Assembly;
-        using var stream = assembly.GetManifestResourceStream("ai-assist/AGENTS.md");
-        if (stream == null)
-        {
-            return null;
-        }
-
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
     }
 }

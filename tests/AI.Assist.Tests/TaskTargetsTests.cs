@@ -12,8 +12,8 @@ namespace AI.Assist.Tests;
 /// </summary>
 public class TaskTargetsTests
 {
-    private static readonly string TargetsPath = Path.Combine(
-        RepositoryRoot(),
+    private readonly string _targetsPath = Path.Combine(
+        new RepositoryLocations().Root,
         "src",
         "AI.Assist.Tasks",
         "build",
@@ -22,7 +22,7 @@ public class TaskTargetsTests
     [Fact]
     public void ShouldNotMakeAPathRelativeInsideTheBuild()
     {
-        var targets = Read();
+        var targets = XDocument.Load(_targetsPath);
 
         // An MSBuild function call over an empty property fails the target with MSB4184, and a map may
         // never break a build. The path is computed in the task, where a missing value falls back.
@@ -38,7 +38,7 @@ public class TaskTargetsTests
     [Fact]
     public void ShouldGiveTheRepositoryRootADefaultInsteadOfLeavingItEmpty()
     {
-        var targets = Read();
+        var targets = XDocument.Load(_targetsPath);
         var root = targets.Descendants("AI_AssistRepositoryRoot").Single();
 
         root.Attribute("Condition").ShouldNotBeNull();
@@ -48,7 +48,7 @@ public class TaskTargetsTests
     [Fact]
     public void ShouldPassThePathTheTaskDeclares()
     {
-        var targets = Read();
+        var targets = XDocument.Load(_targetsPath);
         var task = targets.Descendants("IndexTask").Single();
 
         // The task reads ProjectFullPath and computes the relative form itself; a parameter it does not
@@ -56,24 +56,5 @@ public class TaskTargetsTests
         task.Attribute("ProjectFullPath").ShouldNotBeNull();
         task.Attribute("ProjectPath").ShouldBeNull();
         task.Attribute("ProjectFullPath")!.Value.ShouldBe("$(MSBuildProjectFullPath)");
-    }
-
-    private static XDocument Read() => XDocument.Load(TargetsPath);
-
-    /// <summary>The directory of the repository, found from the test output directory.</summary>
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "AI.Assist.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        if (directory == null)
-        {
-            throw new InvalidOperationException("The repository root was not found from " + AppContext.BaseDirectory + ".");
-        }
-
-        return directory.FullName;
     }
 }

@@ -4,32 +4,39 @@ using System.Collections.Generic;
 namespace AI.Assist.Abstractions;
 
 /// <summary>
-/// Assigns a file or a project to src, test, docs or other. The role decides how much the map says
-/// about it: a test project keeps one-line cards and no reverse edges, a source project keeps both.
+/// Assigns a file or a project to src, test, docs or other. The rules are the same for every consumer,
+/// so the task, the generator and the CLI share one implementation of them.
 /// </summary>
-public static class RoleClassifier
+public sealed class RoleClassifier : IRoleClassifier
 {
-    public static string Classify(string projectPath, string filePath)
+    private readonly IMapPaths _paths;
+
+    public RoleClassifier(IMapPaths paths)
     {
-        var path = "/" + MapPaths.Normalize(filePath).TrimStart('/');
-        var project = "/" + MapPaths.Normalize(projectPath).TrimStart('/');
+        _paths = paths;
+    }
+
+    public string Classify(string projectPath, string filePath)
+    {
+        var path = "/" + _paths.Normalize(filePath).TrimStart('/');
+        var project = "/" + _paths.Normalize(projectPath).TrimStart('/');
 
         if (IsTest(project) || IsTest(path))
         {
-            return MapRoles.Test;
+            return IMapRoles.Test;
         }
 
         if (HasSegment(path, "docs") || HasSegment(path, "readme"))
         {
-            return MapRoles.Document;
+            return IMapRoles.Document;
         }
 
-        return MapRoles.Source;
+        return IMapRoles.Source;
     }
 
-    public static bool IsTest(string path)
+    public bool IsTest(string path)
     {
-        var normalized = "/" + MapPaths.Normalize(path).TrimStart('/');
+        var normalized = "/" + _paths.Normalize(path).TrimStart('/');
         return HasSegment(normalized, "tests")
                || HasSegment(normalized, "test")
                || Contains(normalized, ".tests.")
@@ -38,14 +45,14 @@ public static class RoleClassifier
                || Contains(normalized, ".usagetests.");
     }
 
-    public static bool IsTestProject(string projectPath, string projectName)
+    public bool IsTestProject(string projectPath, string projectName)
     {
         return IsTest(projectPath) || IsTest(projectName);
     }
 
-    public static bool HasSegment(string path, string segment)
+    public bool HasSegment(string path, string segment)
     {
-        foreach (var part in MapPaths.Normalize(path).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in _paths.Normalize(path).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
         {
             if (string.Equals(part, segment, StringComparison.OrdinalIgnoreCase))
             {
@@ -56,18 +63,17 @@ public static class RoleClassifier
         return false;
     }
 
-    public static bool Contains(string text, string fragment)
+    public bool Contains(string text, string fragment)
     {
         return text.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    /// <summary>Segments of a path without the empty ones, so a report never shows a double slash.</summary>
-    public static string[] Segments(string path)
+    public string[] Segments(string path)
     {
-        return MapPaths.Normalize(path).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        return _paths.Normalize(path).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
     }
 
-    public static string[] Sorted(IEnumerable<string> values)
+    public string[] Sorted(IEnumerable<string> values)
     {
         var list = new List<string>(values);
         list.Sort(StringComparer.Ordinal);

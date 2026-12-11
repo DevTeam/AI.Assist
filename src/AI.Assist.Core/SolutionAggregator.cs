@@ -8,8 +8,21 @@ namespace AI.Assist.Core;
 /// Merges the work directories of every project into one view of the solution: one declaration per
 /// documentation id, one card per file and the reverse edges across project boundaries.
 /// </summary>
-public sealed class SolutionAggregator
+public interface ISolutionAggregator
 {
+    SolutionMap Aggregate(IEnumerable<IndexResult> projects, string revision);
+}
+
+/// <summary>The merge of the maps of a solution into one view.</summary>
+public sealed class SolutionAggregator : ISolutionAggregator
+{
+    private readonly IHashing _hashing;
+
+    public SolutionAggregator(IHashing hashing)
+    {
+        _hashing = hashing;
+    }
+
     public SolutionMap Aggregate(IEnumerable<IndexResult> projects, string revision)
     {
         var map = new SolutionMap { Revision = revision };
@@ -125,7 +138,7 @@ public sealed class SolutionAggregator
             parts.Add(project.Project + ":" + project.Fingerprint);
         }
 
-        map.Fingerprint = Hashing.OfSet(parts);
+        map.Fingerprint = _hashing.OfSet(parts);
         return map;
     }
 }

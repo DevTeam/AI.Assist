@@ -57,7 +57,7 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
 
     // A consumer installs two packages: the targets and the tool. The libraries next to them are the
     // implementation of both and travel inside them, so they are never packed on their own.
-    private static readonly string[] Packages =
+    private readonly string[] Packages =
     {
         "src/AI.Assist/AI.Assist.csproj",
         "src/AI.Assist.Cli/AI.Assist.Cli.csproj"

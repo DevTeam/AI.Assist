@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using AI.Assist.Abstractions;
+using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
 
@@ -15,18 +15,25 @@ namespace AI.Assist.Cli;
 /// that only compiles when asked. A save starts the same design-time compilation the IDE performs,
 /// once per project, and the task inside it does nothing when nothing meaningful changed.
 /// </summary>
-public sealed class Watcher
+public interface IWatcher
+{
+    /// <summary>Runs until the console receives Ctrl+C. Returns a process exit code.</summary>
+    int Run(bool verbose);
+}
+
+/// <summary>The file watcher that rebuilds the map of a project after a save.</summary>
+public sealed class Watcher : IWatcher
 {
     /// <summary>A formatter saves a file several times in a row; one compilation per pause is enough.</summary>
     private const int DebounceMs = 500;
 
-    private static readonly string[] IgnoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
+    private readonly string[] IgnoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
 
     /// <summary>
     /// Files whose content changes how every source below them is read or bound. A map built with the
     /// old rules is worse than no map, so a change here rebuilds every project of the directory.
     /// </summary>
-    private static readonly string[] ConfigurationNames =
+    private readonly string[] ConfigurationNames =
     [
         ".editorconfig",
         ".globalconfig",
@@ -36,28 +43,27 @@ public sealed class Watcher
     ];
 
     private readonly string _root;
-    private readonly TextWriter _out;
-    private readonly TextWriter _error;
+    private readonly IMapPaths _paths;
+    private readonly IConsole _console;
     private readonly object _gate = new();
     private readonly Dictionary<string, DateTime> _due = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly ManualResetEventSlim _stop = new(false);
     private readonly List<Project> _projects;
 
-    public Watcher(string root, TextWriter output, TextWriter error)
+    public Watcher(string root, IMapPaths paths, IConsole console)
     {
         _root = root;
-        _out = output;
-        _error = error;
+        _paths = paths;
+        _console = console;
         _projects = FindProjects(root);
     }
 
-    /// <summary>Runs until the console receives Ctrl+C. Returns a process exit code.</summary>
     public int Run(bool verbose)
     {
         if (_projects.Count == 0)
         {
-            _error.WriteLine("No project files under " + _root + ". The map needs a project to describe.");
+            _console.WriteError("No project files under " + _root + ". The map needs a project to describe.");
             return 1;
         }
 
@@ -108,18 +114,14 @@ public sealed class Watcher
             TouchConfiguration(e.FullPath);
         };
         configurationWatcher.Error += (_, e) =>
-            _error.WriteLine("AI.Assist: cannot watch the repository, a change may be missed: " + e.GetException().Message);
+            _console.WriteError("AI.Assist: cannot watch the repository, a change may be missed: " + e.GetException().Message);
         configurationWatcher.EnableRaisingEvents = true;
         _watchers.Add(configurationWatcher);
 
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            _stop.Set();
-        };
+        Console.CancelKeyPress += OnCancel;
 
-        _out.WriteLine("Watching " + _projects.Count.ToString(CultureInfo.InvariantCulture)
-                       + " project(s) under " + _root + ". Press Ctrl+C to stop.");
+        _console.WriteLine("Watching " + _projects.Count.ToString(CultureInfo.InvariantCulture)
+                           + " project(s) under " + _root + ". Press Ctrl+C to stop.");
 
         // A first pass writes what a build would have written, so an editor that opens a repository
         // without building it still finds a map.
@@ -134,7 +136,16 @@ public sealed class Watcher
             lock (_gate)
             {
                 var now = DateTime.UtcNow;
-                ready = _projects.Where(project => _due.TryGetValue(project.Path, out var at) && (now - at).TotalMilliseconds >= DebounceMs).ToList();
+                ready = [];
+                foreach (var project in _projects)
+                {
+                    DateTime at;
+                    if (_due.TryGetValue(project.Path, out at) && (now - at).TotalMilliseconds >= DebounceMs)
+                    {
+                        ready.Add(project);
+                    }
+                }
+
                 foreach (var project in ready)
                 {
                     _due.Remove(project.Path);
@@ -147,14 +158,21 @@ public sealed class Watcher
             }
         }
 
+        Console.CancelKeyPress -= OnCancel;
         foreach (var watcher in _watchers)
         {
             watcher.EnableRaisingEvents = false;
             watcher.Dispose();
         }
 
-        _out.WriteLine("Stopped.");
+        _console.WriteLine("Stopped.");
         return 0;
+    }
+
+    private void OnCancel(object? sender, ConsoleCancelEventArgs args)
+    {
+        args.Cancel = true;
+        _stop.Set();
     }
 
     private void Touch(string path)
@@ -201,15 +219,14 @@ public sealed class Watcher
             return;
         }
 
-        var name = Path.GetFileName(path);
         var isProject = string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase);
-        if (!isProject && !ConfigurationNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+        if (!isProject && !IsConfigurationName(Path.GetFileName(path)))
         {
             return;
         }
 
         var directory = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(directory) || !MapPaths.IsWithin(_root, directory))
+        if (string.IsNullOrEmpty(directory) || !_paths.IsWithin(_root, directory!))
         {
             return;
         }
@@ -224,7 +241,7 @@ public sealed class Watcher
         {
             foreach (var project in _projects)
             {
-                if (MapPaths.IsWithin(directory, project.Directory))
+                if (_paths.IsWithin(directory!, project.Directory))
                 {
                     _due[project.Path] = DateTime.UtcNow;
                 }
@@ -232,12 +249,44 @@ public sealed class Watcher
         }
     }
 
+    private bool IsConfigurationName(string name)
+    {
+        foreach (var candidate in ConfigurationNames)
+        {
+            if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsIgnoredSegment(string segment)
+    {
+        foreach (var ignored in IgnoredSegments)
+        {
+            if (string.Equals(ignored, segment, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool IsIgnored(string path)
     {
         var relative = path.Length > _root.Length ? path.Substring(_root.Length) : path;
-        return relative
-            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            .Any(segment => IgnoredSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
+        foreach (var segment in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (IsIgnoredSegment(segment))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Compile(Project project, bool verbose)
@@ -246,7 +295,7 @@ public sealed class Watcher
         var output = Build(project);
         if (output == null)
         {
-            _error.WriteLine("AI.Assist: could not start the build of " + project.Name + ".");
+            _console.WriteError("AI.Assist: could not start the build of " + project.Name + ".");
             return;
         }
 
@@ -258,26 +307,26 @@ public sealed class Watcher
             var message = FirstError(output.Value.Text);
             if (message != null)
             {
-                _error.WriteLine("AI.Assist: " + project.Name + ": " + message);
+                _console.WriteError("AI.Assist: " + project.Name + ": " + message);
             }
         }
 
         if (before == null && after != null)
         {
-            _out.WriteLine("AI.Assist: " + project.Name + " indexed.");
+            _console.WriteLine("AI.Assist: " + project.Name + " indexed.");
         }
         else if (before != after)
         {
-            _out.WriteLine("AI.Assist: " + project.Name + " updated.");
+            _console.WriteLine("AI.Assist: " + project.Name + " updated.");
         }
         else if (verbose)
         {
-            _out.WriteLine("AI.Assist: " + project.Name + " is already up to date.");
+            _console.WriteLine("AI.Assist: " + project.Name + " is already up to date.");
         }
     }
 
     /// <summary>The manifest text of a project, used only to tell whether this save changed anything.</summary>
-    private static string? Manifest(Project project)
+    private string? Manifest(Project project)
     {
         try
         {
@@ -289,7 +338,7 @@ public sealed class Watcher
         }
     }
 
-    private static (int ExitCode, string Text)? Build(Project project)
+    private (int ExitCode, string Text)? Build(Project project)
     {
         try
         {
@@ -327,13 +376,15 @@ public sealed class Watcher
             process.WaitForExit();
             return (process.ExitCode, text);
         }
-        catch (Exception exception) when (exception is IOException || exception is System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is IOException
+                                          || exception is System.ComponentModel.Win32Exception
+                                          || exception is InvalidOperationException)
         {
             return null;
         }
     }
 
-    private static string? FirstError(string text)
+    private string? FirstError(string text)
     {
         foreach (var line in text.Split('\n'))
         {
@@ -346,14 +397,24 @@ public sealed class Watcher
         return null;
     }
 
-    private static List<Project> FindProjects(string root)
+    private List<Project> FindProjects(string root)
     {
         var result = new List<Project>();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
         foreach (var path in Directory.EnumerateFiles(root, "*.csproj", options))
         {
             var relative = path.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar);
-            if (relative.Split(Path.DirectorySeparatorChar).Any(segment => IgnoredSegments.Contains(segment, StringComparer.OrdinalIgnoreCase)))
+            var ignored = false;
+            foreach (var segment in relative.Split(Path.DirectorySeparatorChar))
+            {
+                if (IsIgnoredSegment(segment))
+                {
+                    ignored = true;
+                    break;
+                }
+            }
+
+            if (ignored)
             {
                 continue;
             }

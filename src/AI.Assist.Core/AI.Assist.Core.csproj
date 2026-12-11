@@ -13,6 +13,22 @@
     <ItemGroup>
         <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(AnalyzerRoslynPackageVersion)"/>
+        <!--
+        Pure.DI is a generator: it composes the graph at compile time and ships no assembly of its own,
+        so the reference is private and a consumer of this project never sees it.
+        -->
+        <PackageReference Include="Pure.DI" Version="$(PureDiPackageVersion)" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!--
+        The guidance the tool installs is embedded here, next to the service that reads it, so the
+        command line and the MSBuild task share one copy and an install never needs the repository.
+        -->
+        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\SKILL.md" LogicalName="ai-assist/skills/code-map/SKILL.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\format.md" LogicalName="ai-assist/skills/code-map/references/format.md"/>
+        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\protocol.md" LogicalName="ai-assist/skills/code-map/references/protocol.md"/>
     </ItemGroup>
 
 </Project>

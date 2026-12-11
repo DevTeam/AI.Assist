@@ -6,11 +6,13 @@ namespace AI.Assist.Abstractions;
 /// <summary>Builds <see cref="SymbolEntry"/> instances in a normalized, deterministic shape.</summary>
 public sealed class SymbolEntryBuilder
 {
+    private readonly IHashing _hashing;
     private readonly List<string> _dependencies = new();
     private readonly List<string> _usedBy = new();
 
-    public SymbolEntryBuilder(string id, string kind, string file, string project)
+    public SymbolEntryBuilder(IHashing hashing, string id, string kind, string file, string project)
     {
+        _hashing = hashing;
         Id = id;
         Kind = kind;
         File = file;
@@ -80,11 +82,11 @@ public sealed class SymbolEntryBuilder
             UsedBy = Normalized(_usedBy),
             Documentation = Documentation,
             IsObsolete = IsObsolete,
-            Hash = Hashing.Sha256(declarationText)
+            Hash = _hashing.Sha256(declarationText)
         };
     }
 
-    private static string[] Normalized(List<string> values)
+    private string[] Normalized(List<string> values)
     {
         var set = new SortedSet<string>(values, StringComparer.Ordinal);
         var result = new string[set.Count];

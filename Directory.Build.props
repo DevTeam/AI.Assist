@@ -24,6 +24,9 @@
         <AnalyzerRoslynPackageVersion Condition="'$(AnalyzerRoslynPackageVersion)'==''">5.12.0</AnalyzerRoslynPackageVersion>
         <MicrosoftBuildPackageVersion Condition="'$(MicrosoftBuildPackageVersion)'==''">18.12.2</MicrosoftBuildPackageVersion>
 
+        <!-- The version of the generator that composes every object graph of the solution. -->
+        <PureDiPackageVersion Condition="'$(PureDiPackageVersion)'==''">2.5.11</PureDiPackageVersion>
+
         <AI_AssistGeneratorVersion Condition="'$(AI_AssistGeneratorVersion)'==''">$(InternalVersion)</AI_AssistGeneratorVersion>
         <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)'==''">$(MSBuildThisFileDirectory)</AI_AssistRepositoryRoot>
     </PropertyGroup>

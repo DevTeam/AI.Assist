@@ -15,6 +15,11 @@ namespace AI.Assist.Tasks;
 /// It runs on a normal build and on the design-time builds an IDE performs while a person types, and
 /// it skips the work when the inputs of the map have not changed.
 /// </summary>
+/// <remarks>
+/// MSBuild creates a task with its own parameterless constructor and knows nothing of a composition,
+/// so the services of the map are taken here, once per execution: one graph per project keeps a cache
+/// of one project out of another, and no service of the map is ever reached through a static member.
+/// </remarks>
 public sealed class IndexTask : Task
 {
     [Required]
@@ -61,7 +66,7 @@ public sealed class IndexTask : Task
     public string GeneratorVersion { get; set; } = string.Empty;
 
     /// <summary>src, test, docs or other. A test project gets compact cards and no reverse edges.</summary>
-    public string Role { get; set; } = "src";
+    public string Role { get; set; } = IMapRoles.Source;
 
     /// <summary>
     /// True for a design-time build: the IDE asked for a map of code that may not compile yet, so the
@@ -86,7 +91,8 @@ public sealed class IndexTask : Task
     {
         try
         {
-            var request = BuildRequest();
+            var services = new Composition().Services;
+            var request = BuildRequest(services);
             if (DryRun)
             {
                 Log.LogMessage(MessageImportance.High, "AI.Assist: would index {0} ({1} sources) into {2}", ProjectName, request.SourceFiles.Count, WorkDirectory);
@@ -95,10 +101,10 @@ public sealed class IndexTask : Task
 
             var generatorVersion = string.IsNullOrEmpty(GeneratorVersion) ? "0.0.0" : GeneratorVersion;
             ProjectManifest? existing;
-            if (IndexCache.IsUpToDate(WorkDirectory, request, generatorVersion, new FingerprintBuilder(), out existing))
+            if (services.IndexCache.IsUpToDate(WorkDirectory, request, generatorVersion, out existing))
             {
                 UpToDate = true;
-                ManifestPath = new TaskItem(Path.Combine(WorkDirectory, MapSchema.ProjectManifestFileName));
+                ManifestPath = new TaskItem(Path.Combine(WorkDirectory, IMapSchema.ProjectManifestFileName));
                 Log.LogMessage(
                     MessageImportance.Low,
                     "AI.Assist: map of {0} is up to date ({1} files, {2} symbols)",
@@ -108,10 +114,8 @@ public sealed class IndexTask : Task
                 return true;
             }
 
-            var indexer = new ProjectIndexer(new FingerprintBuilder());
-            var result = indexer.Index(request, CancellationToken.None);
-            var writer = new MapWriter();
-            var manifest = writer.Write(WorkDirectory, result, generatorVersion);
+            var result = services.ProjectIndexer.Index(request, CancellationToken.None);
+            var manifest = services.MapWriter.Write(WorkDirectory, result, generatorVersion);
 
             var items = new List<ITaskItem>();
             foreach (var diagnostic in result.Diagnostics)
@@ -130,7 +134,7 @@ public sealed class IndexTask : Task
             }
 
             Diagnostics = items.ToArray();
-            ManifestPath = new TaskItem(Path.Combine(WorkDirectory, MapSchema.ProjectManifestFileName));
+            ManifestPath = new TaskItem(Path.Combine(WorkDirectory, IMapSchema.ProjectManifestFileName));
 
             Log.LogMessage(
                 MessageImportance.Low,
@@ -162,19 +166,19 @@ public sealed class IndexTask : Task
         }
     }
 
-    private IndexRequest BuildRequest()
+    private IndexRequest BuildRequest(IServices services)
     {
-        var request = new IndexRequest
+        var request = new IndexRequest(services.Paths)
         {
             ProjectName = ProjectName,
-            ProjectPath = ProjectPathOf(ProjectFullPath),
+            ProjectPath = ProjectPathOf(services, ProjectFullPath),
             BaseDirectory = RepositoryRoot,
             IntermediateDirectory = IntermediateDirectory,
             LanguageVersion = LangVersion,
             OutputType = OutputType,
             Revision = Revision,
             GeneratorVersion = GeneratorVersion,
-            Role = string.IsNullOrEmpty(Role) ? MapRoles.Source : Role,
+            Role = string.IsNullOrEmpty(Role) ? IMapRoles.Source : Role,
             DesignTime = DesignTime
         };
 
@@ -220,7 +224,7 @@ public sealed class IndexTask : Task
             }
         }
 
-        AddConfigurationFiles(request);
+        AddConfigurationFiles(services, request);
 
         foreach (var define in DefineConstants.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -239,15 +243,15 @@ public sealed class IndexTask : Task
     /// not contain the project keeps the full path, so a reader is never shown a relative path that
     /// points at a different file.
     /// </summary>
-    private string ProjectPathOf(string projectFullPath)
+    private string ProjectPathOf(IServices services, string projectFullPath)
     {
-        var project = MapPaths.Canonicalize(projectFullPath);
+        var project = services.Paths.Canonicalize(projectFullPath);
         if (project.Length == 0)
         {
             return string.Empty;
         }
 
-        return MapPaths.Relative(MapPaths.Canonicalize(RepositoryRoot), project);
+        return services.Paths.Relative(services.Paths.Canonicalize(RepositoryRoot), project);
     }
 
     /// <summary>
@@ -256,22 +260,22 @@ public sealed class IndexTask : Task
     /// targets: a list filled inside a target is invisible to that target's own up-to-date check, so a
     /// repository that adds a <c>.editorconfig</c> during a session would keep a stale map.
     /// </summary>
-    private void AddConfigurationFiles(IndexRequest request)
+    private void AddConfigurationFiles(IServices services, IndexRequest request)
     {
-        var root = MapPaths.Canonicalize(RepositoryRoot);
+        var root = services.Paths.Canonicalize(RepositoryRoot);
         if (root.Length == 0)
         {
             return;
         }
 
-        var project = MapPaths.ToFull(root, request.ProjectPath);
-        var directory = MapPaths.DirectoryOf(project);
+        var project = services.Paths.ToFull(root, request.ProjectPath);
+        var directory = services.Paths.DirectoryOf(project);
         if (directory.Length == 0)
         {
             return;
         }
 
-        foreach (var file in FingerprintBuilder.ConfigurationFiles(directory, root))
+        foreach (var file in services.FingerprintBuilder.ConfigurationFiles(directory, root))
         {
             var path = file.Replace('/', Path.DirectorySeparatorChar);
             if (!request.ConfigurationFiles.Contains(path))

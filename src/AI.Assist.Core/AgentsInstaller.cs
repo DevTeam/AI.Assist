@@ -1,39 +1,28 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
 
-/// <summary>The outcome of one install or remove step, so a caller can report it without re-reading files.</summary>
-public sealed class InstallChange
-{
-    public InstallChange(string path, string action)
-    {
-        Path = path;
-        Action = action;
-    }
-
-    /// <summary>Repository-relative path, with forward slashes.</summary>
-    public string Path { get; }
-
-    /// <summary>install, update, remove, keep or skip.</summary>
-    public string Action { get; }
-}
-
 /// <summary>
 /// Installs the guidance of the tool into a repository without ever overwriting a file it does not
 /// own. Ownership is a SHA256 manifest, so a hand-edited file is kept and reported instead of lost.
 /// </summary>
-public sealed class AgentsInstaller
+public sealed class AgentsInstaller : IAgentsInstaller
 {
+    private readonly IMapPaths _paths;
+    private readonly IHashing _hashing;
+    private readonly INdJson _ndJson;
     private readonly string _root;
 
-    public AgentsInstaller(string repositoryRoot)
+    public AgentsInstaller(IMapPaths paths, IHashing hashing, INdJson ndJson, string repositoryRoot)
     {
-        _root = MapPaths.TrimTrailingSlash(repositoryRoot.Replace('\\', '/'));
+        _paths = paths;
+        _hashing = hashing;
+        _ndJson = ndJson;
+        _root = _paths.TrimTrailingSlash(repositoryRoot.Replace('\\', '/'));
     }
 
     public List<InstallChange> Install(IEnumerable<KeyValuePair<string, string>> files, string block, bool dryRun, out List<string> conflicts)
@@ -61,13 +50,13 @@ public sealed class AgentsInstaller
                 var existing = File.ReadAllBytes(path);
                 if (BytesEqual(existing, bytes))
                 {
-                    owned[pair.Key] = Hashing.Sha256(existing);
+                    owned[pair.Key] = _hashing.Sha256(existing);
                     changes.Add(new InstallChange(pair.Key, "keep"));
                     continue;
                 }
 
                 string? hash;
-                if (!owned.TryGetValue(pair.Key, out hash) || !string.Equals(hash, Hashing.Sha256(existing), StringComparison.Ordinal))
+                if (!owned.TryGetValue(pair.Key, out hash) || !string.Equals(hash, _hashing.Sha256(existing), StringComparison.Ordinal))
                 {
                     // Someone else wrote this file. Refusing is the only safe answer.
                     conflicts.Add("Refusing to overwrite a file this tool does not own: " + pair.Key);
@@ -80,7 +69,7 @@ public sealed class AgentsInstaller
                     Write(path, bytes);
                 }
 
-                owned[pair.Key] = Hashing.Sha256(bytes);
+                owned[pair.Key] = _hashing.Sha256(bytes);
                 continue;
             }
 
@@ -90,7 +79,7 @@ public sealed class AgentsInstaller
                 Write(path, bytes);
             }
 
-            owned[pair.Key] = Hashing.Sha256(bytes);
+            owned[pair.Key] = _hashing.Sha256(bytes);
         }
 
         foreach (var instruction in new[] { "AGENTS.md", "CLAUDE.md" })
@@ -101,6 +90,7 @@ public sealed class AgentsInstaller
                 changes.Add(result);
             }
         }
+
         if (!dryRun)
         {
             WriteManifest(owned);
@@ -127,11 +117,11 @@ public sealed class AgentsInstaller
 
             var existing = File.ReadAllBytes(path);
             string? hash;
-            if (!manifest.TryGetValue(relative, out hash) || !string.Equals(hash, Hashing.Sha256(existing), StringComparison.Ordinal))
+            if (!manifest.TryGetValue(relative, out hash) || !string.Equals(hash, _hashing.Sha256(existing), StringComparison.Ordinal))
             {
                 // A file changed after install belongs to the user from now on.
                 changes.Add(new InstallChange(relative, "keep"));
-                remaining[relative] = Hashing.Sha256(existing);
+                remaining[relative] = _hashing.Sha256(existing);
                 continue;
             }
 
@@ -160,11 +150,10 @@ public sealed class AgentsInstaller
         return changes;
     }
 
-    /// <summary>Paths the tool installed, as recorded by the manifest.</summary>
     public Dictionary<string, string> ReadManifest()
     {
-        var path = Path.Combine(_root, MapSchema.InstallManifestFileName);
-        var entries = NdJson.Read<InstallManifestEntry>(path);
+        var path = Path.Combine(_root, IMapSchema.InstallManifestFileName);
+        var entries = _ndJson.Read<InstallManifestEntry>(path);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
@@ -179,7 +168,7 @@ public sealed class AgentsInstaller
 
     private void WriteManifest(Dictionary<string, string> owned)
     {
-        var path = Path.Combine(_root, MapSchema.InstallManifestFileName);
+        var path = Path.Combine(_root, IMapSchema.InstallManifestFileName);
         if (owned.Count == 0)
         {
             if (File.Exists(path))
@@ -195,10 +184,10 @@ public sealed class AgentsInstaller
         var builder = new StringBuilder();
         foreach (var key in keys)
         {
-            builder.Append(NdJson.Serialize(new InstallManifestEntry { Path = key, Sha256 = owned[key] })).Append('\n');
+            builder.Append(_ndJson.Serialize(new InstallManifestEntry { Path = key, Sha256 = owned[key] })).Append('\n');
         }
 
-        NdJson.WriteText(path, builder.ToString());
+        _ndJson.WriteText(path, builder.ToString());
     }
 
     private InstallChange? InstallBlock(string relative, string block, bool dryRun)
@@ -212,13 +201,13 @@ public sealed class AgentsInstaller
         // The asset is a whole document: a heading and the marked block. Only the marked part is owned
         // by the tool, so a re-install replaces exactly that part and never repeats the heading.
         var normalized = Normalize(block).TrimEnd('\n');
-        var blockStart = normalized.IndexOf(MapSchema.BeginMarker, StringComparison.Ordinal);
+        var blockStart = normalized.IndexOf(IMapSchema.BeginMarker, StringComparison.Ordinal);
         var preamble = blockStart > 0 ? normalized.Substring(0, blockStart) : string.Empty;
         var marked = blockStart >= 0 ? normalized.Substring(blockStart) : normalized;
 
-        var existing = File.Exists(path) ? NdJson.ReadText(path) : string.Empty;
-        var start = existing.IndexOf(MapSchema.BeginMarker, StringComparison.Ordinal);
-        var end = existing.IndexOf(MapSchema.EndMarker, StringComparison.Ordinal);
+        var existing = File.Exists(path) ? _ndJson.ReadText(path) : string.Empty;
+        var start = existing.IndexOf(IMapSchema.BeginMarker, StringComparison.Ordinal);
+        var end = existing.IndexOf(IMapSchema.EndMarker, StringComparison.Ordinal);
         if ((start >= 0) != (end >= 0) || (end >= 0 && end < start))
         {
             // Half a block is a broken block: a person edited it and only they can repair it.
@@ -228,7 +217,7 @@ public sealed class AgentsInstaller
         string updated;
         if (start >= 0)
         {
-            updated = existing.Substring(0, start) + marked + existing.Substring(end + MapSchema.EndMarker.Length);
+            updated = existing.Substring(0, start) + marked + existing.Substring(end + IMapSchema.EndMarker.Length);
         }
         else
         {
@@ -259,23 +248,23 @@ public sealed class AgentsInstaller
 
         // The heading the tool placed above the block goes with it; a heading a person added stays.
         var normalized = Normalize(block).TrimEnd('\n');
-        var blockStart = normalized.IndexOf(MapSchema.BeginMarker, StringComparison.Ordinal);
+        var blockStart = normalized.IndexOf(IMapSchema.BeginMarker, StringComparison.Ordinal);
         var preamble = blockStart > 0 ? normalized.Substring(0, blockStart).Trim('\n') : string.Empty;
 
-        var existing = NdJson.ReadText(path);
-        var start = existing.IndexOf(MapSchema.BeginMarker, StringComparison.Ordinal);
+        var existing = _ndJson.ReadText(path);
+        var start = existing.IndexOf(IMapSchema.BeginMarker, StringComparison.Ordinal);
         if (start < 0)
         {
             return null;
         }
 
-        var end = existing.IndexOf(MapSchema.EndMarker, start, StringComparison.Ordinal);
+        var end = existing.IndexOf(IMapSchema.EndMarker, start, StringComparison.Ordinal);
         if (end < 0)
         {
             return new InstallChange(relative, "skip");
         }
 
-        var tailStart = end + MapSchema.EndMarker.Length;
+        var tailStart = end + IMapSchema.EndMarker.Length;
         var head = existing.Substring(0, start).TrimEnd('\n');
         if (preamble.Length > 0 && head.EndsWith(preamble, StringComparison.Ordinal))
         {
@@ -310,20 +299,21 @@ public sealed class AgentsInstaller
     private void DeleteEmptyParents(string path)
     {
         var directory = Path.GetDirectoryName(path);
-        while (!string.IsNullOrEmpty(directory) && MapPaths.IsWithin(_root, directory.Replace('\\', '/'))
-               && !string.Equals(MapPaths.TrimTrailingSlash(directory.Replace('\\', '/')), _root, StringComparison.OrdinalIgnoreCase))
+        while (!string.IsNullOrEmpty(directory)
+               && _paths.IsWithin(_root, directory!.Replace('\\', '/'))
+               && !string.Equals(_paths.TrimTrailingSlash(directory!.Replace('\\', '/')), _root, StringComparison.OrdinalIgnoreCase))
         {
-            if (!Directory.Exists(directory) || Directory.GetFileSystemEntries(directory).Length > 0)
+            if (!Directory.Exists(directory) || Directory.GetFileSystemEntries(directory!).Length > 0)
             {
                 return;
             }
 
-            Directory.Delete(directory);
-            directory = Path.GetDirectoryName(directory);
+            Directory.Delete(directory!);
+            directory = Path.GetDirectoryName(directory!);
         }
     }
 
-    private static void Write(string path, byte[] bytes)
+    private void Write(string path, byte[] bytes)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
@@ -334,7 +324,7 @@ public sealed class AgentsInstaller
         File.WriteAllBytes(path, bytes);
     }
 
-    private static bool BytesEqual(byte[] left, byte[] right)
+    private bool BytesEqual(byte[] left, byte[] right)
     {
         if (left.Length != right.Length)
         {
@@ -352,7 +342,7 @@ public sealed class AgentsInstaller
         return true;
     }
 
-    private static string Normalize(string text) =>
+    private string Normalize(string text) =>
         text.Replace("\r\n", "\n").Replace("\r", "\n");
 
     /// <summary>
@@ -361,15 +351,15 @@ public sealed class AgentsInstaller
     /// </summary>
     private string? SafePath(string relative)
     {
-        var normalized = MapPaths.Normalize(relative);
-        if (MapPaths.IsRooted(normalized) || normalized.IndexOf("..", StringComparison.Ordinal) >= 0)
+        var normalized = _paths.Normalize(relative);
+        if (_paths.IsRooted(normalized) || normalized.IndexOf("..", StringComparison.Ordinal) >= 0)
         {
             return null;
         }
 
         var full = Path.Combine(_root.Replace('/', Path.DirectorySeparatorChar), normalized.Replace('/', Path.DirectorySeparatorChar));
         var fullNormalized = full.Replace('\\', '/');
-        if (!MapPaths.IsWithin(_root, fullNormalized))
+        if (!_paths.IsWithin(_root, fullNormalized))
         {
             return null;
         }

@@ -9,21 +9,9 @@ namespace AI.Assist.Core;
 /// Collects the documentation ids a declaration refers to. A reference is taken from the signature
 /// and from the body, so a change of a declaration also shows the code that uses it.
 /// </summary>
-public static class SymbolEdges
+public sealed class SymbolEdges : ISymbolEdges
 {
-    /// <summary>
-    /// Fills <paramref name="ids"/> with the declarations <paramref name="declaration"/> refers to.
-    /// </summary>
-    /// <param name="declaration">The declaration whose text is scanned.</param>
-    /// <param name="model">The semantic model of the syntax tree of the declaration.</param>
-    /// <param name="localNames">
-    /// Ids of this project grouped by simple name. A name that is unknown here is skipped, which keeps
-    /// the scan cheap; when <paramref name="referencedAssemblies"/> is non-empty the filter is not
-    /// applied, because a symbol of another project has a name this project never declares.
-    /// </param>
-    /// <param name="referencedAssemblies">Assembly names of the project references; empty means local only.</param>
-    /// <param name="ids">The ids to add to.</param>
-    public static void CollectReferences(
+    public void CollectReferences(
         SyntaxNode declaration,
         SemanticModel model,
         IReadOnlyDictionary<string, IReadOnlyList<string>> localNames,
@@ -98,21 +86,7 @@ public static class SymbolEdges
         }
     }
 
-    private static bool ContainsAssembly(IReadOnlyCollection<string> assemblies, string name)
-    {
-        foreach (var assembly in assemblies)
-        {
-            if (string.Equals(assembly, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Groups declaration ids by simple name, sorted with the ordinal comparer.</summary>
-    public static Dictionary<string, IReadOnlyList<string>> BuildNameIndex(IEnumerable<string> ids)
+    public Dictionary<string, IReadOnlyList<string>> BuildNameIndex(IEnumerable<string> ids)
     {
         var mutable = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var id in ids)
@@ -143,7 +117,7 @@ public static class SymbolEdges
         return result;
     }
 
-    public static string SimpleNameOf(string id)
+    public string SimpleNameOf(string id)
     {
         if (id.Length < 3)
         {
@@ -170,5 +144,18 @@ public static class SymbolEdges
         }
 
         return body;
+    }
+
+    private bool ContainsAssembly(IReadOnlyCollection<string> assemblies, string name)
+    {
+        foreach (var assembly in assemblies)
+        {
+            if (string.Equals(assembly, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

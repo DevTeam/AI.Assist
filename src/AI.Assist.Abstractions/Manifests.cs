@@ -5,7 +5,7 @@ namespace AI.Assist.Abstractions;
 /// <summary>What a project build wrote into its work directory.</summary>
 public sealed class ProjectManifest
 {
-    public int SchemaVersion { get; set; } = MapSchema.SchemaVersion;
+    public int SchemaVersion { get; set; } = IMapSchema.SchemaVersion;
 
     public string GeneratorVersion { get; set; } = string.Empty;
 
@@ -14,7 +14,7 @@ public sealed class ProjectManifest
     /// <summary>Project file path relative to the solution root, forward slashes.</summary>
     public string ProjectPath { get; set; } = string.Empty;
 
-    public string Role { get; set; } = MapRoles.Source;
+    public string Role { get; set; } = IMapRoles.Source;
 
     /// <summary>SHA256 over sources, references, options and configuration files.</summary>
     public string Fingerprint { get; set; } = string.Empty;
@@ -29,7 +29,7 @@ public sealed class ProjectManifest
 /// <summary>What <c>ai-assist publish</c> wrote into the snapshot directory.</summary>
 public sealed class SolutionManifest
 {
-    public int SchemaVersion { get; set; } = MapSchema.SchemaVersion;
+    public int SchemaVersion { get; set; } = IMapSchema.SchemaVersion;
 
     public string GeneratorVersion { get; set; } = string.Empty;
 

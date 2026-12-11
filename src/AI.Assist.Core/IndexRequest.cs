@@ -6,8 +6,14 @@ namespace AI.Assist.Core;
 /// <summary>Everything a project index needs. Built either by an MSBuild task or by a test.</summary>
 public sealed class IndexRequest
 {
+    private readonly IMapPaths _paths;
     private string _baseDirectory = string.Empty;
     private string _intermediateDirectory = string.Empty;
+
+    public IndexRequest(IMapPaths paths)
+    {
+        _paths = paths;
+    }
 
     public string ProjectName { get; set; } = string.Empty;
 
@@ -40,7 +46,7 @@ public sealed class IndexRequest
     public string BaseDirectory
     {
         get => _baseDirectory;
-        set => _baseDirectory = MapPaths.Canonicalize(value);
+        set => _baseDirectory = _paths.Canonicalize(value);
     }
 
     /// <summary>
@@ -50,7 +56,7 @@ public sealed class IndexRequest
     public string IntermediateDirectory
     {
         get => _intermediateDirectory;
-        set => _intermediateDirectory = MapPaths.Canonicalize(value);
+        set => _intermediateDirectory = _paths.Canonicalize(value);
     }
 
     public string Revision { get; set; } = string.Empty;
@@ -65,7 +71,7 @@ public sealed class IndexRequest
     public bool DesignTime { get; set; }
 
     /// <summary>src, test, docs or other.</summary>
-    public string Role { get; set; } = "src";
+    public string Role { get; set; } = IMapRoles.Source;
 
     /// <summary>
     /// True for a file the build generated. Such a file takes part in the compilation, because the
@@ -73,8 +79,8 @@ public sealed class IndexRequest
     /// describes the toolchain and changes on every build.
     /// </summary>
     public bool IsMapped(string fullPath) =>
-        string.IsNullOrEmpty(IntermediateDirectory) || !MapPaths.IsWithin(IntermediateDirectory, MapPaths.Normalize(fullPath));
+        string.IsNullOrEmpty(IntermediateDirectory) || !_paths.IsWithin(IntermediateDirectory, _paths.Normalize(fullPath));
 
     /// <summary>Test projects get one-line cards and no reverse edges.</summary>
-    public bool Compact => Role == "test";
+    public bool Compact => Role == IMapRoles.Test;
 }

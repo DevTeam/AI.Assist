@@ -29,7 +29,7 @@ class Env
     /// The repository root is the nearest ancestor that holds the solution file. A built tool can be
     /// started from any directory, so the search never relies on the current directory.
     /// </summary>
-    private static string SolutionDirectory()
+    private string SolutionDirectory()
     {
         var start = Path.GetDirectoryName(typeof(Env).Assembly.Location) ?? Directory.GetCurrentDirectory();
         var current = start;

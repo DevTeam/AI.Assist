@@ -1,12 +1,9 @@
-using System.Collections.Generic;
-
 namespace AI.Assist.Core;
 
 /// <summary>What kind of assembly a project produces. It decides how the compiler reads top-level statements.</summary>
-public static class OutputKinds
+public sealed class OutputKinds : IOutputKinds
 {
-    /// <summary>The Roslyn output kind of an MSBuild <c>OutputType</c>: library, exe, winexe or module.</summary>
-    public static Microsoft.CodeAnalysis.OutputKind Parse(string? outputType)
+    public Microsoft.CodeAnalysis.OutputKind Parse(string? outputType)
     {
         if (string.IsNullOrWhiteSpace(outputType))
         {

@@ -31,7 +31,7 @@ public sealed class MapFiles : IEquatable<MapFiles>
     /// True when the directory already holds exactly these files. A missing file or a different
     /// content means the map of the disk describes another moment.
     /// </summary>
-    public bool IsOnDisk(string workDirectory)
+    public bool IsOnDisk(string workDirectory, AI.Assist.Abstractions.INdJson ndJson)
     {
         for (var i = 0; i < Names.Count; i++)
         {
@@ -45,7 +45,7 @@ public sealed class MapFiles : IEquatable<MapFiles>
 
                 // The reader of the map always sees \n: the writer normalizes to it, so a comparison
                 // of the text is a comparison of the bytes.
-                if (!string.Equals(AI.Assist.Abstractions.NdJson.ReadText(path), Contents[i], StringComparison.Ordinal))
+                if (!string.Equals(ndJson.ReadText(path), Contents[i], StringComparison.Ordinal))
                 {
                     return false;
                 }

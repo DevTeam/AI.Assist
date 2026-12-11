@@ -1,45 +1,63 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
 
 /// <summary>The commands of <c>ai-assist</c>. Each one prints what it changed and returns an exit code.</summary>
-public sealed class Commands
+public interface ICommands
 {
-    private readonly TextWriter _out;
-    private readonly TextWriter _error;
+    int Init(string root, bool dryRun);
 
-    public Commands(TextWriter output, TextWriter error)
+    int Remove(string root, bool dryRun);
+
+    int Status(string root);
+
+    int Publish(string root, int budget, string generatorVersion);
+
+    int Verify(string root);
+}
+
+/// <summary>
+/// The commands of <c>ai-assist</c>, over the services of the map. Every dependency arrives through the
+/// constructor, so a command is testable with a repository of a temporary directory and no process.
+/// </summary>
+public sealed class Commands : ICommands
+{
+    private readonly IServices _services;
+    private readonly IRepositoryLocator _repository;
+    private readonly IConsole _console;
+
+    public Commands(IServices services, IRepositoryLocator repository, IConsole console)
     {
-        _out = output;
-        _error = error;
+        _services = services;
+        _repository = repository;
+        _console = console;
     }
 
     /// <summary>Installs the instruction block and the skill. Idempotent: a second run changes nothing.</summary>
     public int Init(string root, bool dryRun)
     {
-        var block = Assets.Block();
+        var block = _services.Assets.Block();
         if (string.IsNullOrEmpty(block))
         {
-            _error.WriteLine("The embedded agent guidance is missing from this build.");
+            _console.WriteError("The embedded agent guidance is missing from this build.");
             return 3;
         }
 
-        var installer = new AgentsInstaller(root);
+        var installer = _services.Installers.Create(root);
         List<string> conflicts;
-        var changes = installer.Install(Assets.InstallFiles(), block!, dryRun, out conflicts);
+        var changes = installer.Install(_services.Assets.InstallFiles(), block!, dryRun, out conflicts);
         foreach (var change in changes)
         {
-            _out.WriteLine(change.Action + " " + change.Path);
+            _console.WriteLine(change.Action + " " + change.Path);
         }
 
         foreach (var conflict in conflicts)
         {
-            _error.WriteLine(conflict);
+            _console.WriteError(conflict);
         }
 
         if (conflicts.Count > 0)
@@ -47,31 +65,31 @@ public sealed class Commands
             return 1;
         }
 
-        _out.WriteLine(changes.Count == 0 ? "Nothing to do: the guidance is already installed." : "Guidance installed.");
+        _console.WriteLine(changes.Count == 0 ? "Nothing to do: the guidance is already installed." : "Guidance installed.");
         return 0;
     }
 
     /// <summary>Removes only the files the tool owns, and only while they are unchanged.</summary>
     public int Remove(string root, bool dryRun)
     {
-        var installer = new AgentsInstaller(root);
+        var installer = _services.Installers.Create(root);
         var owned = new List<string>(installer.ReadManifest().Keys);
         if (owned.Count == 0)
         {
-            _out.WriteLine("Nothing to remove: no install manifest was found.");
+            _console.WriteLine("Nothing to remove: no install manifest was found.");
             return 0;
         }
 
-        var block = Assets.Block();
+        var block = _services.Assets.Block();
         if (string.IsNullOrEmpty(block))
         {
-            _error.WriteLine("The embedded agent guidance is missing from this build.");
+            _console.WriteError("The embedded agent guidance is missing from this build.");
             return 3;
         }
 
         foreach (var change in installer.Remove(owned, block!, dryRun))
         {
-            _out.WriteLine(change.Action + " " + change.Path);
+            _console.WriteLine(change.Action + " " + change.Path);
         }
 
         return 0;
@@ -80,78 +98,78 @@ public sealed class Commands
     /// <summary>Shows what the last build wrote and whether its snapshot matches the current revision.</summary>
     public int Status(string root)
     {
-        var revision = Repository.Revision(root);
-        _out.WriteLine("Repository: " + root);
-        _out.WriteLine("Revision:   " + revision);
+        var revision = _repository.Revision(root);
+        _console.WriteLine("Repository: " + root);
+        _console.WriteLine("Revision:   " + revision);
 
-        var projects = Repository.ReadWorkDirectories(root);
+        var projects = _repository.ReadWorkDirectories(root);
         if (projects.Count == 0)
         {
-            _out.WriteLine("Work directories: none. Run dotnet build to create obj/ai/.");
+            _console.WriteLine("Work directories: none. Run dotnet build to create obj/ai/.");
         }
         else
         {
-            _out.WriteLine("Work directories:");
+            _console.WriteLine("Work directories:");
             foreach (var project in projects)
             {
-                _out.WriteLine("  " + project.Project + ": "
-                               + project.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, "
-                               + project.Symbols.Count.ToString(CultureInfo.InvariantCulture) + " declarations, role " + project.Role
-                               + ", fingerprint " + Short(project.Fingerprint));
+                _console.WriteLine("  " + project.Project + ": "
+                                   + project.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, "
+                                   + project.Symbols.Count.ToString(CultureInfo.InvariantCulture) + " declarations, role " + project.Role
+                                   + ", fingerprint " + Short(project.Fingerprint));
             }
         }
 
-        var manifest = SnapshotWriter.Read(root);
+        var manifest = _services.SnapshotWriter.Read(root);
         if (manifest == null)
         {
-            _out.WriteLine("Snapshot:   missing. Run dotnet ai-assist publish.");
+            _console.WriteLine("Snapshot:   missing. Run dotnet ai-assist publish.");
             return 0;
         }
 
-        _out.WriteLine("Snapshot:   " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
-                       + " projects, " + manifest.MapChars.ToString(CultureInfo.InvariantCulture) + " chars of MAP.md");
-        _out.WriteLine("Snapshot revision: " + manifest.Revision);
-        _out.WriteLine(Fresh(manifest, projects, revision) ? "State:      fresh" : "State:      stale, run dotnet ai-assist publish");
+        _console.WriteLine("Snapshot:   " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
+                           + " projects, " + manifest.MapChars.ToString(CultureInfo.InvariantCulture) + " chars of MAP.md");
+        _console.WriteLine("Snapshot revision: " + manifest.Revision);
+        _console.WriteLine(Fresh(manifest, projects, revision) ? "State:      fresh" : "State:      stale, run dotnet ai-assist publish");
         return 0;
     }
 
     /// <summary>Writes the snapshot from the work directories of the last build.</summary>
     public int Publish(string root, int budget, string generatorVersion)
     {
-        var projects = Repository.ReadWorkDirectories(root);
+        var projects = _repository.ReadWorkDirectories(root);
         if (projects.Count == 0)
         {
-            _error.WriteLine("No work directories found. Run dotnet build first.");
+            _console.WriteError("No work directories found. Run dotnet build first.");
             return 1;
         }
 
-        var revision = Repository.Revision(root);
-        var map = new SolutionAggregator().Aggregate(projects, revision);
+        var revision = _repository.Revision(root);
+        var map = _services.Aggregator.Aggregate(projects, revision);
         foreach (var diagnostic in map.Diagnostics)
         {
-            _error.WriteLine("warning: " + diagnostic);
+            _console.WriteError("warning: " + diagnostic);
         }
 
-        var manifest = new SnapshotWriter().Write(root, map, generatorVersion, budget);
-        var agentsBlock = Assets.Block();
+        var manifest = _services.SnapshotWriter.Write(root, map, generatorVersion, budget);
+        var agentsBlock = _services.Assets.Block();
         if (!string.IsNullOrEmpty(agentsBlock))
         {
-            SnapshotWriter.WriteBlock(root, agentsBlock!);
+            _services.SnapshotWriter.WriteBlock(root, agentsBlock!);
         }
 
-        _out.WriteLine("Published " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
-                       + " projects into " + MapSchema.SnapshotDirectory + "/");
+        _console.WriteLine("Published " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
+                           + " projects into " + IMapSchema.SnapshotDirectory + "/");
 
         if (manifest.MapChars > budget)
         {
-            _error.WriteLine("warning: MAP.md is larger than its budget of "
-                             + budget.ToString(CultureInfo.InvariantCulture) + " characters.");
+            _console.WriteError("warning: MAP.md is larger than its budget of "
+                                + budget.ToString(CultureInfo.InvariantCulture) + " characters.");
         }
 
-        var rendered = new MapRenderer(budget).Render(map);
+        var rendered = _services.Renderer.Render(map, budget);
         if (rendered.Truncated)
         {
-            _out.WriteLine("MAP.md was cut at its budget: the full list stays in " + MapSchema.SnapshotDirectory + "/symbols/.");
+            _console.WriteLine("MAP.md was cut at its budget: the full list stays in " + IMapSchema.SnapshotDirectory + "/symbols/.");
         }
 
         return 0;
@@ -163,34 +181,34 @@ public sealed class Commands
     /// </summary>
     public int Verify(string root)
     {
-        var manifest = SnapshotWriter.Read(root);
+        var manifest = _services.SnapshotWriter.Read(root);
         if (manifest == null)
         {
-            _error.WriteLine("No snapshot found in " + MapSchema.SnapshotDirectory + "/. Run dotnet ai-assist publish.");
+            _console.WriteError("No snapshot found in " + IMapSchema.SnapshotDirectory + "/. Run dotnet ai-assist publish.");
             return 1;
         }
 
-        var revision = Repository.Revision(root);
-        var projects = Repository.ReadWorkDirectories(root);
+        var revision = _repository.Revision(root);
+        var projects = _repository.ReadWorkDirectories(root);
         if (!Fresh(manifest, projects, revision))
         {
-            _error.WriteLine("The snapshot is stale: revision " + manifest.Revision + " was published, the repository is at " + revision + ".");
+            _console.WriteError("The snapshot is stale: revision " + manifest.Revision + " was published, the repository is at " + revision + ".");
             return 1;
         }
 
-        if (manifest.SchemaVersion != MapSchema.SchemaVersion)
+        if (manifest.SchemaVersion != IMapSchema.SchemaVersion)
         {
-            _error.WriteLine("The snapshot has schema version " + manifest.SchemaVersion.ToString(CultureInfo.InvariantCulture)
-                             + ", this tool reads " + MapSchema.SchemaVersion.ToString(CultureInfo.InvariantCulture) + ".");
+            _console.WriteError("The snapshot has schema version " + manifest.SchemaVersion.ToString(CultureInfo.InvariantCulture)
+                                + ", this tool reads " + IMapSchema.SchemaVersion.ToString(CultureInfo.InvariantCulture) + ".");
             return 1;
         }
 
-        _out.WriteLine("The snapshot is fresh: " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
-                       + " projects at revision " + manifest.Revision + ".");
+        _console.WriteLine("The snapshot is fresh: " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
+                           + " projects at revision " + manifest.Revision + ".");
         return 0;
     }
 
-    private static bool Fresh(SolutionManifest manifest, List<IndexResult> projects, string revision)
+    private bool Fresh(SolutionManifest manifest, List<IndexResult> projects, string revision)
     {
         if (!string.Equals(manifest.Revision, revision, StringComparison.Ordinal))
         {
@@ -222,9 +240,9 @@ public sealed class Commands
             }
         }
 
-        var aggregated = new SolutionAggregator().Aggregate(projects, revision);
+        var aggregated = _services.Aggregator.Aggregate(projects, revision);
         return string.Equals(aggregated.Fingerprint, manifest.Fingerprint, StringComparison.Ordinal);
     }
 
-    private static string Short(string value) => value.Length <= 12 ? value : value.Substring(0, 12);
+    private string Short(string value) => value.Length <= 12 ? value : value.Substring(0, 12);
 }

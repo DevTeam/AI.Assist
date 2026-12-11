@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.IO;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
@@ -10,35 +8,62 @@ namespace AI.Assist.Core;
 /// cards and the manifest. The snapshot is what a fresh clone and a blind agent read, so it is
 /// written only on an explicit command.
 /// </summary>
-public sealed class SnapshotWriter
+public interface ISnapshotWriter
 {
+    SolutionManifest Write(string repositoryRoot, SolutionMap map, string generatorVersion, int budget);
+
+    SolutionManifest? Read(string repositoryRoot);
+
+    string BlockPath(string repositoryRoot);
+
+    void WriteBlock(string repositoryRoot, string block);
+
+    string? ReadBlock(string repositoryRoot);
+}
+
+/// <summary>The writer of the committed snapshot.</summary>
+public sealed class SnapshotWriter : ISnapshotWriter
+{
+    private readonly INdJson _ndJson;
+    private readonly IMapPaths _paths;
+    private readonly IMapRenderer _renderer;
+    private readonly IMapWriter _mapWriter;
+
+    public SnapshotWriter(INdJson ndJson, IMapPaths paths, IMapRenderer renderer, IMapWriter mapWriter)
+    {
+        _ndJson = ndJson;
+        _paths = paths;
+        _renderer = renderer;
+        _mapWriter = mapWriter;
+    }
+
     public SolutionManifest Write(string repositoryRoot, SolutionMap map, string generatorVersion, int budget)
     {
-        var snapshot = Path.Combine(repositoryRoot, MapSchema.SnapshotDirectory);
-        var symbolsDirectory = Path.Combine(snapshot, "symbols");
+        var snapshot = System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory);
+        var symbolsDirectory = System.IO.Path.Combine(snapshot, "symbols");
 
-        var rendered = new MapRenderer(budget).Render(map);
-        NdJson.WriteText(Path.Combine(snapshot, MapSchema.MapFileName), rendered.Text);
+        var rendered = _renderer.Render(map, budget);
+        _ndJson.WriteText(System.IO.Path.Combine(snapshot, IMapSchema.MapFileName), rendered.Text);
 
         var symbolFiles = new List<string>();
         int fileCount;
-        NdJson.Write(Path.Combine(snapshot, MapSchema.FilesFileName), map.Files, MapWriter.CompareFiles, out fileCount);
+        _ndJson.Write(System.IO.Path.Combine(snapshot, IMapSchema.FilesFileName), map.Files, _mapWriter.CompareFiles, out fileCount);
         foreach (var project in map.Projects)
         {
-            var name = MapPaths.Sanitize(project.Project) + ".ndjson";
+            var name = _paths.Sanitize(project.Project) + ".ndjson";
             int count;
-            NdJson.Write(Path.Combine(symbolsDirectory, name), project.Symbols, MapWriter.CompareSymbols, out count);
+            _ndJson.Write(System.IO.Path.Combine(symbolsDirectory, name), project.Symbols, _mapWriter.CompareSymbols, out count);
             symbolFiles.Add("symbols/" + name);
         }
 
-        symbolFiles.Sort(StringComparer.Ordinal);
+        symbolFiles.Sort(System.StringComparer.Ordinal);
 
         var projects = new List<ProjectManifest>();
         foreach (var project in map.Projects)
         {
             projects.Add(new ProjectManifest
             {
-                SchemaVersion = MapSchema.SchemaVersion,
+                SchemaVersion = IMapSchema.SchemaVersion,
                 GeneratorVersion = generatorVersion,
                 Project = project.Project,
                 ProjectPath = project.ProjectPath,
@@ -52,7 +77,7 @@ public sealed class SnapshotWriter
 
         var manifest = new SolutionManifest
         {
-            SchemaVersion = MapSchema.SchemaVersion,
+            SchemaVersion = IMapSchema.SchemaVersion,
             GeneratorVersion = generatorVersion,
             Revision = map.Revision,
             Fingerprint = map.Fingerprint,
@@ -62,23 +87,23 @@ public sealed class SnapshotWriter
             SymbolFiles = symbolFiles.ToArray()
         };
 
-        NdJson.WriteText(
-            Path.Combine(snapshot, MapSchema.SolutionManifestFileName),
-            NdJson.Serialize(manifest) + "\n");
+        _ndJson.WriteText(
+            System.IO.Path.Combine(snapshot, IMapSchema.SolutionManifestFileName),
+            _ndJson.Serialize(manifest) + "\n");
 
         // Remove a symbol file of a project that no longer exists, so the snapshot never claims a
         // project the solution does not have.
-        if (Directory.Exists(symbolsDirectory))
+        if (System.IO.Directory.Exists(symbolsDirectory))
         {
-            var known = new HashSet<string>(symbolFiles, StringComparer.OrdinalIgnoreCase);
-            var existing = new List<string>(Directory.GetFiles(symbolsDirectory, "*.ndjson"));
-            existing.Sort(StringComparer.Ordinal);
+            var known = new HashSet<string>(symbolFiles, System.StringComparer.OrdinalIgnoreCase);
+            var existing = new List<string>(System.IO.Directory.GetFiles(symbolsDirectory, "*.ndjson"));
+            existing.Sort(System.StringComparer.Ordinal);
             foreach (var file in existing)
             {
-                var relative = "symbols/" + Path.GetFileName(file);
+                var relative = "symbols/" + System.IO.Path.GetFileName(file);
                 if (!known.Contains(relative))
                 {
-                    File.Delete(file);
+                    System.IO.File.Delete(file);
                 }
             }
         }
@@ -86,27 +111,27 @@ public sealed class SnapshotWriter
         return manifest;
     }
 
-    public static SolutionManifest? Read(string repositoryRoot)
+    public SolutionManifest? Read(string repositoryRoot)
     {
-        var path = Path.Combine(repositoryRoot, MapSchema.SnapshotDirectory, MapSchema.SolutionManifestFileName);
-        if (!File.Exists(path))
+        var path = System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory, IMapSchema.SolutionManifestFileName);
+        if (!System.IO.File.Exists(path))
         {
             return null;
         }
 
-        var manifest = NdJson.Read<SolutionManifest>(path);
+        var manifest = _ndJson.Read<SolutionManifest>(path);
         return manifest.Length == 0 ? null : manifest[0];
     }
 
-    public static string BlockPath(string repositoryRoot) =>
-        Path.Combine(repositoryRoot, MapSchema.SnapshotDirectory, MapSchema.BlockFileName);
+    public string BlockPath(string repositoryRoot) =>
+        System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory, IMapSchema.BlockFileName);
 
-    public static void WriteBlock(string repositoryRoot, string block) =>
-        NdJson.WriteText(BlockPath(repositoryRoot), block);
+    public void WriteBlock(string repositoryRoot, string block) =>
+        _ndJson.WriteText(BlockPath(repositoryRoot), block);
 
-    public static string? ReadBlock(string repositoryRoot)
+    public string? ReadBlock(string repositoryRoot)
     {
         var path = BlockPath(repositoryRoot);
-        return File.Exists(path) ? NdJson.ReadText(path) : null;
+        return System.IO.File.Exists(path) ? _ndJson.ReadText(path) : null;
     }
 }

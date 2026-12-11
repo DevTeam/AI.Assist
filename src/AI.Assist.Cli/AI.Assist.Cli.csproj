@@ -15,17 +15,13 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!--
+        The guidance the tool installs is embedded in AI.Assist.Core, next to the service that reads
+        it, so the command line and the MSBuild task share one copy.
+        -->
         <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
         <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
-        <PackageReference Include="System.CommandLine" Version="3.0.0"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <!-- The guidance the tool installs is embedded, so an install never needs the repository. -->
-        <EmbeddedResource Include="..\..\agent-context\AGENTS.md" LogicalName="ai-assist/AGENTS.md"/>
-        <EmbeddedResource Include="..\..\agent-context\skills\code-map\SKILL.md" LogicalName="ai-assist/skills/code-map/SKILL.md"/>
-        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\format.md" LogicalName="ai-assist/skills/code-map/references/format.md"/>
-        <EmbeddedResource Include="..\..\agent-context\skills\code-map\references\protocol.md" LogicalName="ai-assist/skills/code-map/references/protocol.md"/>
+        <PackageReference Include="Pure.DI" Version="$(PureDiPackageVersion)" PrivateAssets="all"/>
     </ItemGroup>
 
 </Project>

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
@@ -12,100 +10,104 @@ namespace AI.Assist.Core;
 /// <c>files.ndjson</c> and <c>manifest.json</c>. Every file is written whole and last, so a build
 /// that fails halfway never leaves a map the reader would trust.
 /// </summary>
-public sealed class MapWriter
+public interface IMapWriter
 {
-    public ProjectManifest Write(string workDirectory, IndexResult result, string generatorVersion)
-    {
-        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
-        var symbolsPath = Path.Combine(workDirectory, MapSchema.SymbolsFileName);
-        var filesPath = Path.Combine(workDirectory, MapSchema.FilesFileName);
-        var manifestPath = Path.Combine(workDirectory, MapSchema.ProjectManifestFileName);
-
-        NdJson.WriteText(symbolsPath, symbols);
-        NdJson.WriteText(filesPath, files);
-        NdJson.WriteText(manifestPath, NdJson.Serialize(manifest) + "\n");
-        return manifest;
-    }
+    ProjectManifest Write(string workDirectory, IndexResult result, string generatorVersion);
 
     /// <summary>
     /// The same three files as text, without touching the disk. A caller that has to decide whether it
     /// needs to write at all builds them once and compares them with what is already there.
     /// </summary>
-    public MapFiles Render(IndexResult result, string generatorVersion)
-    {
-        var contents = new List<string>(Contents(result, generatorVersion));
-        return new MapFiles(FileNames, contents);
-    }
+    MapFiles Render(IndexResult result, string generatorVersion);
 
     /// <summary>Writes files prepared by <see cref="Render"/> whole and last, in their documented order.</summary>
-    public void WriteFiles(string workDirectory, MapFiles files)
-    {
-        for (var i = 0; i < files.Names.Count; i++)
-        {
-            NdJson.WriteText(Path.Combine(workDirectory, files.Names[i]), files.Contents[i]);
-        }
-    }
+    void WriteFiles(string workDirectory, MapFiles files);
 
     /// <summary>The names of the files of a map, in the order they are written.</summary>
-    public static readonly string[] FileNames =
-    {
-        MapSchema.SymbolsFileName,
-        MapSchema.FilesFileName,
-        MapSchema.ProjectManifestFileName
-    };
-
-    private static IEnumerable<string> Contents(IndexResult result, string generatorVersion)
-    {
-        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
-        return new[] { symbols, files, NdJson.Serialize(manifest) + "\n" };
-    }
-
-    private static ProjectManifest Manifest(IndexResult result, string generatorVersion, out string symbols, out string files)
-    {
-        int symbolCount;
-        symbols = NdJson.SerializeAll(result.Symbols, CompareSymbols, out symbolCount);
-
-        int fileCount;
-        files = NdJson.SerializeAll(result.Files, CompareFiles, out fileCount);
-
-        return new ProjectManifest
-        {
-            SchemaVersion = MapSchema.SchemaVersion,
-            GeneratorVersion = generatorVersion,
-            Project = result.Project,
-            ProjectPath = result.ProjectPath,
-            Role = result.Role,
-            Fingerprint = result.Fingerprint,
-            Revision = result.Revision,
-            Files = fileCount,
-            Symbols = symbolCount
-        };
-    }
+    IReadOnlyList<string> FileNames { get; }
 
     /// <summary>
     /// Symbols are ordered by documentation id: stable across a rename of a file and unique within a
     /// project. This is the only order a reader may rely on.
     /// </summary>
-    public static int CompareSymbols(SymbolEntry left, SymbolEntry right) =>
-        string.CompareOrdinal(left.Id, right.Id);
+    int CompareSymbols(SymbolEntry left, SymbolEntry right);
 
-    public static int CompareFiles(FileCard left, FileCard right) =>
-        string.CompareOrdinal(left.Path, right.Path);
+    int CompareFiles(FileCard left, FileCard right);
 
-    public static string WorkDirectory(string repositoryRoot, string projectName) =>
-        Path.Combine(repositoryRoot, MapSchema.WorkDirectory.Replace('/', Path.DirectorySeparatorChar), MapPaths.Sanitize(projectName));
+    string WorkDirectory(string repositoryRoot, string projectName);
 
     /// <summary>Reads the work directory of one project back; used by the CLI and by tests.</summary>
-    public static IndexResult Read(string workDirectory)
+    IndexResult Read(string workDirectory);
+
+    /// <summary>Every project work directory of a repository, in ordinal order of its name.</summary>
+    List<string> EnumerateWorkDirectories(string repositoryRoot);
+}
+
+/// <summary>The writer of the work directory of one project.</summary>
+public sealed class MapWriter : IMapWriter
+{
+    private readonly INdJson _ndJson;
+    private readonly IMapPaths _paths;
+
+    public MapWriter(INdJson ndJson, IMapPaths paths)
+    {
+        _ndJson = ndJson;
+        _paths = paths;
+    }
+
+    public IReadOnlyList<string> FileNames { get; } = new[]
+    {
+        IMapSchema.SymbolsFileName,
+        IMapSchema.FilesFileName,
+        IMapSchema.ProjectManifestFileName
+    };
+
+    public ProjectManifest Write(string workDirectory, IndexResult result, string generatorVersion)
+    {
+        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
+        var symbolsPath = Path.Combine(workDirectory, IMapSchema.SymbolsFileName);
+        var filesPath = Path.Combine(workDirectory, IMapSchema.FilesFileName);
+        var manifestPath = Path.Combine(workDirectory, IMapSchema.ProjectManifestFileName);
+
+        _ndJson.WriteText(symbolsPath, symbols);
+        _ndJson.WriteText(filesPath, files);
+        _ndJson.WriteText(manifestPath, _ndJson.Serialize(manifest) + "\n");
+        return manifest;
+    }
+
+    public MapFiles Render(IndexResult result, string generatorVersion)
+    {
+        var manifest = Manifest(result, generatorVersion, out var symbols, out var files);
+        return new MapFiles(FileNames, new[] { symbols, files, _ndJson.Serialize(manifest) + "\n" });
+    }
+
+    public void WriteFiles(string workDirectory, MapFiles files)
+    {
+        for (var i = 0; i < files.Names.Count; i++)
+        {
+            _ndJson.WriteText(Path.Combine(workDirectory, files.Names[i]), files.Contents[i]);
+        }
+    }
+
+    public int CompareSymbols(SymbolEntry left, SymbolEntry right) =>
+        string.CompareOrdinal(left.Id, right.Id);
+
+    public int CompareFiles(FileCard left, FileCard right) =>
+        string.CompareOrdinal(left.Path, right.Path);
+
+    public string WorkDirectory(string repositoryRoot, string projectName) =>
+        Path.Combine(repositoryRoot, IMapSchema.WorkDirectory.Replace('/', Path.DirectorySeparatorChar), _paths.Sanitize(projectName));
+
+    public IndexResult Read(string workDirectory)
     {
         var result = new IndexResult();
-        var manifestPath = Path.Combine(workDirectory, MapSchema.ProjectManifestFileName);
+        var manifestPath = Path.Combine(workDirectory, IMapSchema.ProjectManifestFileName);
         if (!File.Exists(manifestPath))
         {
             return result;
         }
 
-        var manifest = NdJson.Read<ProjectManifest>(manifestPath);
+        var manifest = _ndJson.Read<ProjectManifest>(manifestPath);
         if (manifest.Length == 0)
         {
             return result;
@@ -117,12 +119,12 @@ public sealed class MapWriter
         result.Fingerprint = manifest[0].Fingerprint;
         result.Revision = manifest[0].Revision;
 
-        foreach (var symbol in NdJson.Read<SymbolEntry>(Path.Combine(workDirectory, MapSchema.SymbolsFileName)))
+        foreach (var symbol in _ndJson.Read<SymbolEntry>(Path.Combine(workDirectory, IMapSchema.SymbolsFileName)))
         {
             result.Symbols.Add(symbol);
         }
 
-        foreach (var card in NdJson.Read<FileCard>(Path.Combine(workDirectory, MapSchema.FilesFileName)))
+        foreach (var card in _ndJson.Read<FileCard>(Path.Combine(workDirectory, IMapSchema.FilesFileName)))
         {
             result.Files.Add(card);
         }
@@ -130,8 +132,7 @@ public sealed class MapWriter
         return result;
     }
 
-    /// <summary>Every project work directory of a repository, in ordinal order of its name.</summary>
-    public static List<string> EnumerateWorkDirectories(string repositoryRoot)
+    public List<string> EnumerateWorkDirectories(string repositoryRoot)
     {
         // Each project writes obj/ai/<Project> next to its own project file, so a solution keeps one
         // map per project and the map of a nested folder stays where it belongs.
@@ -153,7 +154,7 @@ public sealed class MapWriter
             children.Sort(StringComparer.Ordinal);
             foreach (var child in children)
             {
-                if (File.Exists(Path.Combine(child, MapSchema.ProjectManifestFileName)))
+                if (File.Exists(Path.Combine(child, IMapSchema.ProjectManifestFileName)))
                 {
                     result.Add(child);
                 }
@@ -164,11 +165,33 @@ public sealed class MapWriter
         return result;
     }
 
+    private ProjectManifest Manifest(IndexResult result, string generatorVersion, out string symbols, out string files)
+    {
+        int symbolCount;
+        symbols = _ndJson.SerializeAll(result.Symbols, CompareSymbols, out symbolCount);
+
+        int fileCount;
+        files = _ndJson.SerializeAll(result.Files, CompareFiles, out fileCount);
+
+        return new ProjectManifest
+        {
+            SchemaVersion = IMapSchema.SchemaVersion,
+            GeneratorVersion = generatorVersion,
+            Project = result.Project,
+            ProjectPath = result.ProjectPath,
+            Role = result.Role,
+            Fingerprint = result.Fingerprint,
+            Revision = result.Revision,
+            Files = fileCount,
+            Symbols = symbolCount
+        };
+    }
+
     /// <summary>
     /// Every directory below a root, skipping the ones a version control system and a package manager
     /// own: a map never lives there, and walking them would make the command slow on a large repository.
     /// </summary>
-    private static IEnumerable<string> EnumerateDirectories(string root, int depth)
+    private IEnumerable<string> EnumerateDirectories(string root, int depth)
     {
         yield return root;
         if (depth >= 12)

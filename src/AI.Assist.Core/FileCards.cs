@@ -8,26 +8,42 @@ using AI.Assist.Abstractions;
 namespace AI.Assist.Core;
 
 /// <summary>Builds the one-line card of each source file: where it is, what it is for, what it holds.</summary>
-public static class FileCards
+public interface IFileCards
 {
-    public static IEnumerable<FileCard> Build(
-        IndexRequest request,
-        IReadOnlyCollection<FileSymbolInfo> symbols,
-        CancellationToken cancellationToken) =>
-        Build(request, symbols, static _ => null, cancellationToken);
+    IEnumerable<FileCard> Build(IndexRequest request, IReadOnlyCollection<FileSymbolInfo> symbols, CancellationToken cancellationToken);
 
     /// <summary>
     /// The media of a compilation can be different from the files on the disk: an editor passes the
     /// buffer a person is typing, which is what the map has to describe. <paramref name="sourceText"/>
     /// returns that text, or <c>null</c> to let the card be built from the file.
     /// </summary>
-    public static IEnumerable<FileCard> Build(
+    IEnumerable<FileCard> Build(IndexRequest request, IReadOnlyCollection<FileSymbolInfo> symbols, Func<string, string?> sourceText, CancellationToken cancellationToken);
+}
+
+/// <summary>Builds the card of every mapped file of a project.</summary>
+public sealed class FileCards : IFileCards
+{
+    private readonly IHashing _hashing;
+    private readonly IMapPaths _paths;
+    private readonly IRoleClassifier _roles;
+
+    public FileCards(IHashing hashing, IMapPaths paths, IRoleClassifier roles)
+    {
+        _hashing = hashing;
+        _paths = paths;
+        _roles = roles;
+    }
+
+    public IEnumerable<FileCard> Build(IndexRequest request, IReadOnlyCollection<FileSymbolInfo> symbols, CancellationToken cancellationToken) =>
+        Build(request, symbols, _ => null, cancellationToken);
+
+    public IEnumerable<FileCard> Build(
         IndexRequest request,
         IReadOnlyCollection<FileSymbolInfo> symbols,
         Func<string, string?> sourceText,
         CancellationToken cancellationToken)
     {
-        var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
+        var baseDirectory = _paths.TrimTrailingSlash(request.BaseDirectory);
 
         // Symbols per file, so a card can say how much of the project a file carries.
         var publicCount = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -71,7 +87,7 @@ public static class FileCards
                 continue;
             }
 
-            var relative = MapPaths.Relative(baseDirectory, file);
+            var relative = _paths.Relative(baseDirectory, file);
             var text = sourceText(file);
             if (text == null)
             {
@@ -85,7 +101,7 @@ public static class FileCards
 
             var bytes = Encoding.UTF8.GetByteCount(text);
             var lineCount = CountLines(text);
-            var role = RoleClassifier.Classify(request.ProjectPath, relative);
+            var role = _roles.Classify(request.ProjectPath, relative);
 
             string summary;
             if (!summaryByFile.TryGetValue(relative, out summary))
@@ -98,7 +114,7 @@ public static class FileCards
                 Path = relative,
                 Role = role,
                 Project = request.ProjectName,
-                Sha256 = Hashing.Sha256(text),
+                Sha256 = _hashing.Sha256(text),
                 Bytes = bytes,
                 Lines = lineCount,
                 Language = "csharp",
@@ -118,13 +134,13 @@ public static class FileCards
         }
     }
 
-    private static int CountOf(Dictionary<string, int> counts, string key)
+    private int CountOf(Dictionary<string, int> counts, string key)
     {
         int value;
         return counts.TryGetValue(key, out value) ? value : 0;
     }
 
-    private static int CountLines(string text)
+    private int CountLines(string text)
     {
         if (text.Length == 0)
         {
@@ -144,7 +160,7 @@ public static class FileCards
     }
 
     /// <summary>The first line that carries code, with a namespace or a using added as context.</summary>
-    private static string Head(string text)
+    private string Head(string text)
     {
         using (var reader = new StringReader(text))
         {

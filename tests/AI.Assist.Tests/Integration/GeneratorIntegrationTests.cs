@@ -15,6 +15,14 @@ namespace AI.Assist.Tests.Integration;
 /// </summary>
 public class GeneratorIntegrationTests
 {
+    private readonly TestServices _services = new TestServices();
+    private readonly GeneratorRunFactory _runs;
+
+    public GeneratorIntegrationTests()
+    {
+        _runs = new GeneratorRunFactory(_services);
+    }
+
     private const string ProgramFile = "src/Sample.Core/Program.cs";
     private const string OrderFile = "src/Sample.Core/Order.cs";
     private const string LineFile = "src/Sample.Core/Line.cs";
@@ -73,13 +81,13 @@ public class GeneratorIntegrationTests
         using var run = CreateRun();
 
         // Nothing was on the disk before the driver ran: the generator wrote the map itself.
-        run.MapExists(MapSchema.ProjectManifestFileName).ShouldBeTrue();
-        run.MapExists(MapSchema.SymbolsFileName).ShouldBeTrue();
-        run.MapExists(MapSchema.FilesFileName).ShouldBeTrue();
+        run.MapExists(IMapSchema.ProjectManifestFileName).ShouldBeTrue();
+        run.MapExists(IMapSchema.SymbolsFileName).ShouldBeTrue();
+        run.MapExists(IMapSchema.FilesFileName).ShouldBeTrue();
 
-        var manifest = IndexCache.ReadManifest(run.WorkDirectory);
+        var manifest = _services.IndexCache.ReadManifest(run.WorkDirectory);
         manifest.ShouldNotBeNull();
-        manifest!.SchemaVersion.ShouldBe(MapSchema.SchemaVersion);
+        manifest!.SchemaVersion.ShouldBe(IMapSchema.SchemaVersion);
         manifest.Project.ShouldBe("Sample.Core");
         manifest.ProjectPath.ShouldBe("src/Sample.Core/Sample.Core.csproj");
         manifest.Role.ShouldBe("src");
@@ -93,7 +101,7 @@ public class GeneratorIntegrationTests
     {
         using var run = CreateRun();
 
-        var fromGenerator = MapWriter.Read(run.WorkDirectory);
+        var fromGenerator = _services.MapWriter.Read(run.WorkDirectory);
         var fromTask = run.TaskMap();
 
         // The two paths share the extraction, and this test is what proves it: a map written while a
@@ -116,10 +124,11 @@ public class GeneratorIntegrationTests
 
         // The manifest of the generator and the one the task would write have to agree in every field
         // a reader sees: nobody must be able to tell which one wrote it.
-        var fromGenerator = File.ReadAllText(Path.Combine(run.WorkDirectory, MapSchema.ProjectManifestFileName));
+        var fromGenerator = File.ReadAllText(Path.Combine(run.WorkDirectory, IMapSchema.ProjectManifestFileName));
         var task = run.TaskMap();
-        var expected = new MapWriter().Render(task, run.Settings!.GeneratorVersion);
-        var manifestIndex = Array.IndexOf(MapWriter.FileNames, MapSchema.ProjectManifestFileName);
+        var writer = new MapWriter(new NdJson(), new MapPaths());
+        var expected = writer.Render(task, run.Settings!.GeneratorVersion);
+        var manifestIndex = Array.IndexOf(writer.FileNames.ToArray(), IMapSchema.ProjectManifestFileName);
 
         // The task map is built from the same files, so even the fingerprint of the two is the same.
         fromGenerator.ShouldBe(expected.Contents[manifestIndex]);
@@ -129,7 +138,7 @@ public class GeneratorIntegrationTests
     public void ShouldFollowAnEditOfAComment()
     {
         using var run = CreateRun();
-        run.MapText(MapSchema.SymbolsFileName).ShouldNotContain("A customer of the shop.");
+        run.MapText(IMapSchema.SymbolsFileName).ShouldNotContain("A customer of the shop.");
 
         // A comment is written before the code it explains: the map of an unsaved buffer has to carry
         // it, or a person documenting a member sees no change until a build.
@@ -138,10 +147,10 @@ public class GeneratorIntegrationTests
             "/// <summary>One line of an order.</summary>",
             "/// <summary>A customer of the shop.</summary>\n/// <remarks>Named by the <see cref=\"Order\"/> it places.</remarks>"));
 
-        var symbols = run.MapText(MapSchema.SymbolsFileName);
+        var symbols = run.MapText(IMapSchema.SymbolsFileName);
         symbols.ShouldContain("A customer of the shop. Remarks: Named by the Order it places.");
 
-        var line = MapWriter.Read(run.WorkDirectory).Symbols.Single(symbol => symbol.Id == "T:Sample.Core.Line");
+        var line = _services.MapWriter.Read(run.WorkDirectory).Symbols.Single(symbol => symbol.Id == "T:Sample.Core.Line");
         line.Dependencies.ShouldContain("T:Sample.Core.Order");
     }
 
@@ -149,12 +158,12 @@ public class GeneratorIntegrationTests
     public void ShouldFollowAnEditOfADeclaration()
     {
         using var run = CreateRun();
-        var before = run.MapText(MapSchema.SymbolsFileName);
+        var before = run.MapText(IMapSchema.SymbolsFileName);
         before.ShouldContain("Sample.Core.Line");
 
         run.Update(editor => editor.Replace(LineFile, "public sealed class Line", "public sealed class InvoiceLine"));
 
-        var after = run.MapText(MapSchema.SymbolsFileName);
+        var after = run.MapText(IMapSchema.SymbolsFileName);
         after.ShouldContain("Sample.Core.InvoiceLine");
         after.ShouldNotContain("Sample.Core.Line");
         after.ShouldNotBe(before);
@@ -164,34 +173,34 @@ public class GeneratorIntegrationTests
     public void ShouldAddACardOfANewFile()
     {
         using var run = CreateRun();
-        run.MapText(MapSchema.FilesFileName).ShouldNotContain("Customer.cs");
+        run.MapText(IMapSchema.FilesFileName).ShouldNotContain("Customer.cs");
 
         run.Update(editor => editor.AddFile(
             "src/Sample.Core/Customer.cs",
             "namespace Sample.Core;\n\npublic sealed class Customer\n{\n    public string Name { get; set; } = string.Empty;\n}\n"));
 
-        run.MapText(MapSchema.FilesFileName).ShouldContain("Customer.cs");
-        run.MapText(MapSchema.SymbolsFileName).ShouldContain("T:Sample.Core.Customer");
+        run.MapText(IMapSchema.FilesFileName).ShouldContain("Customer.cs");
+        run.MapText(IMapSchema.SymbolsFileName).ShouldContain("T:Sample.Core.Customer");
     }
 
     [Fact]
     public void ShouldForgetTheCardOfADeletedFile()
     {
         using var run = CreateRun();
-        run.MapText(MapSchema.FilesFileName).ShouldContain("Line.cs");
+        run.MapText(IMapSchema.FilesFileName).ShouldContain("Line.cs");
 
         run.Update(editor => editor.RemoveFile(LineFile));
 
         // A stale card is worse than no map: an agent would read a file that no longer exists.
-        run.MapText(MapSchema.FilesFileName).ShouldNotContain("Line.cs");
-        run.MapText(MapSchema.SymbolsFileName).ShouldNotContain("T:Sample.Core.Line");
+        run.MapText(IMapSchema.FilesFileName).ShouldNotContain("Line.cs");
+        run.MapText(IMapSchema.SymbolsFileName).ShouldNotContain("T:Sample.Core.Line");
     }
 
     [Fact]
     public void ShouldNotWriteWhenNothingChanged()
     {
         using var run = CreateRun();
-        var manifestPath = Path.Combine(run.WorkDirectory, MapSchema.ProjectManifestFileName);
+        var manifestPath = Path.Combine(run.WorkDirectory, IMapSchema.ProjectManifestFileName);
         var written = File.GetLastWriteTimeUtc(manifestPath);
 
         System.Threading.Thread.Sleep(20);
@@ -209,18 +218,18 @@ public class GeneratorIntegrationTests
         // list with defects of a code that is not finished yet.
         run.Update(editor => editor.Replace(OrderFile, "public decimal Total => _lines.Sum(line => line.Price);", "public decimal Total => _lines.Sum(line =>"));
 
-        var manifest = IndexCache.ReadManifest(run.WorkDirectory);
+        var manifest = _services.IndexCache.ReadManifest(run.WorkDirectory);
         manifest.ShouldNotBeNull();
         run.Result.Diagnostics.ShouldBeEmpty();
 
         // The rest of the project is still described: the map is partial, not absent.
-        run.MapText(MapSchema.SymbolsFileName).ShouldContain("T:Sample.Core.Line");
+        run.MapText(IMapSchema.SymbolsFileName).ShouldContain("T:Sample.Core.Line");
     }
 
     [Fact]
     public void ShouldDoNothingInAProjectWithoutTheTargets()
     {
-        using var run = GeneratorRun.CreateWithoutTargets(new[] { (OrderFile, OrderSource), (LineFile, LineSource) });
+        using var run = _runs.CreateWithoutTargets(new[] { (OrderFile, OrderSource), (LineFile, LineSource) });
 
         // The generator lives in an assembly that also runs the task; a project that never asked for a
         // map must compile exactly as before, and a map must not appear out of nowhere.
@@ -231,17 +240,17 @@ public class GeneratorIntegrationTests
     [Fact]
     public void ShouldDescribeATestProjectCompactly()
     {
-        using var run = GeneratorRun.Create(
+        using var run = _runs.Create(
             new[] { (OrderFile, OrderSource), (LineFile, LineSource) },
             projectName: "Sample.Tests",
-            role: MapRoles.Test,
+            role: IMapRoles.Test,
             projectPath: "tests/Sample.Tests/Sample.Tests.csproj");
 
-        var manifest = IndexCache.ReadManifest(run.WorkDirectory);
-        manifest!.Role.ShouldBe(MapRoles.Test);
+        var manifest = _services.IndexCache.ReadManifest(run.WorkDirectory);
+        manifest!.Role.ShouldBe(IMapRoles.Test);
 
         // A test project gets no reverse edges: nobody reads them, and they double the size of the map.
-        foreach (var symbol in MapWriter.Read(run.WorkDirectory).Symbols)
+        foreach (var symbol in _services.MapWriter.Read(run.WorkDirectory).Symbols)
         {
             symbol.UsedBy.ShouldBeEmpty();
         }
@@ -257,12 +266,12 @@ public class GeneratorIntegrationTests
         files.Length.ShouldBe(3);
         foreach (var file in files)
         {
-            MapPaths.IsWithin(run.WorkDirectory, file).ShouldBeTrue();
+            _services.Paths.IsWithin(run.WorkDirectory, file).ShouldBeTrue();
         }
     }
 
-    private static GeneratorRun CreateRun() =>
-        GeneratorRun.Create(new[]
+    private GeneratorRun CreateRun() =>
+        _runs.Create(new[]
         {
             (ProgramFile, ProgramSource),
             (OrderFile, OrderSource),

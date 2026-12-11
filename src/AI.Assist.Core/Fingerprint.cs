@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Threading;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
@@ -23,20 +22,58 @@ public interface IFingerprintBuilder
     /// the map, or a second edit before a save would look like no edit at all.
     /// </summary>
     string Build(IndexRequest request, Func<string, string?> sourceText);
+
+    /// <summary>
+    /// The configuration files that win for a project: every <c>.editorconfig</c>,
+    /// <c>Directory.Build.props</c> and <c>Directory.Build.targets</c> from the project directory up
+    /// to the repository root, plus every <c>.globalconfig</c> of the same directories. The task calls
+    /// this itself: an item list filled inside an MSBuild target is not visible to the up-to-date
+    /// check of that target, so a repository that adds a <c>.editorconfig</c> would keep a map built
+    /// with the old rules.
+    /// </summary>
+    IReadOnlyList<string> ConfigurationFiles(string projectDirectory, string repositoryRoot);
+
+    /// <summary>
+    /// The configuration files an MSBuild build can read only from a file system it shares with the
+    /// compiler. A source generator has neither a project directory nor a repository root, so the
+    /// targets pass it the same list as a property, computed by this service inside the build.
+    /// </summary>
+    string ConfigurationFileList(string projectDirectory, string repositoryRoot);
 }
 
+/// <summary>The fingerprint of the inputs of a map.</summary>
 public sealed class FingerprintBuilder : IFingerprintBuilder
 {
-    public string Build(IndexRequest request) => Build(request, static _ => null);
+    /// <summary>The file names whose content changes how a source is parsed or bound.</summary>
+    private readonly string[] ConfigurationNames =
+    {
+        ".editorconfig",
+        ".globalconfig",
+        "Directory.Build.props",
+        "Directory.Build.targets"
+    };
+
+    private readonly IHashing _hashing;
+    private readonly IMapPaths _paths;
+    private readonly INdJson _ndJson;
+
+    public FingerprintBuilder(IHashing hashing, IMapPaths paths, INdJson ndJson)
+    {
+        _hashing = hashing;
+        _paths = paths;
+        _ndJson = ndJson;
+    }
+
+    public string Build(IndexRequest request) => Build(request, _ => null);
 
     public string Build(IndexRequest request, Func<string, string?> sourceText)
     {
-        var baseDirectory = MapPaths.TrimTrailingSlash(request.BaseDirectory);
+        var baseDirectory = _paths.TrimTrailingSlash(request.BaseDirectory);
         var parts = new List<string>
         {
-            "schema=" + NdJson.ToInvariant(MapSchema.SchemaVersion),
+            "schema=" + _ndJson.ToInvariant(IMapSchema.SchemaVersion),
             "language=" + (request.LanguageVersion ?? string.Empty),
-            "project=" + MapPaths.Normalize(request.ProjectPath)
+            "project=" + _paths.Normalize(request.ProjectPath)
         };
 
         var symbols = new List<string>(request.PreprocessorSymbols);
@@ -47,17 +84,17 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         files.Sort(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            var relative = MapPaths.Relative(baseDirectory, file);
+            var relative = _paths.Relative(baseDirectory, file);
             var text = sourceText(file);
             string hash;
             if (text != null)
             {
-                hash = Hashing.Sha256(text);
+                hash = _hashing.Sha256(text);
             }
             else
             {
                 var info = new FileInfo(file);
-                hash = info.Exists ? Hashing.Sha256(File.ReadAllBytes(file)) : "missing";
+                hash = info.Exists ? _hashing.Sha256(File.ReadAllBytes(file)) : "missing";
             }
 
             parts.Add("src=" + relative + ":" + hash);
@@ -68,8 +105,8 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         foreach (var reference in references)
         {
             var info = new FileInfo(reference);
-            var relative = MapPaths.Relative(baseDirectory, reference);
-            parts.Add("ref=" + relative + ":" + (info.Exists ? info.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) : "missing"));
+            var relative = _paths.Relative(baseDirectory, reference);
+            parts.Add("ref=" + relative + ":" + (info.Exists ? _ndJson.ToInvariant(info.Length) : "missing"));
         }
 
         var configuration = new List<string>(request.ConfigurationFiles);
@@ -82,25 +119,18 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
                 continue;
             }
 
-            var relative = MapPaths.Relative(baseDirectory, file);
-            parts.Add("cfg=" + relative + ":" + Hashing.Sha256(File.ReadAllBytes(file)));
+            var relative = _paths.Relative(baseDirectory, file);
+            parts.Add("cfg=" + relative + ":" + _hashing.Sha256(File.ReadAllBytes(file)));
         }
 
-        return Hashing.OfSet(parts);
+        return _hashing.OfSet(parts);
     }
 
-    /// <summary>
-    /// The configuration files that win for a project: every <c>.editorconfig</c>,
-    /// <c>Directory.Build.props</c> and <c>Directory.Build.targets</c> from the project directory up
-    /// to the repository root, plus every <c>.globalconfig</c> of the same directories. The task calls
-    /// this itself: an item list filled inside an MSBuild target is not visible to the up-to-date
-    /// check of that target, so a repository that adds a <c>.editorconfig</c> would keep a map built
-    /// with the old rules.
-    /// </summary>
-    public static IEnumerable<string> ConfigurationFiles(string projectDirectory, string repositoryRoot)
+    public IReadOnlyList<string> ConfigurationFiles(string projectDirectory, string repositoryRoot)
     {
-        var root = MapPaths.TrimTrailingSlash(repositoryRoot);
-        var current = MapPaths.TrimTrailingSlash(projectDirectory);
+        var result = new List<string>();
+        var root = _paths.TrimTrailingSlash(repositoryRoot);
+        var current = _paths.TrimTrailingSlash(projectDirectory);
         while (true)
         {
             foreach (var name in ConfigurationNames)
@@ -108,38 +138,33 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
                 var candidate = current + "/" + name;
                 if (File.Exists(candidate))
                 {
-                    yield return candidate;
+                    result.Add(candidate);
                 }
             }
 
             current = Parent(current, root);
             if (current.Length == 0)
             {
-                yield break;
+                return result;
             }
         }
     }
 
-    /// <summary>
-    /// The configuration files an MSBuild build can read only from a file system it shares with the
-    /// compiler. A source generator has neither a project directory nor a repository root, so the
-    /// targets pass it the same list as a property, computed by this method inside the build.
-    /// </summary>
-    public static string ConfigurationFileList(string projectDirectory, string repositoryRoot)
+    public string ConfigurationFileList(string projectDirectory, string repositoryRoot)
     {
         var files = new List<string>(ConfigurationFiles(projectDirectory, repositoryRoot));
         files.Sort(StringComparer.Ordinal);
         return string.Join(";", files);
     }
 
-    private static string Parent(string current, string root)
+    private string Parent(string current, string root)
     {
         if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
         {
             return string.Empty;
         }
 
-        var parent = MapPaths.DirectoryOf(current);
+        var parent = _paths.DirectoryOf(current);
         if (parent.Length == 0 || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
         {
             return string.Empty;
@@ -147,13 +172,4 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
 
         return parent;
     }
-
-    /// <summary>The file names whose content changes how a source is parsed or bound.</summary>
-    private static readonly string[] ConfigurationNames =
-    {
-        ".editorconfig",
-        ".globalconfig",
-        "Directory.Build.props",
-        "Directory.Build.targets"
-    };
 }

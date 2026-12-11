@@ -22,12 +22,13 @@ namespace AI.Assist.Generator;
 /// in <c>obj/ai/&lt;Project&gt;/</c>, in the same format the MSBuild task writes.
 /// </para>
 /// <para>
-/// The generator shares <see cref="CompilationIndexer"/> with the task, so a design-time build and a
-/// <c>dotnet build</c> produce the same bytes. Before indexing it compares the fingerprint of the
-/// inputs with the manifest on disk, so a compilation that changed nothing the map describes — an
-/// unrelated reference, a second design-time pass of the same text — costs a hash and no binding. Even
-/// when it does index, it writes only the files whose text differs from what is on disk, so a reader
-/// of the map never sees a modification time move for nothing.
+/// The generator composes the services of the map with the same Pure.DI setup the task and the command
+/// line use, so a design-time build and a <c>dotnet build</c> produce the same bytes and no service is
+/// ever reached through a static member. Before indexing it compares the fingerprint of the inputs with
+/// the manifest on disk, so a compilation that changed nothing the map describes — an unrelated
+/// reference, a second design-time pass of the same text — costs a hash and no binding. Even when it
+/// does index, it writes only the files whose text differs from what is on disk, so a reader of the map
+/// never sees a modification time move for nothing.
 /// </para>
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
@@ -41,14 +42,18 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        // The services of the map are one object graph for this run of the compiler, and the setup of
+        // the map is written once, in AI.Assist.Core, so a generator cannot invent a different one.
+        var services = new Composition().Services;
+
         // The settings come from MSBuild properties, which an IDE passes before anything is parsed. A
         // project that does not carry the targets yields null here and the generator does nothing: the
         // same assembly also runs the MSBuild task, and such a project must compile exactly as before.
         var settings = context.AnalyzerConfigOptionsProvider
-            .Select(static (provider, _) => ReadSettings(provider));
+            .Select((provider, _) => ReadSettings(services, provider));
 
         var input = context.CompilationProvider.Combine(settings);
-        context.RegisterSourceOutput(input, static (output, pair) => Generate(output, pair.Left, pair.Right));
+        context.RegisterSourceOutput(input, (output, pair) => Generate(services, output, pair.Left, pair.Right));
     }
 
     /// <summary>
@@ -56,11 +61,11 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
     /// through <c>CompilerVisibleProperty</c>. Only the properties the map needs are copied, so an
     /// unrelated property of the build never changes the result.
     /// </summary>
-    private static MapSettings? ReadSettings(AnalyzerConfigOptionsProvider provider)
+    private MapSettings? ReadSettings(IServices services, AnalyzerConfigOptionsProvider provider)
     {
         var options = provider.GlobalOptions;
         var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in MapSettings.PropertyNames)
+        foreach (var name in services.SettingsReader.PropertyNames)
         {
             string? value;
             if (options.TryGetValue("build_property." + name, out value) && !string.IsNullOrEmpty(value))
@@ -75,27 +80,28 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
             return null;
         }
 
-        return MapSettings.TryRead(properties, projectPath!);
+        return services.SettingsReader.TryRead(properties, projectPath!);
     }
 
-    private static void Generate(SourceProductionContext context, Compilation compilation, MapSettings? settings)
+    private void Generate(IServices services, SourceProductionContext context, Compilation compilation, MapSettings? settings)
     {
         if (settings == null)
         {
+            // A project without the targets is not a consumer of the map and compiles exactly as before.
             return;
         }
 
         MapFiles? files = null;
         try
         {
-            files = Render(compilation, settings, context.CancellationToken);
+            files = Render(services, compilation, settings, context.CancellationToken);
 
             // The map goes to the disk here and only when its bytes differ from what is already there.
             // A failed write never fails the compilation: the map is a convenience, the code is the
             // product, and the MSBuild task writes the same map again after the build.
-            if (files != null && !files.IsOnDisk(settings.WorkDirectory))
+            if (files != null && !files.IsOnDisk(settings.WorkDirectory, services.NdJson))
             {
-                new MapWriter().WriteFiles(settings.WorkDirectory, files);
+                services.MapWriter.WriteFiles(settings.WorkDirectory, files);
             }
         }
         catch (OperationCanceledException)
@@ -105,6 +111,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         }
         catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
         {
+            // The disk is busy or read-only: the map stays as it is, and the next run tries again.
         }
 
         context.AddSource(HintName, SourceText.From(Describe(files), Encoding.UTF8));
@@ -116,12 +123,16 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
     /// expensive part — parsing and binding every file — runs only when something the map cares about
     /// has changed.
     /// </summary>
-    private static MapFiles? Render(Compilation compilation, MapSettings settings, System.Threading.CancellationToken cancellationToken)
+    private MapFiles? Render(
+        IServices services,
+        Compilation compilation,
+        MapSettings settings,
+        System.Threading.CancellationToken cancellationToken)
     {
         var request = settings.ToRequest();
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var path = MapPaths.Canonicalize(tree.FilePath);
+            var path = services.Paths.Canonicalize(tree.FilePath);
             if (path.Length > 0 && request.IsMapped(path) && !request.SourceFiles.Contains(path))
             {
                 request.SourceFiles.Add(path);
@@ -137,20 +148,20 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
             }
         }
 
-        var fingerprint = new FingerprintBuilder().Build(request, file => TextOf(compilation, file));
-        var existing = IndexCache.ReadManifest(settings.WorkDirectory);
+        var fingerprint = services.FingerprintBuilder.Build(request, file => TextOf(services, compilation, file));
+        var existing = services.IndexCache.ReadManifest(settings.WorkDirectory);
         if (existing != null
-            && existing.SchemaVersion == MapSchema.SchemaVersion
+            && existing.SchemaVersion == IMapSchema.SchemaVersion
             && string.Equals(existing.GeneratorVersion, settings.GeneratorVersion, StringComparison.Ordinal)
             && string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
         {
             return null;
         }
 
-        var result = new CompilationIndexer().Index(compilation, request, cancellationToken);
+        var result = services.CompilationIndexer.Index(compilation, request, cancellationToken);
         result.Fingerprint = fingerprint;
         result.Revision = request.Revision;
-        return new MapWriter().Render(result, settings.GeneratorVersion);
+        return services.MapWriter.Render(result, settings.GeneratorVersion);
     }
 
     /// <summary>
@@ -159,12 +170,12 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
     /// comparison uses the canonical path: a syntax tree keeps the spelling the compiler received, and a
     /// request keeps the forward-slash form of the map.
     /// </summary>
-    private static string? TextOf(Compilation compilation, string path)
+    private string? TextOf(IServices services, Compilation compilation, string path)
     {
-        var canonical = MapPaths.Canonicalize(path);
+        var canonical = services.Paths.Canonicalize(path);
         foreach (var tree in compilation.SyntaxTrees)
         {
-            if (string.Equals(MapPaths.Canonicalize(tree.FilePath), canonical, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(services.Paths.Canonicalize(tree.FilePath), canonical, StringComparison.OrdinalIgnoreCase))
             {
                 return tree.GetText().ToString();
             }
@@ -177,11 +188,11 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
     /// The registered source. It carries no code, only a marker and the names of the map files, so a
     /// rebuild of an unchanged project produces the same text and the compiler has nothing to redo.
     /// </summary>
-    private static string Describe(MapFiles? files)
+    private string Describe(MapFiles? files)
     {
         var text = new StringBuilder();
         text.Append("// <auto-generated/>\n");
-        text.Append("// AI.Assist: the code map of this project is in ").Append(MapSchema.WorkDirectory).Append(".\n");
+        text.Append("// AI.Assist: the code map of this project is in ").Append(IMapSchema.WorkDirectory).Append(".\n");
         text.Append("// Read it instead of searching the sources; it never contains method bodies.\n");
         if (files != null)
         {

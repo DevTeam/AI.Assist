@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using AI.Assist.Abstractions;
+
+namespace AI.Assist.Core;
+
+/// <summary>
+/// Reads the settings of a project from the properties MSBuild passes to the compiler or to the task.
+/// A source generator cannot ask MSBuild for a value, so it looks the values up here in one place.
+/// </summary>
+public interface IMapSettingsReader
+{
+    /// <summary>Properties the generator has to read from the analyzer config of a compilation.</summary>
+    IReadOnlyList<string> PropertyNames { get; }
+
+    /// <summary>
+    /// Reads the settings of a project. Returns <c>null</c> when the project does not carry the
+    /// targets: the generator and the task live in one assembly, so the generator is loaded into
+    /// projects that never asked for a map, and those must compile exactly as before.
+    /// </summary>
+    MapSettings? TryRead(IReadOnlyDictionary<string, string> properties, string projectPath);
+}
+
+/// <summary>The reader of the map settings of a project.</summary>
+public sealed class MapSettingsReader : IMapSettingsReader
+{
+    private readonly IMapPaths _paths;
+
+    public MapSettingsReader(IMapPaths paths)
+    {
+        _paths = paths;
+    }
+
+    public IReadOnlyList<string> PropertyNames { get; } = new[]
+    {
+        "MSBuildProjectName",
+        "DesignTimeBuild",
+        "LangVersion",
+        "OutputType",
+        "AI_AssistEnabled",
+        "AI_AssistProjectPath",
+        "AI_AssistDesignTime",
+        "AI_AssistRepositoryRoot",
+        "AI_AssistWorkDirectory",
+        "AI_AssistIntermediateDirectory",
+        "AI_AssistProjectRole",
+        "AI_AssistGeneratorVersion",
+        "AI_AssistRevision",
+        "AI_AssistConfigurationFiles",
+        "AI_AssistProjectReferences"
+    };
+
+    public MapSettings? TryRead(IReadOnlyDictionary<string, string> properties, string projectPath)
+    {
+        if (properties == null)
+        {
+            throw new ArgumentNullException(nameof(properties));
+        }
+
+        var projectFullPath = _paths.Canonicalize(projectPath);
+        var projectDirectory = _paths.DirectoryOf(projectFullPath);
+        if (projectDirectory.Length == 0)
+        {
+            return null;
+        }
+
+        var repositoryRoot = PathOf(properties, "AI_AssistRepositoryRoot", projectDirectory);
+        if (repositoryRoot.Length == 0)
+        {
+            // The targets always pass the root. Without it the map has no coordinate system, and a
+            // path relative to a guessed root would be wrong in a way a reader could not detect.
+            return null;
+        }
+
+        var projectName = Value(properties, "MSBuildProjectName");
+        if (string.IsNullOrEmpty(projectName))
+        {
+            projectName = _paths.Stem(projectFullPath);
+        }
+
+        var workDirectory = PathOf(properties, "AI_AssistWorkDirectory", projectDirectory);
+        if (workDirectory.Length == 0)
+        {
+            workDirectory = _paths.Canonicalize(Path.Combine(
+                projectDirectory,
+                IMapSchema.WorkDirectory.Replace('/', Path.DirectorySeparatorChar),
+                _paths.Sanitize(projectName!)));
+        }
+
+        var role = Value(properties, "AI_AssistProjectRole");
+        return new MapSettings(_paths)
+        {
+            ProjectPath = projectFullPath,
+            ProjectName = projectName!,
+            RepositoryRoot = repositoryRoot,
+            WorkDirectory = workDirectory,
+            IntermediateDirectory = PathOf(properties, "AI_AssistIntermediateDirectory", projectDirectory),
+            Role = string.IsNullOrEmpty(role) ? IMapRoles.Source : role!,
+            GeneratorVersion = Value(properties, "AI_AssistGeneratorVersion") ?? "0.0.0",
+            Revision = Value(properties, "AI_AssistRevision") ?? string.Empty,
+            LanguageVersion = Value(properties, "LangVersion") ?? "latest",
+            OutputType = Value(properties, "OutputType") ?? "Library",
+            ConfigurationFiles = Value(properties, "AI_AssistConfigurationFiles") ?? string.Empty,
+            ProjectReferences = Value(properties, "AI_AssistProjectReferences") ?? string.Empty,
+            DesignTime = Flag(properties, "DesignTimeBuild") || Flag(properties, "AI_AssistDesignTime")
+        };
+    }
+
+    private string? Value(IReadOnlyDictionary<string, string> properties, string name)
+    {
+        string value;
+        return properties.TryGetValue(name, out value) && !string.IsNullOrEmpty(value) ? value : null;
+    }
+
+    private bool Flag(IReadOnlyDictionary<string, string> properties, string name)
+    {
+        var value = Value(properties, name);
+        bool parsed;
+        return value != null && bool.TryParse(value, out parsed) && parsed;
+    }
+
+    private string PathOf(IReadOnlyDictionary<string, string> properties, string name, string projectDirectory)
+    {
+        var value = Value(properties, name);
+        return string.IsNullOrEmpty(value)
+            ? string.Empty
+            : _paths.Canonicalize(_paths.ToFull(projectDirectory, value!));
+    }
+}
