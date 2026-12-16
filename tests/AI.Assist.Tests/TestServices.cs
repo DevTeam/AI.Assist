@@ -39,7 +39,7 @@ public sealed class TestServices
             Hashing,
             DiFacts);
         ProjectIndexer = new ProjectIndexer(Compiler, CompilationIndexer);
-        MapWriter = new MapWriter(NdJson, Paths);
+        MapWriter = new MapWriter(NdJson, Paths, Hashing);
         Renderer = new MapRenderer(Paths);
         Aggregator = new SolutionAggregator(Hashing);
         SnapshotWriter = new SnapshotWriter(NdJson, Paths, Renderer, MapWriter);

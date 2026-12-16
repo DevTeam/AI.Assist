@@ -264,6 +264,30 @@ public class DiFactsIntegrationTests
         repo.Exists(".ai/di/" + Project + ".ndjson").ShouldBeTrue();
     }
 
+    /// <summary>
+    /// A snapshot is published from work directories read back from the disk, not from the index of the
+    /// build that wrote them. The facts live in a file of their own, so a read that ignores it makes
+    /// <c>publish</c> drop the graph a build had reported while the map still looks complete.
+    /// </summary>
+    [Fact]
+    public void ShouldCarryTheFactsThroughAReadOfWorkDirectory()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo);
+        var result = Index(repo);
+        var workDirectory = repo.PathOf("src/obj/ai/" + Project);
+        _map.Services.MapWriter.Write(workDirectory, result, "1.0.0");
+
+        // When
+        var read = _map.Services.MapWriter.Read(workDirectory);
+
+        // Then
+        read.Project.ShouldBe(Project);
+        read.DiFacts.HasFacts.ShouldBeTrue();
+        read.DiFacts.Fingerprint.ShouldBe(result.DiFacts.Fingerprint);
+        read.DiFacts.Entries.ShouldBe(result.DiFacts.Entries);
+    }
+
     [Fact]
     public void ShouldPublishSymbolsWhenTheProjectHasNoFacts()
     {

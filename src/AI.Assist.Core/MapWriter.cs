@@ -48,11 +48,13 @@ public sealed class MapWriter : IMapWriter
 {
     private readonly INdJson _ndJson;
     private readonly IMapPaths _paths;
+    private readonly DiFactsWriter _diFacts;
 
-    public MapWriter(INdJson ndJson, IMapPaths paths)
+    public MapWriter(INdJson ndJson, IMapPaths paths, IHashing hashing)
     {
         _ndJson = ndJson;
         _paths = paths;
+        _diFacts = new DiFactsWriter(ndJson, hashing);
     }
 
     public IReadOnlyList<string> FileNames { get; } = new[]
@@ -149,7 +151,37 @@ public sealed class MapWriter : IMapWriter
             result.Files.Add(card);
         }
 
+        // The facts of a container generator are a file of their own next to the map, so a command that
+        // reads a work directory back has to carry them too: the task writes them on every build, and a
+        // snapshot published from this read would otherwise lose what the build had reported.
+        result.DiFacts = ReadDiFacts(workDirectory);
+
         return result;
+    }
+
+    private DiFactsAttachment ReadDiFacts(string workDirectory)
+    {
+        var path = Path.Combine(workDirectory, DiFactsSchema.FileName);
+        if (!File.Exists(path))
+        {
+            return DiFactsAttachment.None;
+        }
+
+        var text = _ndJson.ReadText(path);
+        if (text.Length == 0)
+        {
+            return DiFactsAttachment.None;
+        }
+
+        // The assembly is not checked here: a work directory of a project holds the facts the build of
+        // that project wrote, and a reader of the repository has no compilation to compare them with.
+        var parsed = _diFacts.Parse(text, string.Empty);
+        if (!parsed.Accepted)
+        {
+            return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: " + parsed.Reason + " (" + _paths.FileName(path) + ")");
+        }
+
+        return new DiFactsAttachment(parsed.Facts, parsed.Fingerprint, text, string.Empty);
     }
 
     public List<string> EnumerateWorkDirectories(string repositoryRoot)

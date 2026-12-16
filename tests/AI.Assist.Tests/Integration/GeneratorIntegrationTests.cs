@@ -126,7 +126,7 @@ public class GeneratorIntegrationTests
         // a reader sees: nobody must be able to tell which one wrote it.
         var fromGenerator = File.ReadAllText(Path.Combine(run.WorkDirectory, IMapSchema.ProjectManifestFileName));
         var task = run.TaskMap();
-        var writer = new MapWriter(new NdJson(), new MapPaths());
+        var writer = new MapWriter(new NdJson(), new MapPaths(), new Hashing());
         var expected = writer.Render(task, run.Settings!.GeneratorVersion);
         var manifestIndex = Array.IndexOf(writer.FileNames.ToArray(), IMapSchema.ProjectManifestFileName);
 
