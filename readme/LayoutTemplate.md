@@ -13,6 +13,8 @@ build                        console build of this repository, composed with Pur
 readme                       the templates README.md is generated from
 docs                         the icon of the project
 samples                      a consumer of the tool, built by samples/Sample.slnx
+samples/DI.Demo              a consumer whose object graph is composed by Pure.DI, built by
+                             samples/DI.Demo/DiDemo.slnx
 tests                        tests of the extraction, the format, the generator and the installer
 ```
 

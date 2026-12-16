@@ -1,0 +1,19 @@
+<Project>
+
+    <!--
+    The root properties, not the ones of samples/: the demo is a consumer that installs the published
+    packages, and the repository layout of samples/ points the targets at the build output of this
+    repository instead of the package.
+    -->
+    <Import Project="..\..\Directory.Build.props"/>
+
+    <PropertyGroup>
+        <!--
+        The versions the demo is built against. Both packages are published together, so the demo names
+        them in one place: a pre-release of the container and the map it reports its facts to.
+        -->
+        <DemoPureDiVersion Condition="'$(DemoPureDiVersion)' == ''">2.5.12-beta1</DemoPureDiVersion>
+        <DemoAiAssistVersion Condition="'$(DemoAiAssistVersion)' == ''">1.0.0-beta1</DemoAiAssistVersion>
+    </PropertyGroup>
+
+</Project>

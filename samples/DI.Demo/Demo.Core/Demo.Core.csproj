@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>$(BaseTargetFramework)</TargetFramework>
+        <RootNamespace>DiDemo.Core</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <!--
+    Every project of the demo installs the map package, the way a consumer does: each one gets a card of
+    its own files, and the application additionally gets the graph the container reports.
+    -->
+    <ItemGroup>
+        <PackageReference Include="AI.Assist" Version="$(DemoAiAssistVersion)"/>
+    </ItemGroup>
+
+</Project>

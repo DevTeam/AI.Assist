@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>$(BaseTargetFramework)</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <RootNamespace>DiDemo.App</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Demo.Core\Demo.Core.csproj"/>
+    </ItemGroup>
+
+    <!--
+    Both packages are installed the way a consumer installs them: the container composes the graph and
+    writes the facts of it, the map reads those facts and indexes the code.
+    -->
+    <ItemGroup>
+        <PackageReference Include="Pure.DI" Version="$(DemoPureDiVersion)"/>
+        <PackageReference Include="AI.Assist" Version="$(DemoAiAssistVersion)"/>
+    </ItemGroup>
+
+</Project>

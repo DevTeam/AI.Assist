@@ -60,6 +60,12 @@
   <Folder Name="/samples/">
     <File Path="samples/Directory.Build.props" />
     <File Path="samples/Sample.slnx" />
+    <!--
+    The demo is listed as a file only: it names a published container version, so a solution build must
+    not try to restore it. Its own solution is samples/DI.Demo/DiDemo.slnx.
+    -->
+    <File Path="samples/DI.Demo/Directory.Build.props" />
+    <File Path="samples/DI.Demo/DiDemo.slnx" />
   </Folder>
   <Project Path="build/build.csproj" />
 </Solution>
