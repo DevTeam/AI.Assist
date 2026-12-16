@@ -1,10 +1,20 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
     <PropertyGroup>
         <TargetFramework>$(BaseTargetFramework)</TargetFramework>
         <OutputType>Exe</OutputType>
         <RootNamespace>Build</RootNamespace>
+        <!--
+        The README is generated, not written by hand: readme/*Template.md holds the prose and
+        Templates/Readme.cshtml composes it with the tables that come from the code. Razor turns the
+        template into a compiled page, so a mistake in it fails this build instead of a release.
+        -->
+        <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
     </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App"/>
+    </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="Pure.DI" Version="2.5.11">

@@ -1,0 +1,8 @@
+@using Microsoft.AspNetCore.Html
+@model AI.Assist.Build.Core.ReadmeModel
+@(new HtmlString(Model.Header))
+@(new HtmlString(Model.Introduction))
+@foreach (var section in Model.Sections)
+{
+@(new HtmlString(section.Text))
+}

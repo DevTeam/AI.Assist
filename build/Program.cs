@@ -12,6 +12,8 @@ DI.Setup(nameof(Composition))
     .Singleton<Settings>()
     .Singleton<Env>()
     .Singleton<ProcessRunner>()
+    // The Razor pages are loaded once per instance, so one engine serves every render of a run.
+    .Singleton<RazorTemplateEngine>()
     .Root<RootTarget>("Root");
 
 return await new Composition().Root.RunAsync(CancellationToken.None);

@@ -1,0 +1,23 @@
+## Build and packages
+
+The build of this repository is a .NET console application, so a local step and a CI step are the
+same command. The list below is the set of commands the build registers:
+
+<!-- ai-assist:build-steps -->
+`AI_ASSIST_VERSION` stamps a version into the packages and into the generator version of the map.
+
+**Check** (`main.yml`) runs on every push to `master` and on every pull request: build of the
+solution, tests, the sample consumer, the packages, and a validation of their identity and contents,
+kept as the `nuget-packages` artifact.
+
+**Release** (`packages.yml`) runs on a version tag such as `1.0.0` or `1.0.0-preview.1` — canonical
+SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in
+`tag`; a manual run without that tag builds the selected branch and cannot publish. The workflow
+builds and tests the tagged commit, packs the packages with the tag version, validates their
+identity and contents, and keeps them as the `nuget-packages` artifact for 30 days.
+
+Publishing is a separate job and never happens automatically: it runs only when a manual run has
+`publish` checked, and only for a version that has a tag. It needs the `NUGET_USER` secret and the
+`nuget` environment; existing versions are skipped, so a partial publication is resumed by rerunning
+the job. Until a release is asked for, a tag just produces the artifact.
+

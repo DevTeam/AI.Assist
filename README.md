@@ -1,3 +1,6 @@
+<!-- This file is generated from readme/HeaderTemplate.md and readme/*Template.md by
+     `dotnet run --project ./build -- readme`. Edit those templates, not this file. -->
+
 <p align="center">
   <!-- An absolute URL: the same readme is rendered by GitHub and by nuget.org, and only this form
        resolves a relative path in both places. -->
@@ -25,21 +28,149 @@ remarks become one description, `<inheritdoc/>` is resolved to the member it inh
 `<see cref="..."/>` becomes an edge to the declaration it names — a link, not prose a model has to
 resolve by search.
 
+## Quick start
+
+```bash
+dotnet add package AI.Assist          # the map is written by the build of this project
+dotnet build                          # obj/ai/<Project>/ appears inside obj/
+dotnet tool install -g AI.Assist.Cli  # the ai-assist command
+dotnet ai-assist init                 # once: a marked block in AGENTS.md and CLAUDE.md,
+                                      # the code-map skill, and .ai-assist.json
+dotnet ai-assist publish              # .ai/ for the repository, from the last build
+```
+
+After this an agent opens `.ai/MAP.md` first, filters `.ai/symbols/<Project>.ndjson` for a
+declaration, and reads the source at the entry's `span`. Nothing else has to be configured: the
+package brings the MSBuild task, its targets and the source generator.
+
+Nothing changes for a project that does not install the package: `obj/ai/` is not created for it,
+and the generator stays quiet because the MSBuild properties it reads are absent.
+
 ## What a build produces
 
-| Path | Role |
-|---|---|
-| `obj/ai/<Project>/symbols.ndjson` | one declaration per line, ordered by documentation id |
-| `obj/ai/<Project>/files.ndjson` | one card per file: sha256, size, lines, public symbols, summary |
-| `obj/ai/<Project>/manifest.json` | the fingerprint of the inputs that produced the map |
-| `obj/ai/<Project>/di.ndjson` | the compositions a container generator reported, copied here from the build |
-| `.ai/MAP.md` | the short overview an agent reads first (bounded budget) |
-| `.ai/symbols/<Project>.ndjson`, `.ai/files.ndjson` | the snapshot for the repository, published on purpose |
-| `.ai/di/<Project>.ndjson` | the same facts, published with the snapshot |
-| `.ai/MANIFEST.json` | schema version, generator version, revision, fingerprint, counters |
+| Path | Written by | Role |
+|---|---|---|
+| `obj/ai/<Project>/symbols.ndjson` | build | one declaration per line, ordered by documentation id |
+| `obj/ai/<Project>/files.ndjson` | build | one card per file: sha256, size, lines, public symbols, summary |
+| `obj/ai/<Project>/manifest.json` | build | the fingerprint of the inputs that produced the map |
+| `obj/ai/<Project>/di.ndjson` | a container generator | the compositions it reported, copied here from the build |
+| `.ai/MAP.md` | `publish` | the short overview an agent reads first (bounded budget) |
+| `.ai/symbols/<Project>.ndjson` | `publish` | one file per project, the whole set of declarations |
+| `.ai/files.ndjson` | `publish` | the cards of every project in one file |
+| `.ai/di/<Project>.ndjson` | `publish` | the same facts, published with the snapshot |
+| `.ai/MANIFEST.json` | `publish` | schema version, generator version, revision, fingerprints, counters |
+| `.ai/AGENTS.block.md` | `publish` | the instruction block, for a repository that reads it from the snapshot |
 
 `obj/ai/` is build output and never committed. `.ai/` is a snapshot that a person publishes, so a
-build never touches tracked files.
+build never touches tracked files. `obj/ai/` describes the code as of the last build or design-time
+compilation; `.ai/` describes the code at the moment of the last `publish`, and says so through its
+`revision`.
+
+What `MAP.md` holds, in this order: the projects with their role and counters, the public types of
+each project grouped by directory with their documentation, and — when a container generator
+reported one — the root and edge listing of its compositions. A test project gets a one-line card
+per file instead of its types. The document is cut at `--budget` characters (15000 by default) on a
+line boundary and says that it was cut; the full list stays in `.ai/symbols/`.
+
+## While a person works in an IDE
+
+There are three ways the map follows the code. They share one extractor, so they write the same
+bytes, and only one of them has to be available.
+
+| Path | Runs when | What it covers |
+|---|---|---|
+| **Source generator** (shipped as an analyzer) | the IDE compiles in design time, i.e. as you type | an edit before it is saved or built |
+| **MSBuild task** | after `CoreCompile` and after `CompileDesignTime` | a `dotnet build`, CI, and any editor that does not run analyzers in design time |
+| **`dotnet ai-assist watch`** | after a save, a delete, a rename, or a project or configuration file change | an editor that compiles only on demand |
+
+What the generator does, in order:
+
+1. It reads the settings of the project from the MSBuild properties the targets pass to the
+   compiler (`build_property.*`). Without `AI_AssistProjectPath` it returns immediately.
+2. It hashes the inputs — the sources, the references, the language version, the preprocessor
+   symbols, `.editorconfig`, `.globalconfig`, `Directory.Build.props` and `.targets`, and the facts
+   of a container generator — and compares that with `manifest.json` on disk.
+3. Only if the fingerprint differs does it parse and bind the project, and even then it writes a
+   file only when its bytes differ from what is already there.
+
+So idle typing costs one hash, and a reader of `obj/ai/` never sees a modification time move for
+nothing. The generator indexes the text of the compilation, not the file on disk, so the map of an
+unsaved buffer describes the code in front of the person; and because that code may be half-written,
+a design-time run reports no compiler diagnostics and writes a partial map instead of none.
+
+A source generator cannot return a file, so the map is written to the disk while the compiler is
+generating, and the generator registers one tiny source of its own that carries only a comment. A
+write confined to `obj/ai/<Project>` that fails — a busy or read-only disk — is swallowed: the map is
+a convenience, the code is the product. A compiler that cannot load the generator (an older Roslyn, a
+duplicate copy of the assembly) ignores it, and the task after the build writes the same map, so the
+map never depends on the generator being present.
+
+The MSBuild target is deliberately not incremental. MSBuild treats a removed source as a missing
+input rather than a stale output, so an incremental target would keep the card of a file that no
+longer exists. The task decides by itself, and its fingerprint covers a file that disappeared, a new
+`.editorconfig` in a subdirectory and a changed `.globalconfig`.
+
+`watch` runs the same design-time build an IDE runs
+(`dotnet msbuild <project> -t:Compile -p:DesignTimeBuild=true`
+`-p:BuildingInsideVisualStudio=true -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true`),
+once per project and at most once per 500 ms of quiet, and skips `obj`, `bin`, `artifacts`,
+`node_modules`, `.git`, `.vs` and `.idea`. A change to `.editorconfig`, `.globalconfig`,
+`Directory.Build.props` or `.targets`, `global.json`, or any `.csproj` in the tree rebuilds every
+project it can affect. `Ctrl+C` stops it. It prints what changed and stays silent about projects that
+were already current unless `--verbose` is given.
+
+## Use it
+
+The tool is a .NET tool with the command `ai-assist`. Its commands show what a build left in
+`obj/ai/` and turn it into the snapshot of `.ai/`:
+
+| Command | What it does |
+|---|---|
+| `dotnet ai-assist init` | install the agent guidance and the code-map skill into a repository |
+| `dotnet ai-assist publish` | build .ai/ from the obj/ai/ of the last build |
+| `dotnet ai-assist remove` | remove the files this tool installed, keeping the ones you edited |
+| `dotnet ai-assist status` | show the work directories and whether the snapshot is fresh |
+| `dotnet ai-assist verify` | exit with 1 when .ai/ does not match the current sources |
+| `dotnet ai-assist watch` | keep obj/ai/ current while you edit, without a full build |
+
+Options: `--root <directory>` starts from another directory instead of the current one;
+`--budget <characters>` sets the upper bound of `MAP.md` (at least 1000, 15000 by default);
+`--dry-run` makes `init` and `remove` report what they would do and write nothing; `--verbose` makes
+`watch` also report the projects that were already up to date.
+
+`init` writes one marked block into `AGENTS.md` and into `CLAUDE.md`, the `code-map` skill and its
+references into `.agents/skills/` and `.claude/skills/`, and an ownership manifest `.ai-assist.json`.
+It is idempotent, and a file it does not own is reported as a conflict and left untouched; `remove`
+takes back only the files whose content is still the one it wrote.
+
+The map itself needs no tool at all: installing the package is enough for a build, and a repository
+that builds from sources imports `src/AI.Assist.Tasks/build/AI.Assist.targets` and gets the same
+result.
+
+The repository root is the nearest directory up from `--root` that has a `.git` or a solution
+(`*.slnx`, then `*.sln`); a directory with neither is used as is, so the tool also works in a folder
+that is not a repository. A revision is `git rev-parse HEAD`, plus `-dirty` when the work tree has
+changes, and `nogit` when git is absent or the directory is not its repository.
+
+Exit codes: `0` for success; `1` for a stale or missing snapshot, for `publish` without a work
+directory, and for an `init` conflict; `2` for a usage error; `3` when the guidance is not embedded in
+the build.
+
+## Properties
+
+The targets read these properties; a repository sets them in `Directory.Build.props` and a project
+overrides them in its own file.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `AI_AssistContinueOnError` | `true` | a broken map never breaks the build |
+| `AI_AssistEnabled` | `true` | turns the map off for one project |
+| `AI_AssistFactsPath` | `$(AI_AssistWorkDirectory)/di.ndjson` | where a container generator writes the facts of its compositions; also visible to every analyzer as `build_property.ai_assistfactspath`, set whenever the map is on |
+| `AI_AssistProjectRole` | `empty` | _src_, _test_, _docs_ or _other_; a test project gets compact cards, no reverse edges and no type listing in `MAP.md` |
+| `AI_AssistPublishOnBuild` | `false` | also refresh `.ai/` after a build, so a directory shared with an IDE always holds the snapshot of the code as it is now |
+| `AI_AssistRepositoryRoot` | `the project directory` | the directory every path in the map is relative to; set it once in a repository to get one coordinate system for all projects |
+| `AI_AssistRevision` | `empty` | value stored in `revision`, normally set by CI |
+| `AI_AssistWorkDirectory` | `$(BaseIntermediateOutputPath)ai/<Project>` | where the map of this project lands |
 
 ## Facts of a container generator
 
@@ -47,7 +178,7 @@ A compile-time container knows the object graph exactly, so it can report it ins
 agent to read generated code. AI.Assist owns the format of that report, and a container package
 writes it: with Pure.DI it is the `Hint.AiAssist` setup hint.
 
-```c#
+```csharp
 DI.Setup("Composition")
     .Hint(Hint.AiAssist, "On")
     .Bind<IService>().To<Service>()
@@ -61,64 +192,13 @@ AI.Assist and does not need it installed: without the property it falls back to 
 
 The map reads the file as the generator's own statement and never re-derives it from Roslyn. A file
 of another `schema`, `generator` or `assembly` is refused with a reason and reported as a diagnostic
-of the map; a missing file is a normal state. `publish` copies the facts into `.ai/di/` together
-with their fingerprint, and `verify` reports a snapshot whose fingerprints no longer match the work
-directories of the last build. The record reference is in
+of the map; a missing file is a normal state, and a project without facts keeps exactly the three
+files it had. `publish` copies the facts into `.ai/di/` as they are — not re-rendered, so the
+fingerprint inside the file keeps matching the build — and `verify` reports a snapshot whose facts no
+longer match the work directories. The record reference is in
 [the format](agent-context/skills/code-map/references/format.md).
 
-## Use it
-
-```bash
-dotnet build                     # writes obj/ai/, also during the design-time builds of an IDE
-dotnet ai-assist init            # once: AGENTS.md block, CLAUDE.md pointer, code-map skill
-dotnet ai-assist publish         # .ai/ from the work directories of the last build
-dotnet ai-assist verify          # exit code 1 when .ai/ no longer matches the sources
-dotnet ai-assist status          # what the last build wrote and whether the snapshot is fresh
-dotnet ai-assist watch           # keep obj/ai/ current while editing, without a full build
-dotnet ai-assist remove          # remove what init installed, keeping hand-edited files
-```
-
-The tool is a .NET tool with the command `ai-assist`, and the same work is available as an MSBuild
-task: importing `build/AI.Assist.targets` is enough for `dotnet build`.
-
-## While a person works in an IDE
-
-The map is written twice, by two paths that share one extractor and produce the same bytes:
-
-- a **source generator**, shipped as an analyzer, runs on the design-time compilation an IDE performs
-  as you type, so `obj/ai/` follows an edit before anything is saved or built;
-- an **MSBuild task** runs after `CoreCompile`, so a `dotnet build`, a CI run and an editor that does
-  not run analyzers in design time all still get the map.
-
-Nothing is parsed when the inputs are unchanged: both paths compare a fingerprint of the sources, the
-references, the project file and the configuration files, and write nothing when they match. Idle
-typing costs one hash, not one compilation. The generator indexes the text of the compilation, not the
-file on disk, so the map of an unsaved buffer describes the code in front of the person.
-
-The MSBuild target is deliberately not incremental: MSBuild treats a removed source as a missing input
-rather than a stale output, so an incremental target would keep the card of a file that no longer
-exists. The task decides by itself, and the fingerprint covers a file that disappeared, a new
-`.editorconfig` in a subdirectory and a changed `.globalconfig`.
-
-A compiler that cannot load the generator — an older Roslyn, a duplicate copy of the assembly — ignores
-it, and the task after the build writes the same map, so the map never depends on the generator being
-present. An editor that compiles only on demand can also use `dotnet ai-assist watch`, which runs the
-same design-time compilation after a save, a delete, a rename and after a change to a project or
-configuration file anywhere in the tree.
-
-## Properties
-
-| Property | Default | Meaning |
-|---|---|---|
-| `AI_AssistEnabled` | `true` | turns the map off for one project |
-| `AI_AssistProjectRole` | `src` | `src`, `test`, `docs`; a test project gets compact cards |
-| `AI_AssistWorkDirectory` | `obj/ai/<Project>` | where the map of this project lands |
-| `AI_AssistFactsPath` | `$(AI_AssistWorkDirectory)/di.ndjson` | where a container generator writes the facts of its compositions; also visible to every analyzer as `build_property.ai_assistfactspath`, set whenever the map is on |
-| `AI_AssistPublishOnBuild` | `false` | also refresh `.ai/` after a build |
-| `AI_AssistContinueOnError` | `true` | a broken map never breaks the build |
-| `AI_AssistRevision` | | value stored in `revision`, normally set by CI |
-
-## Determinism
+## Determinism and a stale map
 
 Paths are relative to the repository root with forward slashes, records are sorted with
 `StringComparer.Ordinal`, files are UTF-8 without a byte order mark and use `\n`. The map contains no
@@ -126,8 +206,12 @@ absolute paths, no dates, no machine names, no method bodies and no string liter
 building one commit get the same bytes.
 
 A stale map is worse than a missing one, so every artifact carries the fingerprint of its inputs:
-`verify` refuses a snapshot that no longer matches, and the task rebuilds a map written by another
-generator version instead of trusting it.
+`verify` refuses a snapshot that no longer matches, a reader may trust `obj/ai/` whose fingerprint
+matches the sources, and the task rebuilds a map written by another generator version instead of
+trusting it. A missing entry means "not indexed", not "does not exist": generated files under `obj/`
+are compiled but not mapped, and so are local functions and `partial` members of another project.
+What to do when the map is stale or absent is in
+[the protocol](agent-context/skills/code-map/references/protocol.md).
 
 ## Layout
 
@@ -141,6 +225,7 @@ src/AI.Assist                the package that adds the targets to a project
 src/AI.Assist.Toolbox        task helpers for a repository build
 agent-context                the files installed into a consumer repository
 build                        console build of this repository, composed with Pure.DI
+readme                       the templates README.md is generated from
 docs                         the icon of the project
 samples                      a consumer of the tool, built by samples/Sample.slnx
 tests                        tests of the extraction, the format, the generator and the installer
@@ -148,7 +233,9 @@ tests                        tests of the extraction, the format, the generator 
 
 The generator is a separate assembly from the task, so the compiler loads it without the MSBuild
 dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`
-and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time.
+and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time. Its Roslyn
+reference is compile-only, because the IDE already runs a compiler and a generator that brought its
+own would be rejected by the loader.
 
 The samples are not a part of `AI.Assist.slnx`: they load the task assembly from this repository's
 build output, and a solution build would rewrite that file while a sample build holds it.
@@ -156,31 +243,35 @@ build output, and a solution build would rewrite that file while a sample build 
 ## Build and packages
 
 The build of this repository is a .NET console application, so a local step and a CI step are the
-same command:
+same command. The list below is the set of commands the build registers:
 
 ```bash
-dotnet run --project ./build -- compile   # build the solution (Release)
-dotnet run --project ./build -- test      # test the built solution
-dotnet run --project ./build -- sample    # build the sample consumer and check its map
-dotnet run --project ./build -- pack      # create the packages in .packages/
+dotnet run --project ./build -- compile   # Build the solution
+dotnet run --project ./build -- index     # Write the map of this repository
+dotnet run --project ./build -- pack      # Create NuGet packages
+dotnet run --project ./build -- readme    # Generate README.md from readme/*Template.md
+dotnet run --project ./build -- sample    # Build the sample solution and check its map
+dotnet run --project ./build -- test      # Run the tests
+dotnet run --project ./build -- tool      # Install the local tool package
+dotnet run --project ./build -- watch     # Keep obj/ai current while you edit
 ```
 
 `AI_ASSIST_VERSION` stamps a version into the packages and into the generator version of the map.
 
-**Check** (`main.yml`) runs on every push to `master` and on every pull request: restore, build,
-tests, the sample consumer and the packages as artifacts.
+**Check** (`main.yml`) runs on every push to `master` and on every pull request: build of the
+solution, tests, the sample consumer, the packages, and a validation of their identity and contents,
+kept as the `nuget-packages` artifact.
 
 **Release** (`packages.yml`) runs on a version tag such as `1.0.0` or `1.0.0-preview.1` — canonical
 SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in
 `tag`; a manual run without that tag builds the selected branch and cannot publish. The workflow
-builds and tests the tagged commit, packs the two packages with the tag version, validates their
+builds and tests the tagged commit, packs the packages with the tag version, validates their
 identity and contents, and keeps them as the `nuget-packages` artifact for 30 days.
 
 Publishing is a separate job and never happens automatically: it runs only when a manual run has
-`publish` checked, and only for a version that has a tag. It needs the `NUGET_API_KEY` repository
-secret; existing versions are skipped, so a partial publication is resumed by rerunning the job. Until
-the secret is configured and a release is asked for, a tag just produces the `nuget-packages`
-artifact.
+`publish` checked, and only for a version that has a tag. It needs the `NUGET_USER` secret and the
+`nuget` environment; existing versions are skipped, so a partial publication is resumed by rerunning
+the job. Until a release is asked for, a tag just produces the artifact.
 
 ## Built with
 

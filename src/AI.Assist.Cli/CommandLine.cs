@@ -22,12 +22,12 @@ public sealed class CommandLine : ICommandLine
     private const string Usage =
         "Usage: dotnet ai-assist <command> [--root <directory>] [--budget <characters>] [--dry-run] [--verbose]\n" +
         "Commands:\n" +
-        "  init      install the agent guidance (AGENTS.md block, code-map skill) into a repository\n" +
+        "  init      install the agent guidance and the code-map skill into a repository\n" +
         "  remove    remove the files this tool installed, keeping the ones you edited\n" +
         "  status    show the work directories and whether the snapshot is fresh\n" +
         "  publish   build .ai/ from the obj/ai/ of the last build\n" +
         "  verify    exit with 1 when .ai/ does not match the current sources\n" +
-        "  watch     keep obj/ai/ current while you edit, without a full build (Ctrl+C to stop)";
+        "  watch     keep obj/ai/ current while you edit, without a full build";
 
     private readonly ICommands _commands;
     private readonly IRepositoryLocator _repository;

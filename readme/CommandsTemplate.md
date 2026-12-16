@@ -1,0 +1,29 @@
+## Use it
+
+The tool is a .NET tool with the command `ai-assist`. Its commands show what a build left in
+`obj/ai/` and turn it into the snapshot of `.ai/`:
+
+<!-- ai-assist:commands -->
+Options: `--root <directory>` starts from another directory instead of the current one;
+`--budget <characters>` sets the upper bound of `MAP.md` (at least 1000, 15000 by default);
+`--dry-run` makes `init` and `remove` report what they would do and write nothing; `--verbose` makes
+`watch` also report the projects that were already up to date.
+
+`init` writes one marked block into `AGENTS.md` and into `CLAUDE.md`, the `code-map` skill and its
+references into `.agents/skills/` and `.claude/skills/`, and an ownership manifest `.ai-assist.json`.
+It is idempotent, and a file it does not own is reported as a conflict and left untouched; `remove`
+takes back only the files whose content is still the one it wrote.
+
+The map itself needs no tool at all: installing the package is enough for a build, and a repository
+that builds from sources imports `src/AI.Assist.Tasks/build/AI.Assist.targets` and gets the same
+result.
+
+The repository root is the nearest directory up from `--root` that has a `.git` or a solution
+(`*.slnx`, then `*.sln`); a directory with neither is used as is, so the tool also works in a folder
+that is not a repository. A revision is `git rev-parse HEAD`, plus `-dirty` when the work tree has
+changes, and `nogit` when git is absent or the directory is not its repository.
+
+Exit codes: `0` for success; `1` for a stale or missing snapshot, for `publish` without a work
+directory, and for an `init` conflict; `2` for a usage error; `3` when the guidance is not embedded in
+the build.
+
