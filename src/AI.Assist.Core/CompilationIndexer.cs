@@ -127,7 +127,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         var projectAssemblies = new List<string>(request.ProjectReferenceAssemblies);
         projectAssemblies.Sort(StringComparer.OrdinalIgnoreCase);
         var knownIds = new HashSet<string>(ids, StringComparer.Ordinal);
-        var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var dependencies = new List<DeclarationEdges>(declarations.Count);
         foreach (var declaration in declarations)
         {
             var found = new HashSet<string>(StringComparer.Ordinal);
@@ -149,13 +149,13 @@ public sealed class CompilationIndexer : ICompilationIndexer
             // that is left belongs either to this project or to one of its project references.
             var kept = new List<string>(found);
             kept.Sort(StringComparer.Ordinal);
-            dependencies[declaration.Id] = kept.ToArray();
+            dependencies.Add(new DeclarationEdges(declaration, kept.ToArray()));
         }
 
         var users = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var pair in dependencies)
         {
-            foreach (var dependency in pair.Value)
+            foreach (var dependency in pair.Dependencies)
             {
                 HashSet<string> set;
                 if (!users.TryGetValue(dependency, out set))
@@ -164,14 +164,39 @@ public sealed class CompilationIndexer : ICompilationIndexer
                     users[dependency] = set;
                 }
 
-                set.Add(pair.Key);
+                set.Add(pair.Declaration.Id);
             }
         }
 
-        foreach (var declaration in declarations)
+        // A partial type is declared once per file and every part carries one documentation id, so the
+        // map held one row per file: a real solution had 206 rows more than declarations, and every
+        // count a reader made from the map was wrong. The parts are one declaration, and its row names
+        // every place they are written.
+        var merged = new Dictionary<string, MergedDeclaration>(StringComparer.Ordinal);
+        var order = new List<string>(declarations.Count);
+        foreach (var pair in dependencies)
         {
-            var builder = declaration.Builder;
-            foreach (var dependency in dependencies[declaration.Id])
+            var id = pair.Declaration.Id;
+            MergedDeclaration group;
+            if (!merged.TryGetValue(id, out group))
+            {
+                group = new MergedDeclaration(pair.Declaration);
+                merged[id] = group;
+                order.Add(id);
+            }
+            else
+            {
+                group.Add(pair.Declaration);
+            }
+
+            group.AddDependencies(pair.Dependencies);
+        }
+
+        foreach (var id in order)
+        {
+            var group = merged[id];
+            var builder = group.Builder;
+            foreach (var dependency in group.Dependencies)
             {
                 builder.AddDependency(dependency);
             }
@@ -179,7 +204,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
             if (!request.Compact)
             {
                 HashSet<string> set;
-                if (users.TryGetValue(declaration.Id, out set))
+                if (users.TryGetValue(id, out set))
                 {
                     foreach (var user in set)
                     {
@@ -188,7 +213,12 @@ public sealed class CompilationIndexer : ICompilationIndexer
                 }
             }
 
-            result.Symbols.Add(builder.Build(declaration.Text));
+            // The comment of one part describes the type; a later part without one must not erase it.
+            builder.Documentation = group.MergedDocumentation();
+
+            var entry = builder.Build(group.MergedText());
+            entry.Spans = group.Spans();
+            result.Symbols.Add(entry);
         }
 
         foreach (var card in _fileCards.Build(request, FileSymbols(declarations), file => TextOf(texts, file), cancellationToken))
@@ -523,5 +553,96 @@ public sealed class CompilationIndexer : ICompilationIndexer
 
         /// <summary>The comment of the declaration, which also names the declarations a reader may follow.</summary>
         public DocumentationInfo Documentation { get; }
+    }
+
+    /// <summary>One declaration and the ids it refers to, before the parts of a type are merged.</summary>
+    private sealed class DeclarationEdges
+    {
+        public DeclarationEdges(Declaration declaration, string[] dependencies)
+        {
+            Declaration = declaration;
+            Dependencies = dependencies;
+        }
+
+        public Declaration Declaration { get; }
+
+        public string[] Dependencies { get; }
+    }
+
+    /// <summary>
+    /// Every part of one declaration. A <c>partial</c> type is written in several files under one
+    /// documentation id, and a reader counts declarations, not files.
+    /// </summary>
+    private sealed class MergedDeclaration
+    {
+        private readonly List<Declaration> _parts = new List<Declaration>();
+        private readonly HashSet<string> _dependencies = new HashSet<string>(StringComparer.Ordinal);
+
+        public MergedDeclaration(Declaration first)
+        {
+            Builder = first.Builder;
+            _parts.Add(first);
+        }
+
+        public SymbolEntryBuilder Builder { get; }
+
+        /// <summary>The ids the parts refer to, as one sorted array.</summary>
+        public List<string> Dependencies
+        {
+            get
+            {
+                var list = new List<string>(_dependencies);
+                list.Sort(StringComparer.Ordinal);
+                return list;
+            }
+        }
+
+        public void Add(Declaration part) => _parts.Add(part);
+
+        public void AddDependencies(IEnumerable<string> dependencies)
+        {
+            foreach (var dependency in dependencies)
+            {
+                _dependencies.Add(dependency);
+            }
+        }
+
+        /// <summary>Every place the declaration is written, in the order the parts came.</summary>
+        public string[] Spans()
+        {
+            var spans = new string[_parts.Count];
+            for (var i = 0; i < _parts.Count; i++)
+            {
+                spans[i] = _parts[i].Builder.Span;
+            }
+
+            return spans;
+        }
+
+        /// <summary>The comment of the first part that carries one, so a later part cannot erase it.</summary>
+        public string MergedDocumentation()
+        {
+            foreach (var part in _parts)
+            {
+                if (part.Documentation.Render().Length > 0)
+                {
+                    return part.Documentation.Render();
+                }
+            }
+
+            return string.Empty;
+        }
+
+        /// <summary>The text of every part: the hash of a declaration covers all of them.</summary>
+        public string MergedText()
+        {
+            var builder = new System.Text.StringBuilder();
+            foreach (var part in _parts)
+            {
+                builder.Append(part.Text);
+            }
+
+            return builder.ToString();
+        }
     }
 }

@@ -8,7 +8,7 @@ namespace AI.Assist.Abstractions;
 /// </summary>
 public interface IMapSchema
 {
-    const int SchemaVersion = 1;
+    const int SchemaVersion = 2;
 
     const string WorkDirectory = "obj/ai";
     const string SnapshotDirectory = ".ai";

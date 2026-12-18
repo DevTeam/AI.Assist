@@ -182,6 +182,55 @@ public class IndexerTests
         service!.UsedBy.ShouldContain(id => id.StartsWith("M:Sample.Core.Consumer.Create", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A partial type is declared once per file, and the documentation id is the same in every part, so
+    /// the map held one row per file: a real solution had 206 rows more than declarations, and every
+    /// count a reader made from the map was wrong. One row per declaration id, with every place it is
+    /// declared, is what a reader counts.
+    /// </summary>
+    [Fact]
+    public void ShouldNameAPartialTypeOnce()
+    {
+        const string PartOne = """
+            namespace Sample.Core;
+
+            public partial class Order
+            {
+                public decimal Total => 0m;
+            }
+            """;
+
+        const string PartTwo = """
+            namespace Sample.Core;
+
+            /// <summary>An order and its lines.</summary>
+            public partial class Order
+            {
+                public decimal Tax => Total * 0.2m;
+            }
+            """;
+
+        using var repo = new TempRepo();
+        var result = _map.Index(repo, "src", new[] { ("src/Order.cs", PartOne), ("src/Order.Tax.cs", PartTwo) });
+
+        var rows = new List<SymbolEntry>();
+        foreach (var symbol in result.Symbols)
+        {
+            if (string.Equals(symbol.Id, "T:Sample.Core.Order", StringComparison.Ordinal))
+            {
+                rows.Add(symbol);
+            }
+        }
+
+        rows.Count.ShouldBe(1);
+        var order = rows[0];
+        order.Spans.Length.ShouldBe(2);
+        order.Documentation.ShouldBe("An order and its lines.");
+
+        // The parts see each other, so the edges of one part are the edges of the type.
+        order.Dependencies.ShouldContain("P:Sample.Core.Order.Total");
+    }
+
     [Fact]
     public void ShouldBeDeterministic()
     {
