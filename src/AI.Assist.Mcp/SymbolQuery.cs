@@ -308,9 +308,246 @@ public sealed class SymbolQuery : ISymbolQuery
         return Mark(projects, result);
     }
 
-    /// <summary>The innermost declaration the node belongs to, or <c>null</c> when it belongs to none.</summary>
-    private static ISymbol? Declaration(SyntaxNode node, SemanticModel model)
+    /// <summary>
+    /// The declarations of one file in the order they are written. It reads the syntax the session
+    /// compiled and not the map, so every part of a <c>partial</c> type is listed in the file that
+    /// holds it, and the depth of a member is the shape of the file a reader is about to open.
+    /// </summary>
+    public OutlineResult Outline(string file, int limit, string? cursor = null)
     {
+        var result = new OutlineResult
+        {
+            Root = _session.Root,
+            File = file ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return OutlineFromMap(result, limit, cursor);
+        }
+
+        foreach (var project in projects)
+        {
+            var compilation = project.Compilation!;
+            var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (!string.Equals(_services.Paths.Relative(baseDirectory, tree.FilePath), result.File, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(tree.FilePath, result.File, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                result.File = _services.Paths.Relative(baseDirectory, tree.FilePath);
+                result.Project = project.Project;
+                var model = compilation.GetSemanticModel(tree);
+                var entries = new List<OutlineEntry>();
+                var root = tree.GetRoot();
+                if (root is CompilationUnitSyntax unit)
+                {
+                    Members(unit.Members, model, baseDirectory, project, 0, string.Empty, entries);
+                }
+
+                result.Count = entries.Count;
+                return Mark(
+                    projects,
+                    Page(
+                        result,
+                        entries.Select(entry => (entry.Id + "|" + entry.Span, Info: (object)entry)).ToList(),
+                        limit,
+                        cursor,
+                        (answer, page) => answer.Entries = page.Cast<OutlineEntry>().ToArray()));
+            }
+        }
+
+        result.Reason = "No loaded project compiles a file named '" + result.File + ". The answer names no declaration "
+                        + "rather than guessing one from a similar path.";
+        return Mark(projects, result);
+    }
+
+    /// <summary>
+    /// The members of one body of a file: a compilation unit, a namespace or a type. A namespace is a
+    /// container and not an entry, for the same reason <see cref="At"/> names none for it.
+    /// </summary>
+    private void Members(
+        SyntaxList<MemberDeclarationSyntax> members,
+        SemanticModel model,
+        string baseDirectory,
+        LoadedProject project,
+        int depth,
+        string container,
+        List<OutlineEntry> entries)
+    {
+        foreach (var member in members)
+        {
+            if (member is BaseNamespaceDeclarationSyntax @namespace)
+            {
+                Members(@namespace.Members, model, baseDirectory, project, depth, container, entries);
+                continue;
+            }
+
+            // A field declares one member per variable, and the map counts them the same way: a card
+            // per variable is what a reader of a file sees on the line.
+            if (member is FieldDeclarationSyntax field)
+            {
+                foreach (var variable in field.Declaration.Variables)
+                {
+                    Add(model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries);
+                }
+
+                continue;
+            }
+
+            if (member is EventFieldDeclarationSyntax eventField)
+            {
+                foreach (var variable in eventField.Declaration.Variables)
+                {
+                    Add(model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries);
+                }
+
+                continue;
+            }
+
+            var symbol = model.GetDeclaredSymbol(member);
+            var identity = Add(symbol, model, baseDirectory, project, depth, container, entries);
+
+            if (member is TypeDeclarationSyntax type)
+            {
+                Members(type.Members, model, baseDirectory, project, depth + 1, identity, entries);
+            }
+            else if (member is EnumDeclarationSyntax @enum)
+            {
+                foreach (var value in @enum.Members)
+                {
+                    Add(model.GetDeclaredSymbol(value), model, baseDirectory, project, depth + 1, identity, entries);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds one declaration to an outline and returns its documentation id, so the members of a type
+    /// name the type that holds them. A declaration without a source location in this file is skipped:
+    /// an outline describes a file, not a compilation.
+    /// </summary>
+    private string Add(
+        ISymbol? symbol,
+        SemanticModel model,
+        string baseDirectory,
+        LoadedProject project,
+        int depth,
+        string container,
+        List<OutlineEntry> entries)
+    {
+        if (symbol == null)
+        {
+            return string.Empty;
+        }
+
+        var id = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty;
+
+        // A partial type has one location per file that writes it, and the first of them belongs to
+        // another file: an outline takes the location of the tree it is describing, or it would omit
+        // the declaration of the very file it was asked about.
+        Location? found = null;
+        foreach (var candidate in symbol.Locations)
+        {
+            if (!candidate.IsInSource)
+            {
+                continue;
+            }
+
+            if (string.Equals(candidate.GetLineSpan().Path, model.SyntaxTree.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                found = candidate;
+                break;
+            }
+
+            if (found == null)
+            {
+                found = candidate;
+            }
+        }
+
+        if (found == null)
+        {
+            return id;
+        }
+
+        var span = found.GetLineSpan();
+        if (!string.Equals(span.Path, model.SyntaxTree.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return id;
+        }
+
+        entries.Add(new OutlineEntry
+        {
+            Id = id,
+            Name = symbol.Name,
+            Kind = _services.SymbolFormat.KindOf(symbol),
+            Signature = _services.SymbolFormat.Compact(symbol),
+            Span = ToSpan(span),
+            Depth = depth,
+            Container = container
+        });
+
+        return id;
+    }
+
+    /// <summary>
+    /// The outline of the level below a compilation. The map holds the span of each declaration and not
+    /// its nesting, so every entry is at depth 0 and the answer says so instead of inventing a shape.
+    /// </summary>
+    private OutlineResult OutlineFromMap(OutlineResult result, int limit, string? cursor)
+    {
+        result.Tier = SessionTiers.Map;
+        result.Reason = _map.Symbols.Count == 0
+            ? _map.Reason + " A project can also be compiled: call session_load for the code as it is now."
+            : "Answered from the map of the last build, which holds no nesting: every entry is reported at "
+              + "depth 0. Call session_load for the shape of the file and for the code as it is now.";
+
+        var entries = new List<OutlineEntry>();
+        foreach (var symbol in _map.Symbols)
+        {
+            if (!string.Equals(symbol.File, result.File, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            entries.Add(new OutlineEntry
+            {
+                Id = symbol.Id,
+                Name = symbol.Name,
+                Kind = symbol.Kind,
+                Signature = symbol.Signature,
+                Span = symbol.Span,
+                Depth = 0
+            });
+
+            if (result.Project.Length == 0)
+            {
+                result.Project = symbol.Project;
+            }
+        }
+
+        // The map orders its file by documentation id; a reader of an outline expects file order, and
+        // the span of a declaration is the only position it carries.
+        entries.Sort((left, right) => string.CompareOrdinal(left.Span, right.Span));
+        result.Count = entries.Count;
+        return Mark(
+            Array.Empty<LoadedProject>(),
+            Page(
+                result,
+                entries.Select(entry => (entry.Id + "|" + entry.Span, Info: (object)entry)).ToList(),
+                limit,
+                cursor,
+                (answer, page) => answer.Entries = page.Cast<OutlineEntry>().ToArray()));
+    }
+
+    /// <summary>The innermost declaration the node belongs to, or <c>null</c> when it belongs to none.</summary>
+    private static ISymbol? Declaration(SyntaxNode node, SemanticModel model)    {
         var current = node as SyntaxNode;
         while (current != null)
         {

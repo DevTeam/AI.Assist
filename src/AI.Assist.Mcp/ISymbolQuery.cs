@@ -180,6 +180,13 @@ public interface ISymbolQuery
     SymbolCardResult At(string file, int line, int column);
 
     /// <summary>
+    /// The declarations of one file in the order they are written, with how deeply each of them nests
+    /// and the type that contains it. It is the question a reader asks before opening a file: what is
+    /// in it, and where.
+    /// </summary>
+    OutlineResult Outline(string file, int limit, string? cursor = null);
+
+    /// <summary>
     /// Every written form of the name of a declaration, its declarations included, with the offset of
     /// each in its file. This is what a rename has to replace, and it is exact: the offsets come from the
     /// syntax the session compiled, not from a search for the text.

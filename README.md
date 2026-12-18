@@ -168,6 +168,7 @@ started with `--allow-writes`.
 | `format_preview` | Preview a format |
 | `get_symbol` | Describe a declaration |
 | `impact` | Impact of a change |
+| `outline` | Outline of a file |
 | `rename_preview` | Preview a rename |
 | `session_load` | Load a compilation |
 | `session_status` | Session status |

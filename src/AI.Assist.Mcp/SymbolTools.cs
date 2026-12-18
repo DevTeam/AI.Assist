@@ -35,7 +35,7 @@ public sealed class SymbolTools
     }
 
     public McpServerTool[] Create() =>
-        [FindTool(), GetTool(), AtTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool(), ImpactTool()];
+        [FindTool(), GetTool(), AtTool(), OutlineTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool(), ImpactTool()];
 
     private McpServerTool FindTool() => McpServerTool.Create(
         Find,
@@ -66,6 +66,27 @@ public sealed class SymbolTools
                 "Describe one declaration by its documentation id: kind, signature, accessibility, file, span, "
                 + "every span of a partial type and the description its comment renders to. The id, the "
                 + "signature and the span are the ones a line of the published map carries.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    /// <summary>Adds the declarations of a file.</summary>
+    private McpServerTool OutlineTool() => McpServerTool.Create(
+        Outline,
+        new McpServerToolCreateOptions
+        {
+            Name = "outline",
+            Title = "Outline of a file",
+            Description =
+                "List the declarations of one file in the order they are written: a type, its members and "
+                + "the members of a nested type, each with its documentation id, its kind, its signature, its "
+                + "span, how deeply it nests and the type that contains it. A caller that is about to open a "
+                + "file starts here instead of reading it whole. The file is named relative to the root of the "
+                + "session. When it was cut, pass nextCursor back as cursor to continue after the last record "
+                + "you received.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,
@@ -111,6 +132,10 @@ public sealed class SymbolTools
             OpenWorld = false,
             UseStructuredContent = true
         });
+
+    /// <summary>The declarations of one file, in the order they are written.</summary>
+    public CallToolResult Outline(string file, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.Outline(file ?? string.Empty, Limit(limit), cursor));
 
     private McpServerTool HierarchyTool() => McpServerTool.Create(
         Hierarchy,

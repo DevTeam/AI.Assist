@@ -78,6 +78,7 @@ one into the other.
 | `find_symbol` | `query`, `limit`, `cursor` | declarations whose name, id or signature contains the query |
 | `get_symbol` | `id` | kind, signature, accessibility, file, span, every span of a `partial` type and the description of its comment |
 | `symbol_at` | `file`, `line`, `column` | the member at a 1-based position and the member that contains it |
+| `outline` | `file`, `limit`, `cursor` | the declarations of one file in the order they are written, with how deeply each nests and the type that contains it |
 | `find_references` | `id`, `limit`, `cursor` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
 | `type_hierarchy` | `id`, `limit`, `cursor` | the chain of base types, the interfaces, and the types that extend or implement it |
 | `diagnostics` | `project`, `limit`, `cursor` | the errors, warnings and infos of the compiler, errors first |
