@@ -8,6 +8,11 @@ must be checked in the sources before it is relied on.
 
 Regenerate with `dotnet build` (writes `obj/ai/`) followed by `dotnet ai-assist publish`.
 
+`revision` is `nogit` only when the repository has no Git at all: a linked worktree and a submodule,
+whose `.git` is a file, report their commit like any other checkout. When it is `nogit`, `verify`
+cannot compare commits and the `fingerprint` of `obj/ai/<Project>/manifest.json` is the only evidence
+that the map matches the sources.
+
 ## Keeping the map current while you edit
 
 The map is written by the build itself, including the design-time builds an IDE performs while a

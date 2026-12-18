@@ -66,11 +66,15 @@ build never touches tracked files. `obj/ai/` describes the code as of the last b
 compilation; `.ai/` describes the code at the moment of the last `publish`, and says so through its
 `revision`.
 
-What `MAP.md` holds, in this order: the projects with their role and counters, the public types of
-each project grouped by directory with their documentation, and — when a container generator
-reported one — the root and edge listing of its compositions. A test project gets a one-line card
-per file instead of its types. The document is cut at `--budget` characters (15000 by default) on a
-line boundary and says that it was cut; the full list stays in `.ai/symbols/`.
+What `MAP.md` holds, in this order: the projects with their role and counters, the header line with
+the number of declarations, symbol rows and documented declarations, the public types of each project
+grouped by directory with their documentation, and — when a container generator reported one — the
+root and edge listing of its compositions. A test project gets a one-line card per file instead of its
+types. The listing of types receives the space the other sections leave and divides it between
+projects, so a big solution loses detail evenly instead of losing every project behind the first one;
+a project whose listing is cut says how many declarations it left out. The whole document is still cut
+at `--budget` characters (15000 by default) on a line boundary and says so, and the full list stays in
+`.ai/symbols/`.
 
 ## While a person works in an IDE
 

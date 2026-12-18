@@ -12,7 +12,7 @@ mark, so two runs produce the same bytes.
 | `generatorVersion` | Version of the tool that produced the map. |
 | `revision` | `git rev-parse HEAD` plus `-dirty` when the work tree had changes. |
 | `fingerprint` | Hash of all inputs: sources, references, defines, language version, `.editorconfig` and `Directory.Build.props`. |
-| `mapChars`, `mapEntries` | Size of `MAP.md` and the number of declarations it names. |
+| `mapChars`, `mapEntries` | Size of `MAP.md` in characters of rendered Markdown, and how many declarations its listing names. `MapChars` is a count of characters, not of the bytes of the file: Markdown of this map carries `—` and `·`, which take more than one byte in UTF-8. |
 | `symbolFiles` | Symbol files of the snapshot, in ordinal order. |
 | `diFiles` | Facts files of the snapshot, in ordinal order. |
 
@@ -30,10 +30,10 @@ One declaration per line.
 | `kind` | `class`, `struct`, `interface`, `record`, `enum`, `delegate`, `method`, `constructor`, `property`, `field`, `event`. |
 | `signature` | Qualified display string with modifiers, return type and parameters. |
 | `accessibility` | `public`, `internal`, `protected`, `private` and their combinations. |
-| `file`, `span` | Source file and 1-based `line:column-line:column`. |
+| `file`, `span` | Source file and 1-based `line:column-line:column`. A file outside the repository root has no entry at all: its path would name the machine that built the map. |
 | `project` | Project that declares the symbol. |
 | `dependencies` | Ids of declarations of the same solution this one refers to, including the ones its XML comment links with `cref`. |
-| `usedBy` | Ids that refer to this declaration. Empty in test projects. |
+| `usedBy` | Ids that refer to this declaration, collected from the references the declarations of the solution make. It is not exhaustive: a type reached only through the signature of another type may have none. |
 | `documentation` | The comment of the declaration as one description: the summary, then the labelled parts a reader would otherwise open the file for. Empty when the declaration is undocumented. |
 | `isObsolete` | The declaration carries `[Obsolete]`. |
 | `hash` | SHA256 of the declaration text, so a change is visible without a diff. |
