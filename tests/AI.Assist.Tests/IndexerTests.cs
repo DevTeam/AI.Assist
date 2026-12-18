@@ -227,4 +227,47 @@ public class IndexerTests
             symbol.File.ShouldNotContain(repo.Root.Replace('\\', '/'));
         }
     }
+
+    /// <summary>
+    /// A package can add a source file to a compilation, and such a file lives outside the repository.
+    /// <c>Relative</c> keeps the full spelling of a path it cannot relate to the root, so the file and
+    /// every declaration of it reached the snapshot as an absolute path: a name of the machine in a
+    /// committed artifact, and a map that differs between two checkouts.
+    /// </summary>
+    [Fact]
+    public void ShouldLeaveOutAFileOutsideTheRepository()
+    {
+        using var repo = new TempRepo();
+        var outside = Path.Combine(Path.GetTempPath(), "ai-assist-outside", Guid.NewGuid().ToString("N") + ".cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.WriteAllText(outside, "namespace Sample.Core; public class FromPackage { }");
+
+        try
+        {
+            var result = _map.Index(
+                repo,
+                "src",
+                new[] { ("src/Order.cs", Source), (outside, "namespace Sample.Core; public class FromPackage { }") });
+
+            _map.Find(result, "T:Sample.Core.FromPackage").ShouldBeNull();
+            foreach (var symbol in result.Symbols)
+            {
+                _map.Services.Paths.IsRooted(symbol.File).ShouldBeFalse();
+            }
+
+            foreach (var card in result.Files)
+            {
+                _map.Services.Paths.IsRooted(card.Path).ShouldBeFalse();
+            }
+
+            result.Files.Count.ShouldBe(1);
+        }
+        finally
+        {
+            if (File.Exists(outside))
+            {
+                File.Delete(outside);
+            }
+        }
+    }
 }

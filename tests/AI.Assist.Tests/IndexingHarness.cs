@@ -26,7 +26,16 @@ public sealed class IndexingHarness
     /// <summary>Indexes one file, <c>src/Order.cs</c>, of a fresh repository as a source project.</summary>
     public IndexResult Index(TempRepo repo, string source, string role = "src")
     {
-        var file = repo.Write("src/Order.cs", source);
+        return Index(repo, role, new[] { ("src/Order.cs", source) });
+    }
+
+    /// <summary>
+    /// Indexes the given files of a repository. A path outside the repository is allowed here, because
+    /// the build of a real project can add a file from a package or a shared directory to the
+    /// compilation, and the map has to answer whether it names such a file.
+    /// </summary>
+    public IndexResult Index(TempRepo repo, string role, IReadOnlyList<(string Path, string Source)> files)
+    {
         var request = new IndexRequest(Services.Paths)
         {
             ProjectName = "Sample.Core",
@@ -37,7 +46,11 @@ public sealed class IndexingHarness
             Role = role
         };
 
-        request.SourceFiles.Add(file);
+        foreach (var file in files)
+        {
+            request.SourceFiles.Add(repo.Write(file.Path, file.Source));
+        }
+
         foreach (var reference in _framework.Paths())
         {
             request.ReferencePaths.Add(reference);
