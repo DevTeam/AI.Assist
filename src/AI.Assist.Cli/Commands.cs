@@ -112,7 +112,7 @@ public sealed class Commands : ICommands
             _console.WriteLine("Work directories:");
             foreach (var project in projects)
             {
-                _console.WriteLine("  " + project.Project + ": "
+                _console.WriteLine("  " + project.Project + (project.Framework.Length == 0 ? string.Empty : " [" + project.Framework + "]") + ": "
                                    + project.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, "
                                    + project.Symbols.Count.ToString(CultureInfo.InvariantCulture) + " declarations, role " + project.Role
                                    + ", fingerprint " + Short(project.Fingerprint));
@@ -239,13 +239,13 @@ public sealed class Commands : ICommands
         var byName = new Dictionary<string, IndexResult>(StringComparer.Ordinal);
         foreach (var project in projects)
         {
-            byName[project.Project] = project;
+            byName[Target(project.Project, project.Framework)] = project;
         }
 
         foreach (var project in manifest.Projects)
         {
             IndexResult? current;
-            if (!byName.TryGetValue(project.Project, out current))
+            if (!byName.TryGetValue(Target(project.Project, project.Framework), out current))
             {
                 return false;
             }
@@ -261,4 +261,11 @@ public sealed class Commands : ICommands
     }
 
     private string Short(string value) => value.Length <= 12 ? value : value.Substring(0, 12);
+
+    /// <summary>
+    /// A project and the framework it was built for. A multi-targeted project is several maps, so the
+    /// name of the project alone no longer finds one of them.
+    /// </summary>
+    private static string Target(string project, string framework) =>
+        framework.Length == 0 ? project : project + "|" + framework;
 }

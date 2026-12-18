@@ -26,6 +26,12 @@ public sealed class IndexTask : Task
     public string ProjectName { get; set; } = string.Empty;
 
     /// <summary>
+    /// The target framework of this build, as MSBuild names it. A project built for several frameworks
+    /// runs this task once per framework, and each run writes a map of its own.
+    /// </summary>
+    public string TargetFramework { get; set; } = string.Empty;
+
+    /// <summary>
     /// The full path of the project file. The map stores the path relative to the repository root, and
     /// the task computes it here: an MSBuild function over a property that is not set fails the whole
     /// target with MSB4184, while a path computed in code can always fall back to the project itself.
@@ -183,6 +189,7 @@ public sealed class IndexTask : Task
         var request = new IndexRequest(services.Paths)
         {
             ProjectName = ProjectName,
+            Framework = TargetFramework,
             AssemblyName = AssemblyName,
             FactsPath = FactsPath,
             ProjectPath = ProjectPathOf(services, ProjectFullPath),

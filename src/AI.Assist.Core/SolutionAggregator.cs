@@ -27,7 +27,11 @@ public sealed class SolutionAggregator : ISolutionAggregator
     {
         var map = new SolutionMap { Revision = revision };
         var ordered = new List<IndexResult>(projects);
-        ordered.Sort((left, right) => string.CompareOrdinal(left.Project, right.Project));
+
+        // A project built for several frameworks is several maps of one project. They are ordered by
+        // the framework inside the project, so a reader of the map sees the frameworks of one project
+        // together and the order never depends on the order a build finished in.
+        ordered.Sort(CompareProjects);
         map.Projects.AddRange(ordered);
 
         var declarations = new Dictionary<string, List<SymbolEntry>>(StringComparer.Ordinal);
@@ -38,7 +42,7 @@ public sealed class SolutionAggregator : ISolutionAggregator
         {
             foreach (var diagnostic in project.Diagnostics)
             {
-                map.Diagnostics.Add(project.Project + ": " + diagnostic);
+                map.Diagnostics.Add(Target(project) + ": " + diagnostic);
             }
 
             foreach (var symbol in project.Symbols)
@@ -49,22 +53,27 @@ public sealed class SolutionAggregator : ISolutionAggregator
                     map.Documented++;
                 }
 
+                // A declaration is identified by its framework and its id: the same type compiled for
+                // net8.0 and for netstandard2.0 is two declarations of two maps, and merging them would
+                // make one of the frameworks disappear from the reverse edges of the other.
+                var key = Key(project.Framework, symbol.Id);
                 List<SymbolEntry> list;
-                if (!declarations.TryGetValue(symbol.Id, out list))
+                if (!declarations.TryGetValue(key, out list))
                 {
                     list = new List<SymbolEntry>();
-                    declarations[symbol.Id] = list;
+                    declarations[key] = list;
                 }
 
                 list.Add(symbol);
 
                 foreach (var dependency in symbol.Dependencies)
                 {
+                    var dependencyKey = Key(project.Framework, dependency);
                     HashSet<string> set;
-                    if (!users.TryGetValue(dependency, out set))
+                    if (!users.TryGetValue(dependencyKey, out set))
                     {
                         set = new HashSet<string>(StringComparer.Ordinal);
-                        users[dependency] = set;
+                        users[dependencyKey] = set;
                     }
 
                     set.Add(symbol.Id);
@@ -73,10 +82,10 @@ public sealed class SolutionAggregator : ISolutionAggregator
 
             foreach (var card in project.Files)
             {
-                // A file compiled into two projects keeps the card of the project that owns it; the
-                // ordinal comparison makes the choice independent of build order.
+                // A file compiled into two projects — or into two frameworks of one project — keeps one
+                // card; the ordinal comparison makes the choice independent of build order.
                 FileCard? existing;
-                if (!files.TryGetValue(card.Path, out existing) || string.CompareOrdinal(card.Project, existing.Project) < 0)
+                if (!files.TryGetValue(card.Path, out existing) || CompareOwners(project, existing) < 0)
                 {
                     files[card.Path] = card;
                 }
@@ -84,9 +93,10 @@ public sealed class SolutionAggregator : ISolutionAggregator
         }
 
         var ids = new List<string>(declarations.Keys);
-        ids.Sort(StringComparer.Ordinal);
+        ids.Sort(CompareKeys);
         foreach (var id in ids)
         {
+            var framework = FrameworkOf(id);
             var list = declarations[id];
             list.Sort((left, right) => string.CompareOrdinal(left.Project, right.Project));
             var first = list[0];
@@ -120,8 +130,9 @@ public sealed class SolutionAggregator : ISolutionAggregator
             usedBy.Sort(StringComparer.Ordinal);
 
             map.Symbols.Add(new SolutionSymbol(
-                id,
+                IdOf(id),
                 first.Project,
+                framework,
                 first.File,
                 first.Signature,
                 first.Kind,
@@ -141,10 +152,54 @@ public sealed class SolutionAggregator : ISolutionAggregator
         var parts = new List<string>();
         foreach (var project in ordered)
         {
-            parts.Add(project.Project + ":" + project.Fingerprint);
+            parts.Add(Target(project) + ":" + project.Fingerprint);
         }
 
         map.Fingerprint = _hashing.OfSet(parts);
         return map;
+    }
+
+    /// <summary>
+    /// Orders the maps of a solution: by the name of the project and then by the framework, so the
+    /// frameworks of one project stand together and the order never depends on which build finished
+    /// first.
+    /// </summary>
+    private static int CompareProjects(IndexResult left, IndexResult right)
+    {
+        var byProject = string.CompareOrdinal(left.Project, right.Project);
+        return byProject != 0 ? byProject : string.CompareOrdinal(left.Framework, right.Framework);
+    }
+
+    private static int CompareOwners(IndexResult project, FileCard existing)
+    {
+        var byProject = string.CompareOrdinal(project.Project, existing.Project);
+        return byProject != 0 ? byProject : string.CompareOrdinal(project.Framework, existing.Framework);
+    }
+
+    /// <summary>A project and the framework it was built for, as a reader of the map names them.</summary>
+    private static string Target(IndexResult project) =>
+        project.Framework.Length == 0 ? project.Project : project.Project + " (" + project.Framework + ")";
+
+    private const char Separator = '\u0000';
+
+    private static string Key(string framework, string id) => framework + Separator + id;
+
+    private static string IdOf(string key)
+    {
+        var separator = key.IndexOf(Separator);
+        return separator < 0 ? key : key.Substring(separator + 1);
+    }
+
+    private static string FrameworkOf(string key)
+    {
+        var separator = key.IndexOf(Separator);
+        return separator < 0 ? string.Empty : key.Substring(0, separator);
+    }
+
+    /// <summary>The declarations are named by id first and by framework second, as a reader looks them up.</summary>
+    private static int CompareKeys(string left, string right)
+    {
+        var byId = string.CompareOrdinal(IdOf(left), IdOf(right));
+        return byId != 0 ? byId : string.CompareOrdinal(FrameworkOf(left), FrameworkOf(right));
     }
 }

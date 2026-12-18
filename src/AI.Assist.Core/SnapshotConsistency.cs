@@ -28,13 +28,13 @@ public sealed class SnapshotConsistency : ISnapshotConsistency
         var byName = new Dictionary<string, IndexResult>(StringComparer.Ordinal);
         foreach (var project in projects)
         {
-            byName[project.Project] = project;
+            byName[Target(project.Project, project.Framework)] = project;
         }
 
         var names = new List<string>();
         foreach (var project in manifest.Projects)
         {
-            names.Add(project.Project);
+            names.Add(Target(project.Project, project.Framework));
         }
 
         names.Sort(StringComparer.Ordinal);
@@ -49,7 +49,7 @@ public sealed class SnapshotConsistency : ISnapshotConsistency
             var published = string.Empty;
             foreach (var project in manifest.Projects)
             {
-                if (string.Equals(project.Project, name, StringComparison.Ordinal))
+                if (string.Equals(Target(project.Project, project.Framework), name, StringComparison.Ordinal))
                 {
                     published = project.Di;
                     break;
@@ -64,4 +64,11 @@ public sealed class SnapshotConsistency : ISnapshotConsistency
 
         return null;
     }
+
+    /// <summary>
+    /// A project and the framework it was built for, as the mismatch is reported: a multi-targeted
+    /// project is several maps, and the name of the project alone would name all of them.
+    /// </summary>
+    private static string Target(string project, string framework) =>
+        framework.Length == 0 ? project : project + " (" + framework + ")";
 }

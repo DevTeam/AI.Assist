@@ -34,6 +34,13 @@ public sealed class IndexRequest
     /// <summary>Project file path relative to the repository root, with forward slashes.</summary>
     public string ProjectPath { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The target framework the compilation was made for, as MSBuild names it, or an empty string when
+    /// the project names one framework. It is a part of the identity of the map: a project built for
+    /// several frameworks has one map per framework.
+    /// </summary>
+    public string Framework { get; set; } = string.Empty;
+
     /// <summary>Absolute paths of the C# files of the project.</summary>
     public List<string> SourceFiles { get; } = new List<string>();
 

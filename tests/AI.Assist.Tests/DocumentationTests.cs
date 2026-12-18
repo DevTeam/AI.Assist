@@ -216,6 +216,7 @@ public class DocumentationTests
             map.Symbols.Add(new SolutionSymbol(
                 symbol.Id,
                 symbol.Project,
+                result.Framework,
                 symbol.File,
                 symbol.Signature,
                 symbol.Kind,

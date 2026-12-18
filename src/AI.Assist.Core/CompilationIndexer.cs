@@ -87,6 +87,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         {
             Project = request.ProjectName,
             ProjectPath = _paths.Normalize(request.ProjectPath),
+            Framework = request.Framework,
             Role = request.Role
         };
 

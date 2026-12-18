@@ -8,7 +8,12 @@ namespace AI.Assist.Abstractions;
 /// </summary>
 public interface IMapSchema
 {
-    const int SchemaVersion = 2;
+    /// <summary>
+    /// Version 3 made a target framework a part of the identity of a project: a project built for
+    /// several frameworks has one map per framework, and a reader of an older map would take one
+    /// framework for the whole project.
+    /// </summary>
+    const int SchemaVersion = 3;
 
     const string WorkDirectory = "obj/ai";
     const string SnapshotDirectory = ".ai";

@@ -61,8 +61,7 @@ public sealed class MapRenderer : IMapRenderer
             exported += listing.Named;
         }
 
-        AppendProjects(builder, map);
-        var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
+        AppendProjects(builder, map);        var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
         AppendDependencyInjection(builder, map);
         AppendTests(builder, map);
 
@@ -83,11 +82,13 @@ public sealed class MapRenderer : IMapRenderer
     private void AppendProjects(StringBuilder builder, SolutionMap map)
     {
         builder.Append("## Projects\n\n");
-        builder.Append("| Project | Role | Files | Declarations |\n|---|---|---|---|\n");
+        builder.Append("| Project | Framework | Role | Files | Declarations |\n|---|---|---|---|---|\n");
         foreach (var project in map.Projects)
         {
             builder.Append("| ")
                 .Append(Escape(project.Project))
+                .Append(" | ")
+                .Append(Escape(project.Framework.Length == 0 ? "—" : project.Framework))
                 .Append(" | ")
                 .Append(Escape(project.Role))
                 .Append(" | ")
@@ -123,7 +124,7 @@ public sealed class MapRenderer : IMapRenderer
             var listing = listings[i];
             var cut = false;
             var named = 0;
-            builder.Append("### ").Append(Escape(listing.Project)).Append("\n\n");
+            builder.Append("### ").Append(Escape(listing.Title)).Append("\n\n");
             listed += AppendLines(builder, listing, shares[i], out named, out cut);
             if (cut)
             {
@@ -276,7 +277,7 @@ public sealed class MapRenderer : IMapRenderer
     /// <summary>The listing of the exported types of one project, with its directory headings.</summary>
     private ProjectListing Listing(IndexResult project)
     {
-        var listing = new ProjectListing(project.Project);
+        var listing = new ProjectListing(project.Project, project.Framework);
         var currentDirectory = "\u0000";
         foreach (var symbol in project.Symbols)
         {
@@ -484,12 +485,19 @@ public sealed class MapRenderer : IMapRenderer
     /// <summary>The exported types of one project as the lines of the map, and how many types they name.</summary>
     private sealed class ProjectListing
     {
-        public ProjectListing(string project)
+        public ProjectListing(string project, string framework)
         {
             Project = project;
+            Framework = framework;
         }
 
         public string Project { get; }
+
+        /// <summary>The framework of the map, empty when the project names one.</summary>
+        public string Framework { get; }
+
+        /// <summary>The heading of the project: its name, and the framework when a project has several.</summary>
+        public string Title => Framework.Length == 0 ? Project : Project + " · " + Framework;
 
         /// <summary>Heading and type lines in the order the map writes them.</summary>
         public List<string> Lines { get; } = new List<string>();

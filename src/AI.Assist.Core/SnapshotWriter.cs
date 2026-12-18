@@ -51,7 +51,9 @@ public sealed class SnapshotWriter : ISnapshotWriter
         _ndJson.Write(System.IO.Path.Combine(snapshot, IMapSchema.FilesFileName), map.Files, _mapWriter.CompareFiles, out fileCount);
         foreach (var project in map.Projects)
         {
-            var name = _paths.Sanitize(project.Project) + ".ndjson";
+            // The file of one framework carries its name: two frameworks of one project are two maps,
+            // and a reader who opens one of them must not be shown the declarations of the other.
+            var name = SymbolFileName(project.Project, project.Framework);
             int count;
             _ndJson.Write(System.IO.Path.Combine(symbolsDirectory, name), project.Symbols, _mapWriter.CompareSymbols, out count);
             symbolFiles.Add("symbols/" + name);
@@ -70,7 +72,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
                 continue;
             }
 
-            var name = _paths.Sanitize(project.Project) + ".ndjson";
+            var name = SymbolFileName(project.Project, project.Framework);
             _ndJson.WriteText(System.IO.Path.Combine(diDirectory, name), project.DiFacts.Text);
             diFiles.Add(DiFactsSchema.Directory + "/" + name);
         }
@@ -86,6 +88,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
                 GeneratorVersion = generatorVersion,
                 Project = project.Project,
                 ProjectPath = project.ProjectPath,
+                Framework = project.Framework,
                 Role = project.Role,
                 Fingerprint = project.Fingerprint,
                 Revision = map.Revision,
@@ -164,6 +167,21 @@ public sealed class SnapshotWriter : ISnapshotWriter
 
     public string BlockPath(string repositoryRoot) =>
         System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory, IMapSchema.BlockFileName);
+
+    /// <summary>
+    /// The name of the symbols or facts file of one map: the project, and the framework when the
+    /// project was built for several. A project of one framework keeps the name it always had.
+    /// </summary>
+    private string SymbolFileName(string project, string framework)
+    {
+        var name = _paths.Sanitize(project);
+        if (!string.IsNullOrEmpty(framework))
+        {
+            name += "." + _paths.Sanitize(framework);
+        }
+
+        return name + ".ndjson";
+    }
 
     public void WriteBlock(string repositoryRoot, string block) =>
         _ndJson.WriteText(BlockPath(repositoryRoot), block);

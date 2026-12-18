@@ -27,6 +27,12 @@ public sealed class MapSettings
     public string ProjectName { get; set; } = string.Empty;
 
     /// <summary>
+    /// The target framework of the compilation, as MSBuild names it. Empty when the project targets
+    /// one framework that the build did not name.
+    /// </summary>
+    public string Framework { get; set; } = string.Empty;
+
+    /// <summary>
     /// The assembly name of the project. A facts file identifies its owner by the assembly, because a
     /// generator knows the compilation and not the file name of the project file, and the two differ
     /// whenever a project sets <c>AssemblyName</c>.
@@ -75,6 +81,7 @@ public sealed class MapSettings
         var request = new IndexRequest(_paths)
         {
             ProjectName = ProjectName,
+            Framework = Framework,
             AssemblyName = AssemblyName,
             FactsPath = FactsPath,
             ProjectPath = RelativeProjectPath,

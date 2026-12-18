@@ -10,6 +10,12 @@ public sealed class FileCard
 
     public string Project { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The target framework the card belongs to. One file compiled for two frameworks has one card
+    /// per framework, because what it contains differs between them.
+    /// </summary>
+    public string Framework { get; set; } = string.Empty;
+
     public string Sha256 { get; set; } = string.Empty;
 
     public long Bytes { get; set; }

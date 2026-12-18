@@ -54,8 +54,8 @@ public static class DiFactsPaths
 
     /// <summary>
     /// The work directory of a project, derived the way the build passes it: the intermediate directory
-    /// of the project plus <c>ai/&lt;Project&gt;</c>. Without an intermediate directory the documented
-    /// default <c>obj/ai/&lt;Project&gt;</c> is used.
+    /// of the project plus <c>ai/&lt;Project&gt;/&lt;framework&gt;</c>. Without an intermediate directory
+    /// the documented default <c>obj/ai/&lt;Project&gt;</c> is used.
     /// </summary>
     public static string WorkDirectory(IndexRequest request, string projectDirectory, IMapPaths paths)
     {
@@ -65,6 +65,7 @@ public static class DiFactsPaths
             intermediate = paths.Combine(projectDirectory, "obj");
         }
 
-        return paths.Combine(paths.Combine(intermediate, "ai"), paths.Sanitize(request.ProjectName));
+        var project = paths.Combine(paths.Combine(intermediate, "ai"), paths.Sanitize(request.ProjectName));
+        return request.Framework.Length == 0 ? project : paths.Combine(project, paths.Sanitize(request.Framework));
     }
 }

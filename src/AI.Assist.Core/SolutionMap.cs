@@ -7,10 +7,11 @@ namespace AI.Assist.Core;
 /// <summary>One declaration after the projects of the solution have been merged.</summary>
 public sealed class SolutionSymbol
 {
-    public SolutionSymbol(string id, string project, string file, string signature, string kind, string span, string documentation, string[] declaredHere, string[] usedBy)
+    public SolutionSymbol(string id, string project, string framework, string file, string signature, string kind, string span, string documentation, string[] declaredHere, string[] usedBy)
     {
         Id = id;
         Project = project;
+        Framework = framework;
         File = file;
         Signature = signature;
         Kind = kind;
@@ -23,6 +24,9 @@ public sealed class SolutionSymbol
     public string Id { get; }
 
     public string Project { get; }
+
+    /// <summary>The framework this declaration was compiled for, empty when the project names one.</summary>
+    public string Framework { get; }
 
     public string File { get; }
 

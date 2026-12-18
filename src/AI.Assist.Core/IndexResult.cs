@@ -10,6 +10,12 @@ public sealed class IndexResult
 
     public string ProjectPath { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The target framework the map describes: one project of a multi-targeted build has one map per
+    /// framework, because each framework compiles its own set of declarations.
+    /// </summary>
+    public string Framework { get; set; } = string.Empty;
+
     public string Role { get; set; } = "src";
 
     public string Fingerprint { get; set; } = string.Empty;

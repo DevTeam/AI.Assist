@@ -11,8 +11,17 @@ public sealed class ProjectManifest
 
     public string Project { get; set; } = string.Empty;
 
-    /// <summary>Project file path relative to the solution root, forward slashes.</summary>
+    /// <summary>
+    /// Project file path relative to the solution root, forward slashes.
+    /// </summary>
     public string ProjectPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The target framework this map describes, or an empty string for a project that targets one
+    /// framework without naming it. A project built for several frameworks compiles one map per
+    /// framework, so the name of a project alone no longer identifies a map.
+    /// </summary>
+    public string Framework { get; set; } = string.Empty;
 
     public string Role { get; set; } = IMapRoles.Source;
 

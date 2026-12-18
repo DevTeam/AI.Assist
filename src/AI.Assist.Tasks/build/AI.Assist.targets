@@ -13,6 +13,14 @@
 
     <PropertyGroup>
         <AI_AssistEnabled Condition="'$(AI_AssistEnabled)' == ''">true</AI_AssistEnabled>
+
+        <!--
+        A project built for several frameworks runs the task once per framework, and each run writes a
+        map of its own: the code of net8.0 and of netstandard2.0 differs by a conditional branch, by a
+        reference and by what the compiler makes of it. The framework is therefore a part of the path,
+        and a project of one framework keeps the path it always had.
+        -->
+        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == '' AND '$(TargetFramework)' != ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)/$(TargetFramework)</AI_AssistWorkDirectory>
         <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)</AI_AssistWorkDirectory>
         <AI_AssistWorkDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AI_AssistWorkDirectory)'))</AI_AssistWorkDirectory>
 
@@ -105,6 +113,7 @@
         <CompilerVisibleProperty Include="AI_AssistProjectPath"/>
         <CompilerVisibleProperty Include="AI_AssistRepositoryRoot"/>
         <CompilerVisibleProperty Include="AI_AssistWorkDirectory"/>
+        <CompilerVisibleProperty Include="TargetFramework"/>
         <CompilerVisibleProperty Include="AI_AssistIntermediateDirectory"/>
         <CompilerVisibleProperty Include="AI_AssistProjectRole"/>
         <CompilerVisibleProperty Include="AI_AssistGeneratorVersion"/>
@@ -206,6 +215,7 @@
 
         <IndexTask
             ProjectName="$(MSBuildProjectName)"
+            TargetFramework="$(TargetFramework)"
             AssemblyName="$(AssemblyName)"
             FactsPath="$(AI_AssistFactsPath)"
             ProjectFullPath="$(MSBuildProjectFullPath)"

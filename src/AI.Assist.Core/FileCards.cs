@@ -114,6 +114,7 @@ public sealed class FileCards : IFileCards
                 Path = relative,
                 Role = role,
                 Project = request.ProjectName,
+                Framework = request.Framework,
                 Sha256 = _hashing.Sha256(text),
                 Bytes = bytes,
                 Lines = lineCount,

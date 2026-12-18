@@ -36,6 +36,13 @@ public interface IMapWriter
 
     string WorkDirectory(string repositoryRoot, string projectName);
 
+    /// <summary>
+    /// The work directory of one framework of a project: <c>obj/ai/&lt;Project&gt;/&lt;framework&gt;</c>.
+    /// A project built for several frameworks compiles one map per framework, and each of them needs
+    /// a directory of its own or the last build wins.
+    /// </summary>
+    string WorkDirectory(string repositoryRoot, string projectName, string framework);
+
     /// <summary>Reads the work directory of one project back; used by the CLI and by tests.</summary>
     IndexResult Read(string workDirectory);
 
@@ -118,7 +125,13 @@ public sealed class MapWriter : IMapWriter
         string.CompareOrdinal(left.Path, right.Path);
 
     public string WorkDirectory(string repositoryRoot, string projectName) =>
-        Path.Combine(repositoryRoot, IMapSchema.WorkDirectory.Replace('/', Path.DirectorySeparatorChar), _paths.Sanitize(projectName));
+        WorkDirectory(repositoryRoot, projectName, string.Empty);
+
+    public string WorkDirectory(string repositoryRoot, string projectName, string framework)
+    {
+        var project = Path.Combine(repositoryRoot, IMapSchema.WorkDirectory.Replace('/', Path.DirectorySeparatorChar), _paths.Sanitize(projectName));
+        return string.IsNullOrEmpty(framework) ? project : Path.Combine(project, _paths.Sanitize(framework));
+    }
 
     public IndexResult Read(string workDirectory)
     {
@@ -137,6 +150,7 @@ public sealed class MapWriter : IMapWriter
 
         result.Project = manifest[0].Project;
         result.ProjectPath = manifest[0].ProjectPath;
+        result.Framework = manifest[0].Framework;
         result.Role = manifest[0].Role;
         result.Fingerprint = manifest[0].Fingerprint;
         result.Revision = manifest[0].Revision;
@@ -186,8 +200,9 @@ public sealed class MapWriter : IMapWriter
 
     public List<string> EnumerateWorkDirectories(string repositoryRoot)
     {
-        // Each project writes obj/ai/<Project> next to its own project file, so a solution keeps one
-        // map per project and the map of a nested folder stays where it belongs.
+        // Each project writes obj/ai/<Project> next to its own project file, and a project built for
+        // several frameworks writes one directory per framework below it, so a solution keeps one map
+        // per compilation and the map of a nested folder stays where it belongs.
         var result = new List<string>();
         foreach (var obj in EnumerateDirectories(repositoryRoot, 0))
         {
@@ -209,6 +224,17 @@ public sealed class MapWriter : IMapWriter
                 if (File.Exists(Path.Combine(child, IMapSchema.ProjectManifestFileName)))
                 {
                     result.Add(child);
+                    continue;
+                }
+
+                var frameworks = new List<string>(Directory.GetDirectories(child));
+                frameworks.Sort(StringComparer.Ordinal);
+                foreach (var framework in frameworks)
+                {
+                    if (File.Exists(Path.Combine(framework, IMapSchema.ProjectManifestFileName)))
+                    {
+                        result.Add(framework);
+                    }
                 }
             }
         }
@@ -231,6 +257,7 @@ public sealed class MapWriter : IMapWriter
             GeneratorVersion = generatorVersion,
             Project = result.Project,
             ProjectPath = result.ProjectPath,
+            Framework = result.Framework,
             Role = result.Role,
             Fingerprint = result.Fingerprint,
             Revision = result.Revision,
