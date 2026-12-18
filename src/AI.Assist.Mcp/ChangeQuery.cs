@@ -388,6 +388,17 @@ public sealed class ChangeQuery : IChangeQuery
         return undo.Edits.Count == 0 ? null : undo;
     }
 
+    /// <summary>An answer that applies nothing, stamped like every other answer of the session.</summary>
+    public ChangeApplied Refused(string planId, string reason) =>
+        Finish(
+            new ChangeApplied
+            {
+                Root = _session.Root,
+                PlanId = planId ?? string.Empty,
+                Reason = reason
+            },
+            _session.LoadedProjects);
+
     /// <summary>The provenance of an answer of a change, in one place.</summary>
     private T Finish<T>(T answer, IReadOnlyList<LoadedProject> projects)
         where T : IAnswered

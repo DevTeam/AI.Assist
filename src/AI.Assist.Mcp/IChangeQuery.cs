@@ -92,4 +92,12 @@ public interface IChangeQuery
 
     /// <summary>Applies a plan by its identifier, verifying the text it replaces.</summary>
     ChangeApplied Apply(string planId);
+
+    /// <summary>
+    /// An answer that applies nothing, with the reason and the provenance of every other answer. A tool
+    /// that refuses a write before the plan is even read still describes the session: an answer with an
+    /// empty root and generation zero would be the one answer of this server that cannot be told apart
+    /// from another session's.
+    /// </summary>
+    ChangeApplied Refused(string planId, string reason);
 }

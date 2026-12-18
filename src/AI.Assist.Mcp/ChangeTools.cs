@@ -43,12 +43,10 @@ public sealed class ChangeTools
         {
             if (!_writes.Allowed)
             {
-                return new ChangeApplied
-                {
-                    PlanId = planId ?? string.Empty,
-                    Reason = "This session may not write: it was started without --allow-writes. The plan is held "
-                             + "and nothing was changed. Start the command with --allow-writes to apply it."
-                };
+                return _changes.Refused(
+                    planId,
+                    "This session may not write: it was started without --allow-writes. The plan is held "
+                    + "and nothing was changed. Start the command with --allow-writes to apply it.");
             }
 
             return _changes.Apply(planId ?? string.Empty);

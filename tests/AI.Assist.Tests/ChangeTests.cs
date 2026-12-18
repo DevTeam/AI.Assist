@@ -368,6 +368,24 @@ public class ChangeTests : IDisposable
         after.Symbol!.Name.ShouldBe("Label");
     }
 
+    [Fact]
+    public void ShouldStampAnAnswerThatRefusesToWrite()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        // A refusal is still an answer about this session: it carries the root and the generation of
+        // every other answer, so a client can tell which session and which code it describes.
+        var tools = new ChangeTools(changes, new WriteAccess(false));
+        var answer = tools.Apply(preview.PlanId);
+        var structured = answer.StructuredContent!.Value;
+
+        structured.GetProperty("applied").GetBoolean().ShouldBeFalse();
+        structured.GetProperty("root").GetString().ShouldNotBeNullOrEmpty();
+        structured.GetProperty("generation").GetInt32().ShouldBeGreaterThan(0);
+        structured.GetProperty("tier").GetString().ShouldBe(SessionTiers.Compilation);
+    }
+
     private (IChangeQuery Changes, string Root) Loaded()
     {
         var root = Directory("Fresh", Source);
