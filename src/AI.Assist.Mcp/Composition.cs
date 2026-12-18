@@ -20,6 +20,8 @@ public partial class Composition
         .Arg<Core.IServices>("services")
         .Bind<IStdErr>().To<StdErr>()
         .Bind<ISessionStatusReader>().To<SessionStatusReader>()
+        .Bind<IMsBuild>().To<MsBuild>()
+        .Bind<IProjectQuery>().To<ProjectQuery>()
         .Bind<IMcpHostFactory>().To<McpHostFactory>()
         .Root<IMcpHostFactory>("Hosts");
 }

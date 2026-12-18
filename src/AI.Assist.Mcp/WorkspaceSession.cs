@@ -1,0 +1,347 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using AI.Assist.Abstractions;
+using AI.Assist.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>
+/// A session over the projects of one directory. Nothing is compiled until a request needs it: a
+/// question about the repository as a whole is answered from the map, and only a question about
+/// declarations pays for a compilation, one project at a time.
+/// </summary>
+/// <remarks>
+/// The composition that holds this object is shared by every request of the server, so the cache is
+/// guarded here and not by a hint of the container: the lifetime of a session outlives a request, and
+/// two clients may ask at once.
+/// </remarks>
+public sealed class WorkspaceSession : IWorkspaceSession
+{
+    private static readonly string[] IgnoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
+
+    private readonly IServices _services;
+    private readonly IProjectQuery _query;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, LoadedProject> _loaded = new(StringComparer.OrdinalIgnoreCase);
+
+    private IReadOnlyList<string>? _projects;
+
+    public WorkspaceSession(string root, IServices services, IProjectQuery query)
+    {
+        _services = services;
+        _query = query;
+        Root = _services.Paths.Canonicalize(root);
+    }
+
+    public string Root { get; }
+
+    /// <summary>Every project file of the directory, in ordinal order of its path.</summary>
+    public IReadOnlyList<string> Projects
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _projects ??= FindProjects();
+            }
+        }
+    }
+
+    public LoadedProject? Find(string project)
+    {
+        lock (_gate)
+        {
+            LoadedProject result;
+            return _loaded.TryGetValue(project, out result!) ? result : null;
+        }
+    }
+
+    public SessionLoadResult Load(string? project, CancellationToken cancellationToken)
+    {
+        var result = new SessionLoadResult { Root = Root };
+        var targets = Targets(project, cancellationToken);
+
+        if (targets.Count == 0)
+        {
+            result.Reason = project is { Length: > 0 }
+                ? "No project named '" + project + "' was found under " + Root + "."
+                : "No project file was found under " + Root + ".";
+            return result;
+        }
+
+        foreach (var target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result.Projects.Add(LoadProject(target, cancellationToken));
+        }
+
+        var loaded = result.Projects.Count(item => item.Loaded);
+        if (loaded > 0)
+        {
+            result.Tier = SessionTiers.Compilation;
+        }
+        else
+        {
+            // A session that could not compile says why in a sentence a caller can act on, and the
+            // first project's message is the one that matters: the others usually failed the same way.
+            result.Reason = result.Projects.Count > 0 ? result.Projects[0].Error : string.Empty;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The projects a load names: one by its name or file name, or all of them. A client that asks for
+    /// the whole directory gets every project, which is the expensive but complete answer.
+    /// </summary>
+    private List<string> Targets(string? project, CancellationToken cancellationToken)
+    {
+        var all = Projects;
+        if (string.IsNullOrWhiteSpace(project))
+        {
+            return new List<string>(all);
+        }
+
+        var name = project!.Trim();
+        var matches = new List<string>();
+        foreach (var path in all)
+        {
+            var file = Path.GetFileNameWithoutExtension(path);
+            if (string.Equals(file, name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(path, name, StringComparison.OrdinalIgnoreCase))
+            {
+                matches.Add(path);
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            // A client may name a declaration or a path of the project, so a suffix of the path is
+            // tried before the project is called unknown.
+            foreach (var path in all)
+            {
+                if (path.EndsWith(Path.DirectorySeparatorChar + name + ".csproj", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith("/" + name + ".csproj", StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(path);
+                }
+            }
+        }
+
+        return matches;
+    }
+
+    private LoadedProject LoadProject(string projectPath, CancellationToken cancellationToken)
+    {
+        var key = _services.Paths.Canonicalize(projectPath);
+
+        // A second request about the same project costs nothing. The cache holds a compilation built
+        // from the files as they were when it was loaded, and a client that edited a file asks again.
+        lock (_gate)
+        {
+            LoadedProject cached;
+            if (_loaded.TryGetValue(key, out cached!))
+            {
+                return cached;
+            }
+        }
+
+        var loaded = Compile(projectPath, cancellationToken);
+
+        lock (_gate)
+        {
+            _loaded[key] = loaded;
+
+            // The assembly name is what a project reference points at, so the same project is also
+            // found by it: a caller asks by the name it sees in a dependency edge.
+            if (loaded.AssemblyName.Length > 0)
+            {
+                _loaded[loaded.AssemblyName] = loaded;
+            }
+        }
+
+        return loaded;
+    }
+
+    private LoadedProject Compile(string projectPath, CancellationToken cancellationToken)
+    {
+        var answer = _query.Query(projectPath, cancellationToken);
+        var project = new LoadedProject
+        {
+            ProjectPath = answer.ProjectPath,
+            AssemblyName = answer.AssemblyName,
+            TargetFramework = answer.TargetFramework,
+            Project = string.IsNullOrEmpty(answer.AssemblyName)
+                ? Path.GetFileNameWithoutExtension(projectPath)
+                : answer.AssemblyName
+        };
+
+        if (!answer.Succeeded)
+        {
+            project.Error = answer.Error.Length > 0
+                ? answer.Error
+                : "The build of " + Path.GetFileName(projectPath) + " reported no source file.";
+            return project;
+        }
+
+        var request = new IndexRequest(_services.Paths)
+        {
+            ProjectName = project.Project,
+            AssemblyName = answer.AssemblyName,
+            ProjectPath = _services.Paths.Relative(Root, projectPath),
+            Framework = answer.TargetFramework,
+            BaseDirectory = Root,
+            IntermediateDirectory = answer.IntermediateDirectory,
+            LanguageVersion = answer.LangVersion,
+            OutputType = answer.OutputType,
+            Role = _services.Roles.IsTestProject(_services.Paths.Relative(Root, projectPath), project.Project)
+                ? IMapRoles.Test
+                : IMapRoles.Source,
+
+            // The query asks a design-time build, so the code it describes may be half-written and its
+            // errors are not defects of the code.
+            DesignTime = true
+        };
+
+        foreach (var file in answer.CompileFiles)
+        {
+            request.SourceFiles.Add(file);
+        }
+
+        foreach (var reference in answer.References)
+        {
+            request.ReferencePaths.Add(reference.Path);
+            if (reference.ProjectFile.Length > 0)
+            {
+                request.ProjectReferenceAssemblies.Add(Path.GetFileNameWithoutExtension(reference.ProjectFile));
+            }
+        }
+
+        foreach (var symbol in answer.DefineConstants)
+        {
+            request.PreprocessorSymbols.Add(symbol);
+        }
+
+        try
+        {
+            var compilation = _services.Compiler.Compile(request, cancellationToken);
+            compilation = WithProjectReferences(compilation, answer, cancellationToken);
+            project.Compilation = compilation;
+            project.Declarations = CountDeclarations(compilation, cancellationToken);
+            project.Loaded = true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is InvalidOperationException)
+        {
+            project.Error = "The compilation of " + project.Project + " failed: " + exception.Message;
+        }
+
+        return project;
+    }
+
+    /// <summary>
+    /// Replaces the assembly of a project reference with the compilation this session holds. A build of
+    /// one project writes the assembly of its references on its own schedule, so binding against the
+    /// file would describe another build; the compilation of the referenced project is the code that is
+    /// open in front of the person.
+    /// </summary>
+    private CSharpCompilation WithProjectReferences(
+        CSharpCompilation compilation,
+        ProjectQueryResult answer,
+        CancellationToken cancellationToken)
+    {
+        foreach (var reference in answer.References)
+        {
+            if (reference.ProjectFile.Length == 0 || !File.Exists(reference.ProjectFile))
+            {
+                continue;
+            }
+
+            PortableExecutableReference? existing = null;
+            foreach (var candidate in compilation.References)
+            {
+                var file = candidate as PortableExecutableReference;
+                if (file?.FilePath != null
+                    && string.Equals(_services.Paths.Canonicalize(file.FilePath), _services.Paths.Canonicalize(reference.Path), StringComparison.OrdinalIgnoreCase))
+                {
+                    existing = file;
+                    break;
+                }
+            }
+
+            if (existing == null)
+            {
+                continue;
+            }
+
+            var loaded = LoadProject(reference.ProjectFile, cancellationToken);
+            if (loaded.Compilation != null)
+            {
+                compilation = compilation.ReplaceReference(existing, loaded.Compilation.ToMetadataReference());
+            }
+        }
+
+        return compilation;
+    }
+
+    /// <summary>
+    /// The number of declarations a compilation binds, counted the way the map counts them: one per
+    /// file, with the accessibility rule the extraction applies. A count from the map instead would
+    /// describe the last build and not the compilation this session holds.
+    /// </summary>
+    private int CountDeclarations(CSharpCompilation compilation, CancellationToken cancellationToken)
+    {
+        var count = 0;
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            count += _services.CompilationIndexer.DeclarationIds(compilation, tree, cancellationToken).Count;
+        }
+
+        return count;
+    }
+
+    private IReadOnlyList<string> FindProjects()
+    {
+        var result = new List<string>();
+        if (!Directory.Exists(Root))
+        {
+            return result;
+        }
+
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        foreach (var path in Directory.EnumerateFiles(Root, "*.csproj", options))
+        {
+            if (IsIgnored(path))
+            {
+                continue;
+            }
+
+            result.Add(path);
+        }
+
+        result.Sort(StringComparer.Ordinal);
+        return result;
+    }
+
+    private bool IsIgnored(string path)
+    {
+        var relative = _services.Paths.Relative(Root, path);
+        foreach (var segment in relative.Split('/'))
+        {
+            foreach (var ignored in IgnoredSegments)
+            {
+                if (string.Equals(ignored, segment, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+}

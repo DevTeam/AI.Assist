@@ -19,13 +19,18 @@ public sealed class McpHost : IMcpHost
 
     private readonly McpServer _server;
 
-    public McpHost(string root, ISessionStatusReader status, IStdErr stdErr)
+    public McpHost(
+        string root,
+        ISessionStatusReader status,
+        IWorkspaceSession session,
+        IStdErr stdErr)
     {
         // A protocol owns standard output: a single sentence printed there breaks the session, so the
         // server of this process is given no console at all and its own diagnostics go to stderr.
         var tools = new McpServerPrimitiveCollection<McpServerTool>
         {
-            new SessionStatusTool(root, status).Create()
+            new SessionStatusTool(root, status).Create(),
+            new SessionLoadTool(session).Create()
         };
 
         _server = McpServer.Create(
@@ -49,17 +54,30 @@ public sealed class McpHost : IMcpHost
         typeof(McpHost).Assembly.GetName().Version?.ToString() ?? "0.0.0";
 }
 
-/// <summary>Creates the server of a repository, over the reader of the graph it is given.</summary>
+/// <summary>Creates the server of a repository, over the graph of the tool it is given.</summary>
 public sealed class McpHostFactory : IMcpHostFactory
 {
+    private readonly Core.IServices _services;
+    private readonly IProjectQuery _query;
     private readonly ISessionStatusReader _status;
     private readonly IStdErr _stdErr;
 
-    public McpHostFactory(ISessionStatusReader status, IStdErr stdErr)
+    public McpHostFactory(
+        Core.IServices services,
+        IProjectQuery query,
+        ISessionStatusReader status,
+        IStdErr stdErr)
     {
+        _services = services;
+        _query = query;
         _status = status;
         _stdErr = stdErr;
     }
 
-    public IMcpHost Create(string root) => new McpHost(root, _status, _stdErr);
+    /// <summary>
+    /// A session belongs to a directory, so it is created here and not by the composition: the root of
+    /// a run is known when the command starts, not while the graph is composed.
+    /// </summary>
+    public IMcpHost Create(string root) =>
+        new McpHost(root, _status, new WorkspaceSession(root, _services, _query), _stdErr);
 }

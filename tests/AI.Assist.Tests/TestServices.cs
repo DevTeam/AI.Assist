@@ -7,9 +7,11 @@ namespace AI.Assist.Tests;
 /// The services of the map, assembled by hand for a test. A test builds the objects it exercises
 /// explicitly, because it is asserting on one of them: a composed graph would hide which implementation
 /// answered, and a failure would point at a binding instead of at the code under test. The properties
-/// mirror <see cref="IServices"/> so a test names a dependency exactly as the composition does.
+/// mirror <see cref="IServices"/> so a test names a dependency exactly as the composition does, and
+/// the interface is declared rather than restated, so a service added to the map stops this file from
+/// compiling instead of leaving a test with a stale graph.
 /// </summary>
-public sealed class TestServices
+public sealed class TestServices : IServices
 {
     public TestServices()
     {
