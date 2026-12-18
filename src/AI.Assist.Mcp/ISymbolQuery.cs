@@ -57,7 +57,7 @@ public interface IPagedResult
 }
 
 /// <summary>What a search found, and whether it was cut.</summary>
-public sealed class SymbolSearchResult : IPagedResult
+public sealed class SymbolSearchResult : IPagedResult, IAnswered
 {
     public string Root { get; set; } = string.Empty;
 
@@ -75,12 +75,15 @@ public sealed class SymbolSearchResult : IPagedResult
     /// <summary>True when more declarations matched than the answer holds.</summary>
     public bool Truncated { get; set; }
 
-    /// <summary>
-    /// The cursor that continues this answer, or <c>null</c> when there is nothing left. A caller passes
+    /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left. A caller passes
     /// it back as <c>cursor</c>; the answer then continues after the last record it received, so a
     /// continued answer never repeats or loses a record, even when the code changed in between.
     /// </summary>
     public string? NextCursor { get; set; }
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
 }
 
 /// <summary>One place a declaration is used.</summary>
@@ -99,7 +102,7 @@ public sealed class ReferenceLocation
 }
 
 /// <summary>The uses of a declaration.</summary>
-public sealed class ReferenceResult : IPagedResult
+public sealed class ReferenceResult : IPagedResult, IAnswered
 {
     public string Root { get; set; } = string.Empty;
 
@@ -121,6 +124,10 @@ public sealed class ReferenceResult : IPagedResult
 
     /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
     public string? NextCursor { get; set; }
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
 }
 
 /// <summary>
@@ -140,8 +147,8 @@ public interface ISymbolQuery
     /// </summary>
     SymbolSearchResult Find(string query, int limit, string? cursor = null);
 
-    /// <summary>The card of one declaration by documentation id, or <c>null</c> when it is not held.</summary>
-    SymbolInfo? Get(string id);
+    /// <summary>The card of one declaration by documentation id.</summary>
+    SymbolCardResult Get(string id);
 
     /// <summary>The places a declaration is used, across the projects the session holds.</summary>
     ReferenceResult References(string id, int limit, string? cursor = null);
@@ -164,4 +171,11 @@ public interface ISymbolQuery
     /// at any depth, with their uses and whether they are test projects.
     /// </summary>
     ImpactResult Impact(string id, int limit, string? cursor = null);
+
+    /// <summary>
+    /// The declaration at a position: the member the file, line and column point at, and the member
+    /// that contains it when the position is in a body. A caller that has a place in a file and no id
+    /// is the case this answers.
+    /// </summary>
+    SymbolCardResult At(string file, int line, int column);
 }

@@ -23,7 +23,7 @@ public sealed class HierarchyEntry
 }
 
 /// <summary>The family of one type: what it extends, what extends it and what implements it.</summary>
-public sealed class HierarchyResult : IPagedResult
+public sealed class HierarchyResult : IPagedResult, IAnswered
 {
     public string Root { get; set; } = string.Empty;
 
@@ -51,4 +51,8 @@ public sealed class HierarchyResult : IPagedResult
 
     /// <summary>The cursor that continues the list of derived types, or <c>null</c> when there is none.</summary>
     public string? NextCursor { get; set; }
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
 }

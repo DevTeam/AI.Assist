@@ -33,7 +33,7 @@ public sealed class ImpactEntry
 }
 
 /// <summary>What a change to one declaration reaches.</summary>
-public sealed class ImpactResult : IPagedResult
+public sealed class ImpactResult : IPagedResult, IAnswered
 {
     public string Root { get; set; } = string.Empty;
 
@@ -64,4 +64,8 @@ public sealed class ImpactResult : IPagedResult
     public bool Truncated { get; set; }
 
     public string? NextCursor { get; set; }
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
 }

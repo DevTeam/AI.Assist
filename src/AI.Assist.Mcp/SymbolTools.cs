@@ -35,7 +35,7 @@ public sealed class SymbolTools
     }
 
     public McpServerTool[] Create() =>
-        [FindTool(), GetTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool(), ImpactTool()];
+        [FindTool(), GetTool(), AtTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool(), ImpactTool()];
 
     private McpServerTool FindTool() => McpServerTool.Create(
         Find,
@@ -92,7 +92,28 @@ public sealed class SymbolTools
             UseStructuredContent = true
         });
 
-    private McpServerTool HierarchyTool() => McpServerTool.Create(        Hierarchy,
+    /// <summary>Adds the declaration at a position of a file.</summary>
+    private McpServerTool AtTool() => McpServerTool.Create(
+        At,
+        new McpServerToolCreateOptions
+        {
+            Name = "symbol_at",
+            Title = "Declaration at a position",
+            Description =
+                "Describe the declaration at a file, line and column, all 1-based: the member under that "
+                + "position and the member that contains it, each with its documentation id, its signature "
+                + "and its span. A caller that has a caret and no id starts here. The line and the column "
+                + "address the code as this session compiled it; when a file changed since then the answer "
+                + "carries stale and names session_load.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool HierarchyTool() => McpServerTool.Create(
+        Hierarchy,
         new McpServerToolCreateOptions
         {
             Name = "type_hierarchy",
@@ -122,15 +143,21 @@ public sealed class SymbolTools
     public CallToolResult Impact(string id, int limit = DefaultLimit, string? cursor = null) =>
         Answer(() => _symbols.Impact(id ?? string.Empty, Limit(limit), cursor));
 
-    /// <summary>The card of one declaration.</summary>
+    /// <summary>The card of one declaration, with the provenance of the answer.</summary>
     public CallToolResult Get(string id) =>
         Answer(() =>
         {
-            var symbol = _symbols.Get(id ?? string.Empty);
-            return symbol ?? throw new InvalidOperationException(
-                "No declaration with the id " + id + " is held by this session. Search for it with find_symbol, "
-                + "or load its project with session_load.");
+            var card = _symbols.Get(id ?? string.Empty);
+            return card.Symbol != null
+                ? card
+                : throw new InvalidOperationException(
+                    "No declaration with the id " + id + " is held by this session. Search for it with find_symbol, "
+                    + "or load its project with session_load.");
         });
+
+    /// <summary>The declaration at a position of a file.</summary>
+    public CallToolResult At(string file, int line, int column) =>
+        Answer(() => _symbols.At(file ?? string.Empty, line, column));
 
     /// <summary>The uses of one declaration.</summary>
     public CallToolResult References(string id, int limit = DefaultLimit, string? cursor = null) =>

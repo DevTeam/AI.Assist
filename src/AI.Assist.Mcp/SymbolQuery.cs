@@ -70,17 +70,26 @@ public sealed class SymbolQuery : ISymbolQuery
 
         found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
         result.Searched = searched.ToArray();
-        return Page(
-            result,
-            found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
-            limit,
-            cursor,
-            (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray());
+        return Mark(
+            projects,
+            Page(
+                result,
+                found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
+                limit,
+                cursor,
+                (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray()));
     }
 
-    public SymbolInfo? Get(string id)
+    public SymbolCardResult Get(string id)
     {
-        foreach (var project in _session.LoadedProjects)
+        var result = new SymbolCardResult
+        {
+            Root = _session.Root,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        foreach (var project in projects)
         {
             var index = IndexOf(project);
             if (index == null)
@@ -92,7 +101,8 @@ public sealed class SymbolQuery : ISymbolQuery
             {
                 if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
                 {
-                    return ToInfo(symbol);
+                    result.Symbol = ToInfo(symbol);
+                    return Mark(projects, result);
                 }
             }
         }
@@ -103,11 +113,18 @@ public sealed class SymbolQuery : ISymbolQuery
         {
             if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
             {
-                return ToInfo(symbol);
+                result.Symbol = ToInfo(symbol);
+                result.Tier = SessionTiers.Map;
+                result.Reason = "Answered from the map of the last build: the code as it is now is not compiled, so a "
+                                + "signature or a span may have changed. Call session_load to describe the current code.";
+                return Mark(Array.Empty<LoadedProject>(), result);
             }
         }
 
-        return null;
+        result.Tier = SessionTiers.Map;
+        result.Reason = "No declaration with the id " + id + " is held by this session: neither a loaded project nor "
+                        + "the map describes it.";
+        return Mark(projects, result);
     }
 
     public ReferenceResult References(string id, int limit, string? cursor = null)
@@ -146,12 +163,14 @@ public sealed class SymbolQuery : ISymbolQuery
         found.Sort(CompareLocations);
 
         result.Count = found.Count;
-        return Page(
-            result,
-            found.Select(location => (Key(location), Info: (object)location)).ToList(),
-            limit,
-            cursor,
-            (answer, page) => answer.References = page.Cast<ReferenceLocation>().ToArray());
+        return Mark(
+            projects,
+            Page(
+                result,
+                found.Select(location => (Key(location), Info: (object)location)).ToList(),
+                limit,
+                cursor,
+                (answer, page) => answer.References = page.Cast<ReferenceLocation>().ToArray()));
     }
 
     /// <summary>The order of two uses: by file, then by position in it.</summary>
@@ -207,6 +226,199 @@ public sealed class SymbolQuery : ISymbolQuery
         result.NextCursor = truncated && page.Count > 0 ? records[start + page.Count - 1].Key : null;
 
         return result;
+    }
+
+    /// <summary>
+    /// The declaration at a position of a loaded file. The member under the position wins, and the
+    /// member that contains it is reported beside it: a caller with a caret in a method body wants the
+    /// method, and a caller on a call inside it wants the call.
+    /// </summary>
+    public SymbolCardResult At(string file, int line, int column)
+    {
+        var result = new SymbolCardResult
+        {
+            Root = _session.Root,
+            File = file ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded, so no position can be resolved. A map holds "
+                            + "spans and not the syntax they point into: call session_load first.";
+            return Mark(projects, result);
+        }
+
+        if (line <= 0 || column <= 0)
+        {
+            throw new ArgumentException("A line and a column of a position are 1-based and positive.");
+        }
+
+        foreach (var project in projects)
+        {
+            var compilation = project.Compilation!;
+            var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (!string.Equals(_services.Paths.Relative(baseDirectory, tree.FilePath), file, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(tree.FilePath, file, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var text = tree.GetText();
+                if (line > text.Lines.Count)
+                {
+                    continue;
+                }
+
+                var position = text.Lines[line - 1].Start + Math.Min(column - 1, text.Lines[line - 1].Span.Length);
+                var model = compilation.GetSemanticModel(tree);
+                var token = tree.GetRoot().FindToken(position);
+                var node = token.Parent;
+                if (node == null)
+                {
+                    continue;
+                }
+
+                result.File = _services.Paths.Relative(baseDirectory, tree.FilePath);
+                result.At = line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + ":" + column.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                result.Text = text.Lines[line - 1].ToString().Trim();
+
+                var member = Declaration(node, model);
+                var enclosing = member == null ? null : Enclosing(member, model);
+                result.Symbol = member == null ? null : Card(member, project);
+                result.Enclosing = enclosing == null ? null : Card(enclosing, project);
+
+                if (member == null)
+                {
+                    result.Reason = "The position is in no declaration of " + result.File + ": it lies in code "
+                                    + "that declares nothing, such as a using directive or a comment.";
+                }
+
+                return Mark(projects, result);
+            }
+        }
+
+        result.Reason = "No loaded project compiles a file named '" + file + ". The answer names no declaration "
+                        + "rather than guessing one from a similar path.";
+        return Mark(projects, result);
+    }
+
+    /// <summary>The innermost declaration the node belongs to, or <c>null</c> when it belongs to none.</summary>
+    private static ISymbol? Declaration(SyntaxNode node, SemanticModel model)
+    {
+        var current = node as SyntaxNode;
+        while (current != null)
+        {
+            // A namespace is a member of the compilation in the syntax tree, but it is a container and
+            // not the declaration a reader points at: a position on `namespace` is in no declaration of
+            // a member, and saying so is more useful than naming the namespace it opens.
+            if (current is MemberDeclarationSyntax and not BaseNamespaceDeclarationSyntax
+                || current is LocalFunctionStatementSyntax)
+            {
+                var symbol = model.GetDeclaredSymbol(current);
+                if (symbol != null)
+                {
+                    return symbol;
+                }
+            }
+
+            current = current.Parent;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The declaration that contains another one. A method of a type is contained by the type, which is
+    /// what a reader needs when it asked about a statement inside a body.
+    /// </summary>
+    private static ISymbol? Enclosing(ISymbol member, SemanticModel model)
+    {
+        var type = member.ContainingType;
+        if (type == null)
+        {
+            return null;
+        }
+
+        var location = type.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        if (location == null)
+        {
+            return null;
+        }
+
+        var node = location.SourceTree?.GetRoot().FindNode(location.SourceSpan);
+        return node == null ? null : model.GetDeclaredSymbol(node);
+    }
+
+    /// <summary>One declaration as a card, in the shape of the map.</summary>
+    private SymbolInfo Card(ISymbol symbol, LoadedProject project)
+    {
+        var info = new SymbolInfo
+        {
+            Id = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty,
+            Name = symbol.Name,
+            Namespace = _services.SymbolFormat.NamespaceOf(symbol),
+            Kind = _services.SymbolFormat.KindOf(symbol),
+            Signature = _services.SymbolFormat.Compact(symbol),
+            Accessibility = _services.SymbolFormat.AccessibilityOf(symbol.DeclaredAccessibility),
+            Project = project.Project,
+            IsObsolete = false
+        };
+
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        var spans = new List<string>();
+        foreach (var location in symbol.Locations)
+        {
+            if (!location.IsInSource)
+            {
+                continue;
+            }
+
+            var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+            var span = ToSpan(location.GetLineSpan());
+            spans.Add(span);
+            if (info.File.Length == 0)
+            {
+                info.File = file;
+                info.Span = span;
+            }
+        }
+
+        info.Spans = spans.ToArray();
+        return info;
+    }
+
+    /// <summary>
+    /// Stamps an answer with the generation of the session and whether the code moved on since it was
+    /// compiled. Every answer goes through here, so none can claim to describe the current code without
+    /// saying that it may not.
+    /// </summary>
+    private T Mark<T>(IReadOnlyList<LoadedProject> projects, T answer)
+        where T : IAnswered
+    {
+        answer.Generation = _session.Generation;
+        foreach (var project in projects)
+        {
+            if (project.IsStale())
+            {
+                answer.Stale = true;
+                break;
+            }
+        }
+
+        if (answer.Stale && answer.Reason.Length == 0)
+        {
+            answer.Reason = "A source file changed after this compilation was built, so a signature or a span of "
+                            + "this answer may no longer match the code in front of the reader. Call session_load to "
+                            + "compile the code as it is now.";
+        }
+
+        return answer;
     }
 
     /// <summary>
@@ -532,12 +744,12 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
-        return Page(
+        return Mark(projects, Page(
             result,
             unique.Select(entry => (entry.Id, Info: (object)entry)).ToList(),
             limit,
             cursor,
-            (answer, page) => answer.DerivedTypes = page.Cast<HierarchyEntry>().ToArray());
+            (answer, page) => answer.DerivedTypes = page.Cast<HierarchyEntry>().ToArray()));
     }
 
     /// <summary>
@@ -616,12 +828,12 @@ public sealed class SymbolQuery : ISymbolQuery
         result.Reason = "The compiler of this session: analyzers and source generators of the project were not run, "
                         + "so a rule or a generated member they would add is not part of this answer.";
 
-        return Page(
+        return Mark(selected, Page(
             result,
             found.Select(item => (Key(item), Info: (object)item)).ToList(),
             limit,
             cursor,
-            (answer, page) => answer.Diagnostics = page.Cast<DiagnosticItem>().ToArray());
+            (answer, page) => answer.Diagnostics = page.Cast<DiagnosticItem>().ToArray()));
     }
 
     /// <summary>
@@ -722,12 +934,12 @@ public sealed class SymbolQuery : ISymbolQuery
                         + "declaration through reflection, and a project whose compilation is not loaded, are not part of "
                         + "this answer.";
 
-        return Page(
+        return Mark(projects, Page(
             result,
             entries.Select(entry => (entry.Project, Info: (object)entry)).ToList(),
             limit,
             cursor,
-            (answer, page) => answer.Projects = page.Cast<ImpactEntry>().ToArray());
+            (answer, page) => answer.Projects = page.Cast<ImpactEntry>().ToArray()));
     }
 
     /// <summary>
@@ -968,12 +1180,14 @@ public sealed class SymbolQuery : ISymbolQuery
 
         found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
         result.Searched = _map.Sources.ToArray();
-        return Page(
-            result,
-            found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
-            limit,
-            cursor,
-            (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray());
+        return Mark(
+            Array.Empty<LoadedProject>(),
+            Page(
+                result,
+                found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
+                limit,
+                cursor,
+                (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray()));
     }
 
     /// <summary>

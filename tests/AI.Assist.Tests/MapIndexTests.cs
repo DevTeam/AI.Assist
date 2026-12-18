@@ -91,8 +91,8 @@ public class MapIndexTests
         found.Reason.ShouldContain("session_load");
 
         var card = query.Get("T:Sample.Core.Order");
-        card.ShouldNotBeNull();
-        card!.Kind.ShouldBe("class");
+        card.Symbol.ShouldNotBeNull();
+        card.Symbol!.Kind.ShouldBe("class");
 
         // The map holds the reverse edges the build worked out, so the uses are known in terms of
         // declarations, and the answer says that it names declarations rather than places.

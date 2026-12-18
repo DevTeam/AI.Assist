@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json.Serialization;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
@@ -21,6 +22,13 @@ public interface IWorkspaceSession
     /// empty, and reports how many declarations each of them binds.
     /// </summary>
     SessionLoadResult Load(string? project, System.Threading.CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The number of the generation of this session: it goes up by one every time a load changes what
+    /// the session holds. An answer names the generation it was produced from, so a caller can tell
+    /// whether two answers describe the same code without comparing their contents.
+    /// </summary>
+    int Generation { get; }
 
     /// <summary>The compilation of a project this session holds, or <c>null</c> when it holds none.</summary>
     LoadedProject? Find(string project);
@@ -92,4 +100,60 @@ public sealed class LoadedProject
     /// </summary>
     [JsonIgnore]
     public List<string> ProjectReferencePaths { get; } = new List<string>();
+
+    /// <summary>The generation of the session this compilation was built in.</summary>
+    public int Generation { get; set; }
+
+    /// <summary>
+    /// The state of every source file when this compilation was built: its length and its last write
+    /// time. A compilation is a statement about the files as they were, and comparing these with the
+    /// files as they are is what lets an answer say that it may no longer describe the code.
+    /// </summary>
+    [JsonIgnore]
+    public Dictionary<string, FileStamp> Stamps { get; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when a source file changed after this compilation was built. A deleted file is a change as
+    /// well: the compilation still holds it, and the code in front of the person does not.
+    /// </summary>
+    public bool IsStale()
+    {
+        foreach (var pair in Stamps)
+        {
+            var current = FileStamp.Of(pair.Key);
+            if (current == null || !current.Equals(pair.Value))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+/// <summary>The state of one file: its length and its last write time.</summary>
+public readonly struct FileStamp : IEquatable<FileStamp>
+{
+    public FileStamp(long length, long ticks)
+    {
+        Length = length;
+        Ticks = ticks;
+    }
+
+    public long Length { get; }
+
+    public long Ticks { get; }
+
+    /// <summary>The state of a file, or <c>null</c> when it does not exist.</summary>
+    public static FileStamp? Of(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc.Ticks) : null;
+    }
+
+    public bool Equals(FileStamp other) => Length == other.Length && Ticks == other.Ticks;
+
+    public override bool Equals(object? obj) => obj is FileStamp other && Equals(other);
+
+    public override int GetHashCode() => HashCode.Combine(Length, Ticks);
 }

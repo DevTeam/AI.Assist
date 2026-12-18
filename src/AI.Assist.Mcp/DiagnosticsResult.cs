@@ -29,7 +29,7 @@ public sealed class DiagnosticItem
 }
 
 /// <summary>The problems of the code a session holds.</summary>
-public sealed class DiagnosticsResult : IPagedResult
+public sealed class DiagnosticsResult : IPagedResult, IAnswered
 {
     public string Root { get; set; } = string.Empty;
 
@@ -51,4 +51,8 @@ public sealed class DiagnosticsResult : IPagedResult
     public bool Truncated { get; set; }
 
     public string? NextCursor { get; set; }
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
 }

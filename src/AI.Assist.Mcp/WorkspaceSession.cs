@@ -31,6 +31,8 @@ public sealed class WorkspaceSession : IWorkspaceSession
 
     private IReadOnlyList<string>? _projects;
 
+    private int _generation;
+
     public WorkspaceSession(string root, IServices services, IProjectQuery query)
     {
         _services = services;
@@ -39,6 +41,22 @@ public sealed class WorkspaceSession : IWorkspaceSession
     }
 
     public string Root { get; }
+
+    /// <summary>
+    /// The number of the generation of this session. A load changes what the session holds, so it goes
+    /// up by one; an answer produced from a generation says which one, and a caller that remembers the
+    /// number knows whether a second answer describes the same code.
+    /// </summary>
+    public int Generation
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _generation;
+            }
+        }
+    }
 
     /// <summary>Every project file of the directory, in ordinal order of its path.</summary>
     public IReadOnlyList<string> Projects
@@ -166,12 +184,14 @@ public sealed class WorkspaceSession : IWorkspaceSession
     {
         var key = _services.Paths.Canonicalize(projectPath);
 
-        // A second request about the same project costs nothing. The cache holds a compilation built
-        // from the files as they were when it was loaded, and a client that edited a file asks again.
+        // A second request about the same project costs nothing, unless a source file changed since it
+        // was compiled: then the cache describes code that is no longer on disk, and the only way out of
+        // a stale answer is to compile the project again. Without this a session could report that its
+        // code moved on and still have no call that would refresh it.
         lock (_gate)
         {
             LoadedProject cached;
-            if (_loaded.TryGetValue(key, out cached!))
+            if (_loaded.TryGetValue(key, out cached!) && !cached.IsStale())
             {
                 return cached;
             }
@@ -181,6 +201,8 @@ public sealed class WorkspaceSession : IWorkspaceSession
 
         lock (_gate)
         {
+            _generation++;
+            loaded.Generation = _generation;
             _loaded[key] = loaded;
 
             // The assembly name is what a project reference points at, so the same project is also
@@ -262,6 +284,18 @@ public sealed class WorkspaceSession : IWorkspaceSession
             project.Request = request;
             project.Declarations = CountDeclarations(compilation, cancellationToken);
             project.Loaded = true;
+
+            // The compilation is a statement about the files as they were at this moment. Recording
+            // their state is what lets a later answer tell the caller the code has moved on, instead of
+            // silently describing a file that no longer exists in that form.
+            foreach (var file in request.SourceFiles)
+            {
+                var stamp = FileStamp.Of(file);
+                if (stamp != null)
+                {
+                    project.Stamps[file] = stamp.Value;
+                }
+            }
         }
         catch (Exception exception) when (exception is IOException || exception is InvalidOperationException)
         {

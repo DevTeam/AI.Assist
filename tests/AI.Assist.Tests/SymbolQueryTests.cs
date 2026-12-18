@@ -62,7 +62,7 @@ public class SymbolQueryTests : IDisposable
         var (session, symbols) = Loaded();
         var id = "T:Fresh.Hello";
 
-        var info = symbols.Get(id);
+        var info = symbols.Get(id).Symbol;
 
         info.ShouldNotBeNull();
         info!.Id.ShouldBe(id);
