@@ -482,11 +482,41 @@ public sealed class MapRenderer : IMapRenderer
     private void AppendTests(StringBuilder builder, SolutionMap map)
     {
         var heading = false;
+        var order = new List<string>();
+        var groups = new Dictionary<string, List<IndexResult>>(StringComparer.Ordinal);
         foreach (var project in map.Projects)
         {
             if (!string.Equals(project.Role, IMapRoles.Test, StringComparison.Ordinal))
             {
                 continue;
+            }
+
+            List<IndexResult> group;
+            if (!groups.TryGetValue(project.Project, out group))
+            {
+                group = new List<IndexResult>();
+                groups[project.Project] = group;
+                order.Add(project.Project);
+            }
+
+            group.Add(project);
+        }
+
+        foreach (var name in order)
+        {
+            // A file compiled for several frameworks is one line: the frameworks of a test project
+            // carry the same files, and listing them once per framework spends the budget of the map
+            // on a list a reader already has.
+            var cards = new Dictionary<string, FileCard>(StringComparer.Ordinal);
+            foreach (var project in groups[name])
+            {
+                foreach (var card in project.Files)
+                {
+                    if (!cards.ContainsKey(card.Path))
+                    {
+                        cards[card.Path] = card;
+                    }
+                }
             }
 
             if (!heading)
@@ -495,9 +525,12 @@ public sealed class MapRenderer : IMapRenderer
                 builder.Append("## Tests\n\n");
             }
 
-            builder.Append("### ").Append(Escape(project.Framework.Length == 0 ? project.Project : project.Project + " · " + project.Framework)).Append("\n\n");
-            foreach (var card in project.Files)
+            var paths = new List<string>(cards.Keys);
+            paths.Sort(StringComparer.Ordinal);
+            builder.Append("### ").Append(Escape(name)).Append("\n\n");
+            foreach (var path in paths)
             {
+                var card = cards[path];
                 var summary = card.Summary.Length == 0 ? _paths.Stem(card.Path) : card.Summary;
                 builder.Append("- `").Append(Escape(card.Path)).Append("` — ").Append(Escape(summary)).Append('\n');
             }
