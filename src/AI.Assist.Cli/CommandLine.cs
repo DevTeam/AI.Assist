@@ -31,7 +31,8 @@ public sealed class CommandLine : ICommandLine
         "  watch     keep obj/ai/ current while you edit, without a full build\n" +
         "  mcp       serve the repository to an MCP client over stdin and stdout\n" +
         "Options:\n" +
-        "  --allow-writes  let the mcp command apply a previewed change; without it the session is read-only";
+        "  --allow-writes  let the mcp command apply a previewed change; without it the session is read-only\n" +
+        "  --budget        for mcp, the upper bound of one answer in characters of its text";
 
     private readonly ICommands _commands;
     private readonly IRepositoryLocator _repository;
@@ -73,6 +74,7 @@ public sealed class CommandLine : ICommandLine
 
         string? root = null;
         var budget = IMapSchema.MapBudget;
+        var budgetGiven = false;
         var dryRun = false;
         var verbose = false;
         var allowWrites = false;
@@ -98,6 +100,7 @@ public sealed class CommandLine : ICommandLine
                         return 2;
                     }
 
+                    budgetGiven = true;
                     break;
                 case "--dry-run":
                     dryRun = true;
@@ -141,7 +144,10 @@ public sealed class CommandLine : ICommandLine
             case "mcp":
                 // No usage text, no banner and no verbose output above this line: everything the
                 // command prints before the session starts would be read as a protocol message.
-                return _mcp.Serve(repositoryRoot, allowWrites);
+                return _mcp.Serve(
+                    repositoryRoot,
+                    allowWrites,
+                    budgetGiven ? budget : AI.Assist.Mcp.ResponseBudget.Default);
             default:
                 _console.WriteError("Unknown command: " + command);
                 _console.WriteLine(Usage);

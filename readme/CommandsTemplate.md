@@ -5,7 +5,8 @@ The tool is a .NET tool with the command `ai-assist`. Its commands show what a b
 
 <!-- ai-assist:commands -->
 Options: `--root <directory>` starts from another directory instead of the current one;
-`--budget <characters>` sets the upper bound of `MAP.md` (at least 1000, 15000 by default);
+`--budget <characters>` sets the upper bound of `MAP.md` (at least 1000, 15000 by default), and of one
+answer of `mcp` (at least 1000, 12000 by default);
 `--dry-run` makes `init` and `remove` report what they would do and write nothing; `--verbose` makes
 `watch` also report the projects that were already up to date.
 
@@ -28,7 +29,9 @@ generation of the session and whether a source file changed after the code was c
 are named by the documentation id the map uses, with the same signature and the same span, so an answer
 of a session and a line of `symbols.ndjson` can be compared without translating one into the other. A
 list answer is paginated by a cursor that names the last record received, and a session that cannot
-answer a question says so instead of returning an empty list.
+answer a question says so instead of returning an empty list. A list is bounded twice: by the number
+of records it was asked for and by `--budget`, the characters of its text, and `cutBy` says which of
+the two stopped it, so a caller sees that a larger limit would not help and continues by the cursor.
 
 Writing is off unless the command was started with `--allow-writes`. A session that writes previews a
 change as an exact list of ranges, and applies it only if every file is unchanged since the preview and

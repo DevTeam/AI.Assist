@@ -1,5 +1,6 @@
 using System;
 using AI.Assist.Core;
+using AI.Assist.Mcp;
 
 namespace AI.Assist.Cli;
 
@@ -15,6 +16,14 @@ public interface IMcpServers
 
     /// <summary>Runs the session with the write access the command line decided.</summary>
     int Serve(string root, bool allowWrites);
+
+    /// <summary>
+    /// Runs the session with the write access and the answer budget the command line decided. The answer
+    /// budget is a value of the run for the same reason the write access is: how large an answer may be is
+    /// a decision of the person who started the command, and a session started with a small one must
+    /// honour it in every tool.
+    /// </summary>
+    int Serve(string root, bool allowWrites, int budget);
 }
 
 /// <summary>Starts the MCP server of a repository on the standard streams of this process.</summary>
@@ -32,12 +41,15 @@ public sealed class McpServers : IMcpServers
     /// and one line of prose printed there would break the session before it starts.
     /// </summary>
     public int Serve(string root) =>
-        new Mcp.Composition(_services, false).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
+        new Mcp.Composition(_services, false, ResponseBudget.Default).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
 
     /// <summary>
     /// Serves the repository and says whether a tool of this session may write a file of it. The flag
     /// is a decision of the person who started the command and is never a setting a client can send.
     /// </summary>
     public int Serve(string root, bool allowWrites) =>
-        new Mcp.Composition(_services, allowWrites).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
+        Serve(root, allowWrites, ResponseBudget.Default);
+
+    public int Serve(string root, bool allowWrites, int budget) =>
+        new Mcp.Composition(_services, allowWrites, budget).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
 }

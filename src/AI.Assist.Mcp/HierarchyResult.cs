@@ -47,7 +47,10 @@ public sealed class HierarchyResult : IPagedResult, IAnswered
     /// <summary>The types that extend or implement this one, from the loaded compilations.</summary>
     public HierarchyEntry[] DerivedTypes { get; set; } = Array.Empty<HierarchyEntry>();
 
-    public bool Truncated { get; set; }
+        public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
 
     /// <summary>The cursor that continues the list of derived types, or <c>null</c> when there is none.</summary>
     public string? NextCursor { get; set; }

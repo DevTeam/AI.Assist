@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text.Json;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
@@ -24,14 +25,22 @@ public sealed class SymbolQuery : ISymbolQuery
     private readonly IServices _services;
     private readonly IWorkspaceSession _session;
     private readonly IMapIndex _map;
+    private readonly IResponseBudget _budget;
     private readonly object _gate = new();
     private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
 
-    public SymbolQuery(IServices services, IWorkspaceSession session, IMapIndex map)
+    /// <summary>The shape a record is measured in: the same one the tool serializes the answer with.</summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public SymbolQuery(IServices services, IWorkspaceSession session, IMapIndex map, IResponseBudget? budget = null)
     {
         _services = services;
         _session = session;
         _map = map;
+
+        // A caller that does not care about the budget still gets one: an answer that could grow without
+        // a bound is the defect this parameter exists to remove.
+        _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
     }
 
     public SymbolSearchResult Find(string query, int limit, string? cursor = null)
@@ -192,7 +201,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// record of this answer starts the answer again rather than failing: a caller whose code changed
     /// between two calls gets a readable set of records and a fresh cursor, not an error.
     /// </summary>
-    private static T Page<T>(
+    private T Page<T>(
         T result,
         List<(string Key, object Info)> records,
         int limit,
@@ -214,19 +223,40 @@ public sealed class SymbolQuery : ISymbolQuery
         }
 
         var page = new List<object>();
+        var keys = new List<string>();
+        var used = 0;
+        var cutByBudget = false;
         for (var i = start; i < records.Count && page.Count < limit; i++)
         {
+            var cost = Measure(records[i].Info);
+            if (used + cost > _budget.Characters && page.Count > 0)
+            {
+                cutByBudget = true;
+                break;
+            }
+
+            used += cost;
             page.Add(records[i].Info);
+            keys.Add(records[i].Key);
         }
 
         assign(result, page);
 
         var truncated = start + page.Count < records.Count;
         result.Truncated = truncated;
-        result.NextCursor = truncated && page.Count > 0 ? records[start + page.Count - 1].Key : null;
+        result.CutBy = !truncated ? string.Empty : cutByBudget ? "budget" : "count";
+        result.NextCursor = truncated && page.Count > 0 ? keys[keys.Count - 1] : null;
 
         return result;
     }
+
+    /// <summary>
+    /// What one record costs in the answer: the characters of its JSON, which is what the client
+    /// receives. A record that costs nothing to measure would let a page exceed the budget it was cut
+    /// by, so every answer shape is measured through the same serializer that writes it.
+    /// </summary>
+    private static int Measure(object record) =>
+        record == null ? 0 : JsonSerializer.Serialize(record, Json).Length;
 
     /// <summary>
     /// The declaration at a position of a loaded file. The member under the position wins, and the

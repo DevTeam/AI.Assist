@@ -52,6 +52,14 @@ public interface IPagedResult
     /// <summary>True when more records matched than the answer holds.</summary>
     bool Truncated { get; set; }
 
+    /// <summary>
+    /// What cut the answer: <c>count</c> when the limit of records was reached, <c>budget</c> when the
+    /// characters of the answer were, or an empty string when nothing was cut. A caller that sees
+    /// <c>budget</c> knows that a larger limit would not help and that the answer is continued by its
+    /// cursor instead.
+    /// </summary>
+    string CutBy { get; set; }
+
     /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
     string? NextCursor { get; set; }
 }
@@ -73,7 +81,10 @@ public sealed class SymbolSearchResult : IPagedResult, IAnswered
     public SymbolInfo[] Symbols { get; set; } = Array.Empty<SymbolInfo>();
 
     /// <summary>True when more declarations matched than the answer holds.</summary>
-    public bool Truncated { get; set; }
+        public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
 
     /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left. A caller passes
     /// it back as <c>cursor</c>; the answer then continues after the last record it received, so a
@@ -120,7 +131,10 @@ public sealed class ReferenceResult : IPagedResult, IAnswered
     /// <summary>The number of uses found, which may exceed the ones the answer holds.</summary>
     public int Count { get; set; }
 
-    public bool Truncated { get; set; }
+        public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
 
     /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
     public string? NextCursor { get; set; }

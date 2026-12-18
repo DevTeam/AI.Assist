@@ -61,7 +61,10 @@ public sealed class ImpactResult : IPagedResult, IAnswered
     /// <summary>How many of them are test projects, over the whole set and not only over this page.</summary>
     public int Tests { get; set; }
 
-    public bool Truncated { get; set; }
+        public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
 
     public string? NextCursor { get; set; }
 

@@ -76,6 +76,7 @@ public sealed class McpHostFactory : IMcpHostFactory
     private readonly IWriteAccess _writes;
     private readonly IChangePlans _plans;
     private readonly IStdErr _stdErr;
+    private readonly IResponseBudget _budget;
 
     public McpHostFactory(
         Core.IServices services,
@@ -83,7 +84,8 @@ public sealed class McpHostFactory : IMcpHostFactory
         ISessionStatusReader status,
         IWriteAccess writes,
         IChangePlans plans,
-        IStdErr stdErr)
+        IStdErr stdErr,
+        IResponseBudget budget)
     {
         _services = services;
         _query = query;
@@ -91,6 +93,7 @@ public sealed class McpHostFactory : IMcpHostFactory
         _writes = writes;
         _plans = plans;
         _stdErr = stdErr;
+        _budget = budget;
     }
 
     /// <summary>
@@ -105,7 +108,7 @@ public sealed class McpHostFactory : IMcpHostFactory
         // The index of the map is the floor of every answer: it costs a file read and it is what a
         // session can say before it compiles anything.
         var map = new MapIndex(root, _services);
-        var symbols = new SymbolQuery(_services, session, map);
+        var symbols = new SymbolQuery(_services, session, map, _budget);
         var changes = new ChangeQuery(_services, session, symbols, _plans);
         return new McpHost(root, _status, session, symbols, changes, _writes, _stdErr);
     }

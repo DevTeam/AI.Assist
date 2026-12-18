@@ -54,7 +54,10 @@ public sealed class OutlineResult : IPagedResult, IAnswered
     /// <summary>The number of declarations of the file, which may exceed the ones the answer holds.</summary>
     public int Count { get; set; }
 
-    public bool Truncated { get; set; }
+        public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
 
     /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
     public string? NextCursor { get; set; }

@@ -19,11 +19,13 @@ public partial class Composition
         .Hint(Hint.ThreadSafe, "On")
         .Arg<Core.IServices>("services")
         .Arg<bool>("allowWrites")
+        .Arg<int>("budget")
         .Bind<IStdErr>().To<StdErr>()
         .Bind<ISessionStatusReader>().To<SessionStatusReader>()
         .Bind<IMsBuild>().To<MsBuild>()
         .Bind<IProjectQuery>().To<ProjectQuery>()
         .Bind<IWriteAccess>().To<WriteAccess>()
+        .Bind<IResponseBudget>().To<ResponseBudget>()
         .Bind<IChangePlans>().To<ChangePlans>()
         .Bind<IMcpHostFactory>().To<McpHostFactory>()
         .Root<IMcpHostFactory>("Hosts");

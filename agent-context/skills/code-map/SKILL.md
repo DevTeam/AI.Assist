@@ -113,6 +113,11 @@ A list answer is cut at 50 records and never at more than 200: `truncated` says 
 offset, so a continued answer neither repeats nor skips one; a cursor that no longer matches the code
 starts the answer again instead of failing.
 
+The list is bounded twice, and `cutBy` says which bound stopped it: `count` means the limit of records,
+`budget` means the characters of the answer, which the command was started with (`--budget`, 12000 by
+default). A page cut by the count grows when the limit grows; a page cut by the budget does not, so
+continue it with the cursor instead of asking for more records.
+
 ### What a session will not tell you
 
 - **A declaration outside the loaded projects.** `find_references` says its uses are unknown rather
