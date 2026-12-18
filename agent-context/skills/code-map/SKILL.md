@@ -85,7 +85,7 @@ one into the other.
 | `impact` | `id`, `limit`, `cursor` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
 | `rename_preview` | `id`, `newName` | every written form of a name with its span; returns a `planId` and writes nothing |
 | `format_preview` | `file` | the whitespace normalization of one file; returns a `planId` and writes nothing |
-| `apply_change` | `planId` | writes the edits of a plan, and only when the command was started with `--allow-writes` |
+| `apply_change` | `planId` | writes the edits of a plan, and only when the command was started with `--allow-writes`; the answer names an `undoPlanId` |
 
 A file is named relative to the root of the session, as a path of the map is, and a position is
 1-based in both its line and its column.
@@ -130,7 +130,9 @@ continue it with the cursor instead of asking for more records.
 - **Any file of the repository, unless you ask it to write.** A preview is always available; only
   `apply_change` writes, only with `--allow-writes`, and only when every file of the plan is unchanged
   since the preview and every range still holds the text the plan predicted. A plan is used once, so
-  call `session_load` after applying one.
+  call `session_load` after applying one. An applied plan answers with `undoPlanId`: pass it to
+  `apply_change` to put every touched file back as it was, and expect a refusal if a file changed after
+  the write — the undo restores a fixed text and never overwrites work it did not see.
 
 ## Limits you must assume
 

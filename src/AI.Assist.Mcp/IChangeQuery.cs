@@ -23,7 +23,7 @@ public sealed class ChangePreview : IAnswered
     /// <summary>The plan to pass to <c>apply_change</c>, or an empty string when there is nothing to change.</summary>
     public string PlanId { get; set; } = string.Empty;
 
-    /// <summary><c>rename</c> or <c>format</c>.</summary>
+    /// <summary><c>rename</c>, <c>format</c> or <c>undo</c>.</summary>
     public string Kind { get; set; } = string.Empty;
 
     public string Id { get; set; } = string.Empty;
@@ -65,6 +65,17 @@ public sealed class ChangeApplied : IAnswered
     public int Files { get; set; }
 
     public int Edits { get; set; }
+
+    /// <summary>
+    /// The plan that puts every file back the way it was before this one was applied, or an empty string
+    /// when nothing was written. It is an ordinary plan, so it is applied by <c>apply_change</c> and
+    /// carries the same checks: a file that changed after the write is refused instead of overwritten, and
+    /// a plan is used once. A caller that wrote something it no longer wants does not edit by hand.
+    /// </summary>
+    public string UndoPlanId { get; set; } = string.Empty;
+
+    /// <summary>How many edits of the plan are on disk, which is what made an undo necessary.</summary>
+    public int UndoEdits { get; set; }
 }
 
 /// <summary>

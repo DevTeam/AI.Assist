@@ -271,6 +271,81 @@ public class ChangeTests : IDisposable
         plan.GetString().ShouldNotBeNullOrEmpty();
     }
 
+    [Fact]
+    public void ShouldOfferAnUndoThatPutsTheCodeBack()
+    {
+        var (changes, root) = Loaded();
+        var before = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        var applied = changes.Apply(preview.PlanId);
+        applied.UndoPlanId.ShouldNotBeNullOrEmpty();
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldContain("public string Label()");
+
+        var undone = changes.Apply(applied.UndoPlanId);
+
+        // The code is exactly what it was, byte for byte: an undo that left the file merely compilable
+        // would not be the thing a person asked for.
+        undone.Applied.ShouldBeTrue(undone.Reason);
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
+    }
+
+    [Fact]
+    public void ShouldRefuseToUndoWhenTheFileChangedAfterTheWrite()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var applied = changes.Apply(preview.PlanId);
+
+        // A person edits the renamed file before asking for the undo. Erasing that edit would be worse
+        // than leaving the rename in place, so the undo refuses and says why.
+        File.AppendAllText(Path.Combine(root, "Hello.cs"), "\n// a note added after the write\n");
+        var changed = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+
+        var undone = changes.Apply(applied.UndoPlanId);
+
+        undone.Applied.ShouldBeFalse();
+        undone.Reason.ShouldContain("changed after the plan");
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(changed);
+    }
+
+    [Fact]
+    public void ShouldNotApplyTheSameUndoTwice()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var applied = changes.Apply(preview.PlanId);
+
+        changes.Apply(applied.UndoPlanId).Applied.ShouldBeTrue();
+        var again = changes.Apply(applied.UndoPlanId);
+
+        // A plan is used once, the undo included: a second call would write the old text over a file
+        // that already has it, or worse, over a file somebody edited in between.
+        again.Applied.ShouldBeFalse();
+        again.Reason.ShouldContain("No plan");
+    }
+
+    [Fact]
+    public void ShouldOfferAnUndoOfAFormat()
+    {
+        var root = Directory("Fresh", "namespace Fresh\n{\n    public class Untidy   \n    {\n    }\n}\n\n\n");
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None).Tier.ShouldBe(SessionTiers.Compilation);
+        var changes = new ChangeQuery(services, session, new SymbolQuery(services, session, new MapIndex(root, services)), new ChangePlans());
+        var before = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+
+        var preview = changes.Format("Hello.cs");
+        var applied = changes.Apply(preview.PlanId);
+        applied.UndoPlanId.ShouldNotBeNullOrEmpty();
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldNotBe(before);
+
+        changes.Apply(applied.UndoPlanId).Applied.ShouldBeTrue();
+
+        // A format is undone as a whole file, trailing whitespace and the extra line breaks included.
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
+    }
+
     private (IChangeQuery Changes, string Root) Loaded()
     {
         var root = Directory("Fresh", Source);

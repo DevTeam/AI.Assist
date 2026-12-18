@@ -35,7 +35,9 @@ the two stopped it, so a caller sees that a larger limit would not help and cont
 
 Writing is off unless the command was started with `--allow-writes`. A session that writes previews a
 change as an exact list of ranges, and applies it only if every file is unchanged since the preview and
-every range still holds the text the plan predicted; otherwise it writes nothing at all.
+every range still holds the text the plan predicted; otherwise it writes nothing at all. Applying a plan
+returns `undoPlanId`, which puts every touched file back as it was; the undo is a plan like any other,
+so it is applied by the same `apply_change` and refuses a file that changed after the write.
 
 The map itself needs no tool at all: installing the package is enough for a build, and a repository
 that builds from sources imports `src/AI.Assist.Tasks/build/AI.Assist.targets` and gets the same

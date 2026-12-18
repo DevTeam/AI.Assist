@@ -285,9 +285,83 @@ public sealed class ChangeQuery : IChangeQuery
 
         _plans.Remove(plan.PlanId);
         applied.Applied = true;
+
+        // The undo is a plan like any other, so it is applied by the same call and checks the same thing:
+        // the file has not moved on since this write, and every range still holds what this write left.
+        var undo = UndoOf(plan, contents);
+        if (undo != null)
+        {
+            _plans.Add(undo);
+            applied.UndoPlanId = undo.PlanId;
+            applied.UndoEdits = undo.Edits.Count;
+        }
+
         applied.Reason = "Every edit of the plan is on disk. The compilations this session holds were built from the "
-                         + "text as it was, so call session_load before asking about this code again.";
+                         + "text as it was, so call session_load before asking about this code again."
+                         + (undo == null
+                             ? string.Empty
+                             : " To put the code back as it was, pass " + undo.PlanId + " to apply_change.");
         return Finish(applied, _session.LoadedProjects);
+    }
+
+    /// <summary>
+    /// The plan that reverses one that was just applied: each edit replaces the text the write left with
+    /// the text that was there before it. A file whose text was rewritten as a whole — a format — is put
+    /// back as a whole, and a rename puts every name back where it stood.
+    /// </summary>
+    /// <remarks>
+    /// The undo describes a fixed text and not "whatever is there now": a person who edited the file after
+    /// the write makes the undo refuse instead of erasing their work, which is the same rule the write
+    /// follows.
+    /// </remarks>
+    private ChangePlan? UndoOf(ChangePlan plan, Dictionary<string, string> before)
+    {
+        var undo = new ChangePlan
+        {
+            PlanId = Guid.NewGuid().ToString("N"),
+            Kind = "undo",
+            Id = plan.Id,
+            Old = plan.New,
+            New = plan.Old
+        };
+
+        var after = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var edit in plan.Edits)
+        {
+            if (!after.TryGetValue(edit.File, out var text))
+            {
+                text = Read(edit.File);
+                if (text == null)
+                {
+                    return null;
+                }
+
+                after[edit.File] = text;
+            }
+        }
+
+        // One edit per file and not one per name: the write already replaced whole files, so the undo
+        // describes the same unit and cannot disagree with itself about an offset.
+        foreach (var pair in after)
+        {
+            if (!before.TryGetValue(pair.Key, out var original))
+            {
+                return null;
+            }
+
+            undo.Edits.Add(new PlannedEdit
+            {
+                File = pair.Key,
+                Start = 0,
+                Length = pair.Value.Length,
+                Before = pair.Value,
+                After = original,
+                Span = SpanOf(pair.Value, 0, pair.Value.Length)
+            });
+        }
+
+        undo.Stamps = Stamps(undo, PathOf);
+        return undo.Edits.Count == 0 ? null : undo;
     }
 
     /// <summary>The provenance of an answer of a change, in one place.</summary>
