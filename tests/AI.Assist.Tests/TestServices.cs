@@ -23,7 +23,7 @@ public sealed class TestServices
         SymbolEdges = new SymbolEdges();
         XmlDocumentation = new XmlDocumentation(SymbolEdges);
         DocumentationReader = new DocumentationReader(XmlDocumentation);
-        SettingsReader = new MapSettingsReader(Paths);
+        SettingsReader = new MapSettingsReader(Paths, Roles);
         Compiler = new ProjectCompiler(LanguageVersions, OutputKinds);
         FingerprintBuilder = new FingerprintBuilder(Hashing, Paths, NdJson);
         IndexCache = new IndexCache(FingerprintBuilder, NdJson, Paths);

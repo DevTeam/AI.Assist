@@ -26,10 +26,12 @@ public interface IMapSettingsReader
 public sealed class MapSettingsReader : IMapSettingsReader
 {
     private readonly IMapPaths _paths;
+    private readonly IRoleClassifier _roles;
 
-    public MapSettingsReader(IMapPaths paths)
+    public MapSettingsReader(IMapPaths paths, IRoleClassifier roles)
     {
         _paths = paths;
+        _roles = roles;
     }
 
     public IReadOnlyList<string> PropertyNames { get; } = new[]
@@ -91,6 +93,15 @@ public sealed class MapSettingsReader : IMapSettingsReader
         }
 
         var role = Value(properties, "AI_AssistProjectRole");
+        if (string.IsNullOrEmpty(role))
+        {
+            // The targets of this package never set the role, so the value is normally absent and a
+            // test project would reach the map as a source one: its declarations would take space in
+            // the listing of types and the map would have no section for tests at all. The rule lives
+            // in the classifier, which is the object the file cards already ask.
+            role = _roles.IsTestProject(projectFullPath, projectName!) ? IMapRoles.Test : IMapRoles.Source;
+        }
+
         return new MapSettings(_paths)
         {
             ProjectPath = projectFullPath,
@@ -100,7 +111,7 @@ public sealed class MapSettingsReader : IMapSettingsReader
             RepositoryRoot = repositoryRoot,
             WorkDirectory = workDirectory,
             IntermediateDirectory = PathOf(properties, "AI_AssistIntermediateDirectory", projectDirectory),
-            Role = string.IsNullOrEmpty(role) ? IMapRoles.Source : role!,
+            Role = role!,
             GeneratorVersion = Value(properties, "AI_AssistGeneratorVersion") ?? "0.0.0",
             Revision = Value(properties, "AI_AssistRevision") ?? string.Empty,
             LanguageVersion = Value(properties, "LangVersion") ?? "latest",
