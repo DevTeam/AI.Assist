@@ -151,4 +151,11 @@ public interface ISymbolQuery
     /// extend or implement it, across the projects the session holds.
     /// </summary>
     HierarchyResult Hierarchy(string id, int limit, string? cursor = null);
+
+    /// <summary>
+    /// The problems the compiler reports about the code the session holds. Analyzers are not run: a
+    /// session compiles, and a rule that lives in an analyzer is the statement of a package this
+    /// session never loaded, so the answer says what it covers instead of implying a clean project.
+    /// </summary>
+    DiagnosticsResult Diagnostics(string? project, int limit, string? cursor = null);
 }

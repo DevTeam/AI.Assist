@@ -34,7 +34,7 @@ public sealed class SymbolTools
         _symbols = symbols;
     }
 
-    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool(), HierarchyTool()];
+    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool()];
 
     private McpServerTool FindTool() => McpServerTool.Create(
         Find,
@@ -91,8 +91,7 @@ public sealed class SymbolTools
             UseStructuredContent = true
         });
 
-    private McpServerTool HierarchyTool() => McpServerTool.Create(
-        Hierarchy,
+    private McpServerTool HierarchyTool() => McpServerTool.Create(        Hierarchy,
         new McpServerToolCreateOptions
         {
             Name = "type_hierarchy",
@@ -114,6 +113,10 @@ public sealed class SymbolTools
     public CallToolResult Find(string query, int limit = DefaultLimit, string? cursor = null) =>
         Answer(() => _symbols.Find(query ?? string.Empty, Limit(limit), cursor));
 
+    /// <summary>The problems the compiler reports.</summary>
+    public CallToolResult Diagnostics(string? project = null, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.Diagnostics(project, Limit(limit), cursor));
+
     /// <summary>The card of one declaration.</summary>
     public CallToolResult Get(string id) =>
         Answer(() =>
@@ -133,6 +136,25 @@ public sealed class SymbolTools
         Answer(() => _symbols.Hierarchy(id ?? string.Empty, Limit(limit), cursor));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+
+    private McpServerTool DiagnosticsTool() => McpServerTool.Create(
+        Diagnostics,
+        new McpServerToolCreateOptions
+        {
+            Name = "diagnostics",
+            Title = "Diagnostics",
+            Description =
+                "Report the errors, warnings and infos the compiler finds in the projects this session loaded, "
+                + "each with its rule id, its file, its span and the text of its line, errors first. Pass a "
+                + "project name or assembly name to narrow the answer. Only the compiler runs: analyzers and "
+                + "source generators of the project do not, so a rule or a generated member they would add is "
+                + "not part of this answer, and the reason says so.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
 
     private static CallToolResult Answer<T>(Func<T> answer)
     {

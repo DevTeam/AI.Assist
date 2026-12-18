@@ -516,6 +516,138 @@ public sealed class SymbolQuery : ISymbolQuery
             (answer, page) => answer.DerivedTypes = page.Cast<HierarchyEntry>().ToArray());
     }
 
+    /// <summary>
+    /// The problems the compiler reports about the code this session holds. Only the compiler: a
+    /// session compiles and never runs an analyzer, so the answer says that in its reason rather than
+    /// letting an empty list read as a clean project.
+    /// </summary>
+    public DiagnosticsResult Diagnostics(string? project, int limit, string? cursor = null)
+    {
+        var result = new DiagnosticsResult
+        {
+            Root = _session.Root,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded, so no diagnostic is known. A map holds "
+                            + "declarations and not their errors: call session_load first.";
+            return result;
+        }
+
+        var selected = new List<LoadedProject>();
+        foreach (var loaded in projects)
+        {
+            if (string.IsNullOrWhiteSpace(project)
+                || string.Equals(loaded.Project, project!.Trim(), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(loaded.AssemblyName, project.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                selected.Add(loaded);
+            }
+        }
+
+        if (selected.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No loaded project matches '" + project + "'.";
+            return result;
+        }
+
+        var found = new List<DiagnosticItem>();
+        var names = new List<string>();
+        foreach (var loaded in selected)
+        {
+            names.Add(loaded.Project);
+            foreach (var diagnostic in loaded.Compilation!.GetDiagnostics())
+            {
+                if (diagnostic.Severity == DiagnosticSeverity.Hidden)
+                {
+                    continue;
+                }
+
+                found.Add(Item(loaded, diagnostic));
+            }
+        }
+
+        // An error comes before a warning, and a file before a position in it: a reader fixes what
+        // stops the build before it looks at what merely annoys it.
+        found.Sort((left, right) =>
+        {
+            var bySeverity = SeverityRank(left.Severity).CompareTo(SeverityRank(right.Severity));
+            if (bySeverity != 0)
+            {
+                return bySeverity;
+            }
+
+            var byFile = string.CompareOrdinal(left.File, right.File);
+            return byFile != 0 ? byFile : string.CompareOrdinal(left.Span, right.Span);
+        });
+
+        result.Projects = names.ToArray();
+        result.Count = found.Count;
+        result.Errors = found.Count(item => item.Severity == "error");
+        result.Reason = "The compiler of this session: analyzers and source generators of the project were not run, "
+                        + "so a rule or a generated member they would add is not part of this answer.";
+
+        return Page(
+            result,
+            found.Select(item => (Key(item), Info: (object)item)).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.Diagnostics = page.Cast<DiagnosticItem>().ToArray());
+    }
+
+    /// <summary>The rank of a severity: an error before a warning before an info.</summary>
+    private static int SeverityRank(string severity) => severity switch
+    {
+        "error" => 0,
+        "warning" => 1,
+        _ => 2
+    };
+
+    /// <summary>The key a cursor of a diagnostic names: its file, place and rule.</summary>
+    private static string Key(DiagnosticItem item) => item.File + "|" + item.Span + "|" + item.Id + "|" + item.Message;
+
+    /// <summary>One problem of one project, as a reader of the answer sees it.</summary>
+    private DiagnosticItem Item(LoadedProject project, Diagnostic diagnostic)
+    {
+        var item = new DiagnosticItem
+        {
+            Id = diagnostic.Id,
+            Severity = diagnostic.Severity.ToString().ToLowerInvariant(),
+            Message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+            Project = project.Project
+        };
+
+        if (!diagnostic.Location.IsInSource)
+        {
+            return item;
+        }
+
+        var span = diagnostic.Location.GetLineSpan();
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        item.File = _services.Paths.Relative(baseDirectory, span.Path);
+        item.Span = ToSpan(span);
+
+        var tree = diagnostic.Location.SourceTree;
+        if (tree != null && span.StartLinePosition.Line < tree.GetText().Lines.Count)
+        {
+            item.Text = tree.GetText().Lines[span.StartLinePosition.Line].ToString().Trim();
+        }
+
+        return item;
+    }
+
+    /// <summary>A span in the one shape the map and every answer of a session use.</summary>
+    private static string ToSpan(FileLinePositionSpan span) =>
+        (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + ":" + (span.StartLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + "-" + (span.EndLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + ":" + (span.EndLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>True when a type extends or implements the target, directly or through its family.</summary>
     private static bool Extends(INamedTypeSymbol candidate, INamedTypeSymbol target)
     {
