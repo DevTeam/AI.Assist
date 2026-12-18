@@ -42,20 +42,28 @@ public sealed class RepositoryLocator : IRepositoryLocator
         var current = directory;
         while (!string.IsNullOrEmpty(current))
         {
-            if (Directory.Exists(Path.Combine(current, ".git")))
+            // A linked worktree and a submodule keep `.git` as a file that names the directory of the
+            // main checkout, so the marker is a directory or a file. Only the directory form was asked
+            // for, and a worktree was not recognised as a repository at all.
+            if (Directory.Exists(Path.Combine(current, ".git")) || File.Exists(Path.Combine(current, ".git")))
             {
                 return current;
             }
 
-            var solutions = Directory.GetFiles(current, "*.slnx");
-            if (solutions.Length == 0)
+            // The caller names a directory it believes in, and a build may have removed it a moment
+            // ago; an enumeration of a missing directory throws instead of walking on.
+            if (Directory.Exists(current))
             {
-                solutions = Directory.GetFiles(current, "*.sln");
-            }
+                var solutions = Directory.GetFiles(current, "*.slnx");
+                if (solutions.Length == 0)
+                {
+                    solutions = Directory.GetFiles(current, "*.sln");
+                }
 
-            if (solutions.Length > 0)
-            {
-                return current;
+                if (solutions.Length > 0)
+                {
+                    return current;
+                }
             }
 
             var parent = Path.GetDirectoryName(current);
@@ -72,7 +80,7 @@ public sealed class RepositoryLocator : IRepositoryLocator
 
     public string Revision(string root)
     {
-        if (!Directory.Exists(Path.Combine(root, ".git")))
+        if (!Directory.Exists(Path.Combine(root, ".git")) && !File.Exists(Path.Combine(root, ".git")))
         {
             return "nogit";
         }

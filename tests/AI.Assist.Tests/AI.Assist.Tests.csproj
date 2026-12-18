@@ -11,6 +11,11 @@
         <ProjectReference Include="..\..\src\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
         <ProjectReference Include="..\..\src\AI.Assist.Core\AI.Assist.Core.csproj"/>
         <ProjectReference Include="..\..\src\AI.Assist.Generator\AI.Assist.Generator.csproj"/>
+        <!--
+        The command line owns the repository locator: a test that checks how a revision of a worktree
+        is named drives that object, so it needs the project the object lives in.
+        -->
+        <ProjectReference Include="..\..\src\AI.Assist.Cli\AI.Assist.Cli.csproj"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0"/>
         <PackageReference Include="Shouldly" Version="4.3.0"/>
         <PackageReference Include="xunit" Version="2.9.3"/>
