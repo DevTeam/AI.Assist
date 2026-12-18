@@ -49,6 +49,47 @@ public class MapSettingsTests
         settings!.Role.ShouldBe(IMapRoles.Source);
     }
 
+    /// <summary>
+    /// The task and the generator both receive an empty role from the targets, and both then ask the
+    /// same rule. A test of the request is a test of the object both of them build.
+    /// </summary>
+    [Fact]
+    public void ShouldResolveAnEmptyRoleWithTheClassifier()
+    {
+        var services = new TestServices();
+        var request = new IndexRequest(services.Paths)
+        {
+            ProjectName = "Sample.Tests",
+            ProjectPath = "tests/Sample.Tests/Sample.Tests.csproj",
+            Role = string.Empty
+        };
+
+        request.ResolveRole(services.Roles).ShouldBe(IMapRoles.Test);
+
+        var library = new IndexRequest(services.Paths)
+        {
+            ProjectName = "Sample.Core",
+            ProjectPath = "src/Sample.Core/Sample.Core.csproj",
+            Role = string.Empty
+        };
+
+        library.ResolveRole(services.Roles).ShouldBe(IMapRoles.Source);
+    }
+
+    [Fact]
+    public void ShouldKeepARoleTheBuildSet()
+    {
+        var services = new TestServices();
+        var request = new IndexRequest(services.Paths)
+        {
+            ProjectName = "Sample.Tests",
+            ProjectPath = "tests/Sample.Tests/Sample.Tests.csproj",
+            Role = IMapRoles.Document
+        };
+
+        request.ResolveRole(services.Roles).ShouldBe(IMapRoles.Document);
+    }
+
     /// <summary>The properties MSBuild passes to a project of the repository.</summary>
     private static Dictionary<string, string> Properties()
     {

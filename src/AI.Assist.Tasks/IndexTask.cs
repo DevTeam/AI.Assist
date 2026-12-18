@@ -77,8 +77,8 @@ public sealed class IndexTask : Task
 
     public string GeneratorVersion { get; set; } = string.Empty;
 
-    /// <summary>src, test, docs or other. A test project gets compact cards and no reverse edges.</summary>
-    public string Role { get; set; } = IMapRoles.Source;
+    /// <summary>src, test, docs or other. Empty means the classifier decides.</summary>
+    public string Role { get; set; } = string.Empty;
 
     /// <summary>
     /// True for a design-time build: the IDE asked for a map of code that may not compile yet, so the
@@ -192,9 +192,14 @@ public sealed class IndexTask : Task
             OutputType = OutputType,
             Revision = Revision,
             GeneratorVersion = GeneratorVersion,
-            Role = string.IsNullOrEmpty(Role) ? IMapRoles.Source : Role,
+            Role = Role,
             DesignTime = DesignTime
         };
+
+        // The targets never set the role, so a build left it empty and a test project was indexed as a
+        // source project: its declarations took the place of a library in the listing of MAP.md and the
+        // map never rendered its section for tests.
+        request.Role = request.ResolveRole(services.Roles);
 
         foreach (var source in Sources)
         {
