@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using AI.Assist.Abstractions;
@@ -139,12 +140,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var found = new List<ReferenceLocation>();
         foreach (var project in projects)
         {
-            if (project.Compilation == null)
-            {
-                continue;
-            }
-
-            Collect(project, target, found, id);
+            found.AddRange(CollectIn(project, id));
         }
 
         found.Sort(CompareLocations);
@@ -237,6 +233,34 @@ public sealed class SymbolQuery : ISymbolQuery
         return null;
     }
 
+    /// <summary>
+    /// The uses of a declaration inside one project. The declaration is resolved in the compilation of
+    /// that project and not taken from another one: a project that references a project by a compilation
+    /// reference and a project that references it by an assembly bind two different symbols for one
+    /// declaration, and comparing them across compilations would silently match nothing.
+    /// </summary>
+    private List<ReferenceLocation> CollectIn(LoadedProject project, string id)
+    {
+        var uses = new List<ReferenceLocation>();
+        if (project.Compilation == null)
+        {
+            return uses;
+        }
+
+        var local = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
+        if (local == null)
+        {
+            return uses;
+        }
+
+        Collect(project, local.OriginalDefinition, uses, id);
+        return uses;
+    }
+
+    /// <summary>
+    /// The places a declaration is used in one project. The target is the declaration resolved in the
+    /// compilation of this very project, so the symbols compared belong to one compilation.
+    /// </summary>
     private void Collect(LoadedProject project, ISymbol target, List<ReferenceLocation> found, string id)
     {
         var compilation = project.Compilation!;
@@ -598,6 +622,209 @@ public sealed class SymbolQuery : ISymbolQuery
             limit,
             cursor,
             (answer, page) => answer.Diagnostics = page.Cast<DiagnosticItem>().ToArray());
+    }
+
+    /// <summary>
+    /// What a change to one declaration reaches. The edge between two projects is the project
+    /// reference the build reported, so the answer follows the same graph the compiler follows; the
+    /// uses inside each project are the places a caller would have to read before changing it.
+    /// </summary>
+    public ImpactResult Impact(string id, int limit, string? cursor = null)
+    {
+        var result = new ImpactResult
+        {
+            Root = _session.Root,
+            Id = id,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded, so the impact of " + id
+                            + " is unknown. Call session_load first.";
+            return result;
+        }
+
+        var target = Resolve(id, projects);
+        if (target == null)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "The declaration " + id + " belongs to no project this session loaded, so a change to it "
+                            + "reaches nothing this session can see.";
+            return result;
+        }
+
+        result.Signature = _services.SymbolFormat.Compact(target);
+
+        var declaringAssembly = target.ContainingAssembly?.Name ?? string.Empty;
+        foreach (var project in projects)
+        {
+            if (string.Equals(project.AssemblyName, declaringAssembly, StringComparison.OrdinalIgnoreCase))
+            {
+                result.DeclaringProject = project.Project;
+                break;
+            }
+        }
+
+        var searched = new List<string>();
+        var entries = new List<ImpactEntry>();
+        foreach (var project in projects)
+        {
+            searched.Add(project.Project);
+            if (project.Compilation == null
+                || string.Equals(project.AssemblyName, declaringAssembly, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var uses = CollectIn(project, id);
+            if (uses.Count == 0)
+            {
+                continue;
+            }
+
+            var files = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var use in uses)
+            {
+                if (seen.Add(use.File))
+                {
+                    files.Add(use.File);
+                }
+            }
+
+            files.Sort(StringComparer.Ordinal);
+            entries.Add(new ImpactEntry
+            {
+                Project = project.Project,
+                AssemblyName = project.AssemblyName,
+                Via = ChainTo(projects, declaringAssembly, project.AssemblyName),
+                IsTest = IsTestProject(project),
+                Uses = uses.Count,
+                Files = files.ToArray()
+            });
+        }
+
+        // A project one step away is the one a change breaks first, so it comes first; within one step
+        // the order is the ordinal order of the name, which is the order a reader can predict.
+        entries.Sort((left, right) =>
+        {
+            var byDistance = left.Via.Length.CompareTo(right.Via.Length);
+            return byDistance != 0 ? byDistance : string.CompareOrdinal(left.Project, right.Project);
+        });
+
+        result.Searched = searched.ToArray();
+        result.Count = entries.Count;
+        result.Tests = entries.Count(entry => entry.IsTest);
+        result.Reason = "Only the projects this session loaded, and only their textual uses: a project that binds the "
+                        + "declaration through reflection, and a project whose compilation is not loaded, are not part of "
+                        + "this answer.";
+
+        return Page(
+            result,
+            entries.Select(entry => (entry.Project, Info: (object)entry)).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.Projects = page.Cast<ImpactEntry>().ToArray());
+    }
+
+    /// <summary>
+    /// The chain of projects from the one that declares a symbol to the one that uses it, or a chain of
+    /// one link when the reference graph does not connect them. A chain of one is honest: the project
+    /// uses the declaration, and the reason the graph does not explain it is a reference this session
+    /// could not see.
+    /// </summary>
+    private static string[] ChainTo(
+        IReadOnlyList<LoadedProject> projects,
+        string declaringAssembly,
+        string target)
+    {
+        var start = new List<string> { declaringAssembly };
+        if (string.Equals(declaringAssembly, target, StringComparison.OrdinalIgnoreCase))
+        {
+            return start.ToArray();
+        }
+
+        var queue = new Queue<List<string>>();
+        queue.Enqueue(start);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { declaringAssembly };
+
+        while (queue.Count > 0)
+        {
+            var chain = queue.Dequeue();
+            var current = chain[chain.Count - 1];
+            foreach (var project in projects)
+            {
+                if (project.Request == null || visited.Contains(project.AssemblyName))
+                {
+                    continue;
+                }
+
+                var references = false;
+                foreach (var assembly in project.Request.ProjectReferenceAssemblies)
+                {
+                    if (string.Equals(assembly, current, StringComparison.OrdinalIgnoreCase))
+                    {
+                        references = true;
+                        break;
+                    }
+                }
+
+                if (!references)
+                {
+                    continue;
+                }
+
+                visited.Add(project.AssemblyName);
+                var next = new List<string>(chain) { project.AssemblyName };
+                if (string.Equals(project.AssemblyName, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return next.ToArray();
+                }
+
+                queue.Enqueue(next);
+            }
+        }
+
+        return new[] { target };
+    }
+
+    /// <summary>
+    /// True when a project references a test framework. It is read from the references of the project
+    /// and not from its name: a test project that is named otherwise is still a test project, and a
+    /// library whose name contains <c>Tests</c> is not one.
+    /// </summary>
+    private static bool IsTestProject(LoadedProject project)
+    {
+        if (project.Request == null)
+        {
+            return false;
+        }
+
+        string[] markers =
+        [
+            "xunit",
+            "nunit",
+            "mstest",
+            "microsoft.visualstudio.testplatform",
+            "microsoft.testplatform"
+        ];
+
+        foreach (var path in project.Request.ReferencePaths)
+        {
+            var name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            foreach (var marker in markers)
+            {
+                if (name.StartsWith(marker, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The rank of a severity: an error before a warning before an info.</summary>

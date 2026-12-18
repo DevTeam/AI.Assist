@@ -158,4 +158,10 @@ public interface ISymbolQuery
     /// session never loaded, so the answer says what it covers instead of implying a clean project.
     /// </summary>
     DiagnosticsResult Diagnostics(string? project, int limit, string? cursor = null);
+
+    /// <summary>
+    /// What a change to one declaration reaches: the projects that reference the one that declares it,
+    /// at any depth, with their uses and whether they are test projects.
+    /// </summary>
+    ImpactResult Impact(string id, int limit, string? cursor = null);
 }

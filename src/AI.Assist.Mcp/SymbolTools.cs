@@ -34,7 +34,8 @@ public sealed class SymbolTools
         _symbols = symbols;
     }
 
-    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool()];
+    public McpServerTool[] Create() =>
+        [FindTool(), GetTool(), ReferencesTool(), HierarchyTool(), DiagnosticsTool(), ImpactTool()];
 
     private McpServerTool FindTool() => McpServerTool.Create(
         Find,
@@ -117,6 +118,10 @@ public sealed class SymbolTools
     public CallToolResult Diagnostics(string? project = null, int limit = DefaultLimit, string? cursor = null) =>
         Answer(() => _symbols.Diagnostics(project, Limit(limit), cursor));
 
+    /// <summary>What a change to one declaration reaches.</summary>
+    public CallToolResult Impact(string id, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.Impact(id ?? string.Empty, Limit(limit), cursor));
+
     /// <summary>The card of one declaration.</summary>
     public CallToolResult Get(string id) =>
         Answer(() =>
@@ -136,6 +141,24 @@ public sealed class SymbolTools
         Answer(() => _symbols.Hierarchy(id ?? string.Empty, Limit(limit), cursor));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+
+    private McpServerTool ImpactTool() => McpServerTool.Create(
+        Impact,
+        new McpServerToolCreateOptions
+        {
+            Name = "impact",
+            Title = "Impact of a change",
+            Description =
+                "Report what a change to one declaration reaches: the projects that use it, nearest reference "
+                + "first, each with the chain of project references that leads to it, the number of uses, the "
+                + "files that use it and whether it is a test project. Only the projects this session loaded are "
+                + "searched, and a use found by reflection is not one of them; the reason says so.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
 
     private McpServerTool DiagnosticsTool() => McpServerTool.Create(
         Diagnostics,

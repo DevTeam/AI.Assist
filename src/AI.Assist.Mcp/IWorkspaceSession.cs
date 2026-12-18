@@ -84,4 +84,12 @@ public sealed class LoadedProject
     /// </summary>
     [JsonIgnore]
     public IndexRequest? Request { get; set; }
+
+    /// <summary>
+    /// Canonical paths of the projects this one references. They are kept so a project that references
+    /// this one receives the compilations this one depends on: a reference replaced by a compilation
+    /// carries the code of that project and not its own references.
+    /// </summary>
+    [JsonIgnore]
+    public List<string> ProjectReferencePaths { get; } = new List<string>();
 }

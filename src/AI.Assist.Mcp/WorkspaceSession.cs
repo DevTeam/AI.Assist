@@ -245,6 +245,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             if (reference.ProjectFile.Length > 0)
             {
                 request.ProjectReferenceAssemblies.Add(Path.GetFileNameWithoutExtension(reference.ProjectFile));
+                project.ProjectReferencePaths.Add(_services.Paths.Canonicalize(reference.ProjectFile));
             }
         }
 
@@ -271,45 +272,93 @@ public sealed class WorkspaceSession : IWorkspaceSession
     }
 
     /// <summary>
-    /// Replaces the assembly of a project reference with the compilation this session holds. A build of
-    /// one project writes the assembly of its references on its own schedule, so binding against the
-    /// file would describe another build; the compilation of the referenced project is the code that is
-    /// open in front of the person.
+    /// Replaces the assembly of a project reference with the compilation this session holds, and adds
+    /// one when the build produced no assembly for it. A design-time build does not run the compiler, so
+    /// the assembly of a referenced project may not exist at all: the reference is then missing from the
+    /// compilation, and a session that only replaced an existing one would report the names of that
+    /// project as undeclared. The compilation of the referenced project is the code that is open in
+    /// front of the person, and it is the right reference either way.
     /// </summary>
+    /// <remarks>
+    /// A metadata reference made from a compilation carries that compilation and not the references it
+    /// was built against, so the references of the referenced project are added as well. Without them a
+    /// project two steps down the graph loses the names of the project at the top of it, and every such
+    /// use of a declaration is silently missing from an answer.
+    /// </remarks>
     private CSharpCompilation WithProjectReferences(
         CSharpCompilation compilation,
         ProjectQueryResult answer,
         CancellationToken cancellationToken)
     {
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var projectFiles = new List<string>();
         foreach (var reference in answer.References)
         {
-            if (reference.ProjectFile.Length == 0 || !File.Exists(reference.ProjectFile))
+            if (reference.ProjectFile.Length > 0 && File.Exists(reference.ProjectFile))
+            {
+                projectFiles.Add(reference.ProjectFile);
+            }
+        }
+
+        return WithProjectReferences(compilation, projectFiles, added, cancellationToken);
+    }
+
+    /// <summary>Adds the compilations of a set of projects, and of everything they reference, in order.</summary>
+    private CSharpCompilation WithProjectReferences(
+        CSharpCompilation compilation,
+        List<string> projectFiles,
+        HashSet<string> added,
+        CancellationToken cancellationToken)
+    {
+        foreach (var projectFile in projectFiles)
+        {
+            var key = _services.Paths.Canonicalize(projectFile);
+            if (!added.Add(key))
             {
                 continue;
             }
 
-            PortableExecutableReference? existing = null;
-            foreach (var candidate in compilation.References)
+            var loaded = LoadProject(projectFile, cancellationToken);
+            if (loaded.Compilation == null)
             {
-                var file = candidate as PortableExecutableReference;
-                if (file?.FilePath != null
-                    && string.Equals(_services.Paths.Canonicalize(file.FilePath), _services.Paths.Canonicalize(reference.Path), StringComparison.OrdinalIgnoreCase))
+                continue;
+            }
+
+            var assemblyName = loaded.Compilation.AssemblyName;
+            MetadataReference? existing = null;
+            if (assemblyName != null)
+            {
+                foreach (var candidate in compilation.References)
                 {
-                    existing = file;
-                    break;
+                    if (candidate is CompilationReference)
+                    {
+                        continue;
+                    }
+
+                    // The reference a build reported is a file and the one this session adds is an
+                    // assembly name, so both spellings of one assembly have to be recognised: a second
+                    // reference to one assembly is not a duplicate use, it is a build that fails.
+                    var display = candidate.Display ?? string.Empty;
+                    var byName = string.Equals(display, assemblyName, StringComparison.OrdinalIgnoreCase);
+                    var byFile = string.Equals(
+                        Path.GetFileNameWithoutExtension(display),
+                        assemblyName,
+                        StringComparison.OrdinalIgnoreCase);
+
+                    if (byName || byFile)
+                    {
+                        existing = candidate;
+                        break;
+                    }
                 }
             }
 
-            if (existing == null)
-            {
-                continue;
-            }
+            var replacement = loaded.Compilation.ToMetadataReference();
+            compilation = existing != null
+                ? compilation.ReplaceReference(existing, replacement)
+                : compilation.AddReferences(replacement);
 
-            var loaded = LoadProject(reference.ProjectFile, cancellationToken);
-            if (loaded.Compilation != null)
-            {
-                compilation = compilation.ReplaceReference(existing, loaded.Compilation.ToMetadataReference());
-            }
+            compilation = WithProjectReferences(compilation, loaded.ProjectReferencePaths, added, cancellationToken);
         }
 
         return compilation;
