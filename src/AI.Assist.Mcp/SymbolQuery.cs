@@ -1191,7 +1191,9 @@ public sealed class SymbolQuery : ISymbolQuery
         result.Count = found.Count;
         result.Errors = found.Count(item => item.Severity == "error");
         result.Reason = "The compiler of this session: analyzers and source generators of the project were not run, "
-                        + "so a rule or a generated member they would add is not part of this answer.";
+                        + "so a rule or a generated member they would add is not part of this answer. An error about a "
+                        + "name that a generator declares, such as the API of a compile-time container, is therefore "
+                        + "reported here even though the build compiles it.";
 
         return Mark(selected, Page(
             result,
