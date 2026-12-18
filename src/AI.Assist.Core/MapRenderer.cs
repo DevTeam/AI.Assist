@@ -12,6 +12,12 @@ public sealed class MapRenderer : IMapRenderer
     /// <summary>How many roots and edges of one project the map lists before it points at the facts file.</summary>
     private const int MaxDiEdges = 60;
 
+    /// <summary>
+    /// Characters the sections behind the listing of types may need, kept free so a listing that fills
+    /// its whole share does not push the facts of a composition out of the document.
+    /// </summary>
+    private const int Reserve = 1200;
+
     private readonly IMapPaths _paths;
 
     public MapRenderer(IMapPaths paths)
@@ -33,20 +39,27 @@ public sealed class MapRenderer : IMapRenderer
             .Append("`.ai/files.ndjson` (one card per file). The map holds signatures, not bodies; open ")
             .Append("the file at `span` for the code.\n\n");
 
+        var listings = TypesOf(map);
+        var exported = 0;
+        foreach (var listing in listings)
+        {
+            exported += listing.Named;
+        }
+
         AppendProjects(builder, map);
-        var entries = AppendTypes(builder, map);
-        entries += AppendDependencyInjection(builder, map);
+        var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
+        listed += AppendDependencyInjection(builder, map);
         AppendTests(builder, map);
 
         var text = builder.ToString();
-        var truncated = false;
+        var truncated = listed < exported;
         if (text.Length > budget)
         {
             text = Cut(text, budget);
             truncated = true;
         }
 
-        return new RenderResult(text, entries, truncated);
+        return new RenderResult(text, listed, truncated);
     }
 
     private void AppendProjects(StringBuilder builder, SolutionMap map)
@@ -70,13 +83,161 @@ public sealed class MapRenderer : IMapRenderer
     }
 
     /// <summary>
-    /// Names every exported type of the solution, grouped by project and directory. A member is left to
-    /// the NDJSON file: a prompt cannot hold every one of them, and a reader can filter by `id`.
+    /// Names every exported type of the solution, grouped by project and directory, within the share of
+    /// the budget the listing may use. A member is left to the NDJSON file: a prompt cannot hold every
+    /// one of them, and a reader can filter by `id`.
     /// </summary>
-    private int AppendTypes(StringBuilder builder, SolutionMap map)
+    private int AppendTypes(StringBuilder builder, List<ProjectListing> listings, int available)
     {
-        var entries = 0;
-        var heading = false;
+        if (listings.Count == 0)
+        {
+            return 0;
+        }
+
+        // A solution is not ordered by size: projects come in the ordinal order of their names, so a
+        // share handed out one project after another would starve every project behind the first big
+        // one. The map of a real solution named a hundred benchmark types and no library at all.
+        var shares = Shares(listings, available);
+        var listed = 0;
+        builder.Append("## Public types\n\n");
+        for (var i = 0; i < listings.Count; i++)
+        {
+            var listing = listings[i];
+            var cut = false;
+            var named = 0;
+            builder.Append("### ").Append(Escape(listing.Project)).Append("\n\n");
+            listed += AppendLines(builder, listing, shares[i], out named, out cut);
+            if (cut)
+            {
+                // A cut listing says it is cut: a reader must not take a missing type for an absent one.
+                builder.Append("> Listed within the budget: the other ").Append(Invariant(listing.Named - named))
+                    .Append(" exported declarations of this project are in `.ai/symbols/")
+                    .Append(Escape(listing.Project)).Append(".ndjson`.\n");
+            }
+
+            builder.Append('\n');
+        }
+
+        return listed;
+    }
+
+    /// <summary>
+    /// Writes the lines of one project that fit into its share and returns how many types they name.
+    /// A directory heading is written together with its first type, because a heading over nothing is
+    /// not information and a type without its heading has no place a reader can trust.
+    /// </summary>
+    private int AppendLines(StringBuilder builder, ProjectListing listing, int share, out int named, out bool cut)
+    {
+        named = 0;
+        cut = false;
+        var used = 0;
+        var pending = new List<string>();
+
+        foreach (var line in listing.Lines)
+        {
+            var grouped = line.StartsWith("**", StringComparison.Ordinal);
+            if (grouped)
+            {
+                pending.Clear();
+                pending.Add(line);
+                continue;
+            }
+
+            if (line.Length == 0)
+            {
+                // A blank line only separates groups, so it costs nothing before the first one.
+                continue;
+            }
+
+            var cost = line.Length + 1;
+            foreach (var group in pending)
+            {
+                cost += group.Length + 1;
+            }
+
+            if (used + cost > share)
+            {
+                cut = true;
+                return named;
+            }
+
+            foreach (var group in pending)
+            {
+                builder.Append(group).Append('\n');
+                used += group.Length + 1;
+            }
+
+            pending.Clear();
+            builder.Append(line).Append('\n');
+            used += line.Length + 1;
+            named++;
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// The share of the listing budget of every project. Each project gets an equal part while that is
+    /// not enough for the others; the space a project leaves unused is handed to the projects that need
+    /// more, so one big library and ten small projects do not become ten empty headings.
+    /// </summary>
+    private int[] Shares(List<ProjectListing> listings, int available)
+    {
+        var shares = new int[listings.Count];
+        if (available < 0)
+        {
+            available = 0;
+        }
+
+        var remaining = available;
+        var open = new List<int>();
+        for (var i = 0; i < listings.Count; i++)
+        {
+            open.Add(i);
+        }
+
+        while (open.Count > 0)
+        {
+            var share = remaining / open.Count;
+            var satisfied = new List<int>();
+            foreach (var index in open)
+            {
+                if (listings[index].Size <= share)
+                {
+                    satisfied.Add(index);
+                }
+            }
+
+            if (satisfied.Count == 0)
+            {
+                foreach (var index in open)
+                {
+                    shares[index] = share;
+                }
+
+                return shares;
+            }
+
+            foreach (var index in satisfied)
+            {
+                shares[index] = listings[index].Size;
+                remaining -= listings[index].Size;
+                open.Remove(index);
+            }
+
+            if (remaining < 0)
+            {
+                remaining = 0;
+            }
+        }
+
+        return shares;
+    }
+
+    /// <summary>The listing of the exported types of every project the map names them for.</summary>
+    private List<ProjectListing> TypesOf(SolutionMap map)
+    {
+        var listings = new List<ProjectListing>();
         foreach (var project in map.Projects)
         {
             if (string.Equals(project.Role, IMapRoles.Test, StringComparison.Ordinal))
@@ -84,62 +245,53 @@ public sealed class MapRenderer : IMapRenderer
                 continue;
             }
 
-            var lines = new List<string>();
-            var currentDirectory = "\u0000";
-            foreach (var symbol in project.Symbols)
+            var listing = Listing(project);
+            if (listing.Lines.Count > 0)
             {
-                if (!symbol.Id.StartsWith("T:", StringComparison.Ordinal) && !symbol.Id.StartsWith("E:", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (!IsExported(symbol.Accessibility))
-                {
-                    continue;
-                }
-
-                var directory = _paths.DirectoryOf(symbol.File);
-                if (!string.Equals(directory, currentDirectory, StringComparison.Ordinal))
-                {
-                    currentDirectory = directory;
-                    lines.Add(string.Empty);
-                    lines.Add("**" + (directory.Length == 0 ? "/" : directory + "/") + "**");
-                    lines.Add(string.Empty);
-                }
-
-                var line = "- `" + Escape(symbol.Id) + "` — " + Escape(symbol.Signature) + " — " + Escape(symbol.File) + ":" + Escape(symbol.Span);
-                if (symbol.Documentation.Length > 0)
-                {
-                    // The comment is the cheapest answer to "is this the type I need", so the map carries
-                    // it next to the signature; a type without a comment keeps a short line.
-                    line += " — " + Escape(Trim(symbol.Documentation));
-                }
-
-                lines.Add(line);
-                entries++;
+                listings.Add(listing);
             }
+        }
 
-            if (lines.Count == 0)
+        return listings;
+    }
+
+    /// <summary>The listing of the exported types of one project, with its directory headings.</summary>
+    private ProjectListing Listing(IndexResult project)
+    {
+        var listing = new ProjectListing(project.Project);
+        var currentDirectory = "\u0000";
+        foreach (var symbol in project.Symbols)
+        {
+            if (!symbol.Id.StartsWith("T:", StringComparison.Ordinal) && !symbol.Id.StartsWith("E:", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (!heading)
+            if (!IsExported(symbol.Accessibility))
             {
-                heading = true;
-                builder.Append("## Public types\n\n");
+                continue;
             }
 
-            builder.Append("### ").Append(Escape(project.Project)).Append("\n\n");
-            foreach (var line in lines)
+            var directory = _paths.DirectoryOf(symbol.File);
+            if (!string.Equals(directory, currentDirectory, StringComparison.Ordinal))
             {
-                builder.Append(line).Append('\n');
+                currentDirectory = directory;
+                listing.Lines.Add("**" + (directory.Length == 0 ? "/" : directory + "/") + "**");
             }
 
-            builder.Append('\n');
+            var line = "- `" + Escape(symbol.Id) + "` — " + Escape(symbol.Signature) + " — " + Escape(symbol.File) + ":" + Escape(symbol.Span);
+            if (symbol.Documentation.Length > 0)
+            {
+                // The comment is the cheapest answer to "is this the type I need", so the map carries
+                // it next to the signature; a type without a comment keeps a short line.
+                line += " — " + Escape(Trim(symbol.Documentation));
+            }
+
+            listing.Lines.Add(line);
+            listing.Named++;
         }
 
-        return entries;
+        return listing;
     }
 
     private bool IsExported(string accessibility) =>
@@ -310,4 +462,36 @@ public sealed class MapRenderer : IMapRenderer
     /// </summary>
     private string Invariant(int value) =>
         value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The exported types of one project as the lines of the map, and how many types they name.</summary>
+    private sealed class ProjectListing
+    {
+        public ProjectListing(string project)
+        {
+            Project = project;
+        }
+
+        public string Project { get; }
+
+        /// <summary>Heading and type lines in the order the map writes them.</summary>
+        public List<string> Lines { get; } = new List<string>();
+
+        /// <summary>How many types the lines name, which is what a reader counts.</summary>
+        public int Named { get; set; }
+
+        /// <summary>Characters the whole listing needs, line breaks included.</summary>
+        public int Size
+        {
+            get
+            {
+                var size = 0;
+                foreach (var line in Lines)
+                {
+                    size += line.Length + 1;
+                }
+
+                return size;
+            }
+        }
+    }
 }
