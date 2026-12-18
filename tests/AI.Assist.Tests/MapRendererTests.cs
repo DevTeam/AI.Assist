@@ -45,6 +45,55 @@ public class MapRendererTests
         rendered.Text.ShouldContain("T:Beta.Type1");
     }
 
+    /// <summary>
+    /// A partial type is declared once per file, and the merge keeps one entry per id while the symbol
+    /// files keep one line per declaration. A header that calls one number the other is a fact a reader
+    /// counts on and finds wrong: a real map said 6598 declarations over 6804 lines.
+    /// </summary>
+    [Fact]
+    public void ShouldNameBothTheDeclarationsAndTheSymbolRows()
+    {
+        var project = Project("Alpha", 2);
+        var partial = Project("Alpha", 0);
+        partial.Symbols.Add(new SymbolEntry
+        {
+            Id = "T:Alpha.Type0",
+            Name = "Type0",
+            Kind = "class",
+            Signature = "public partial class Type0",
+            Accessibility = "public",
+            File = "src/Alpha/Type0.Other.cs",
+            Span = "1:1-2:2",
+            Project = "Alpha"
+        });
+
+        var map = _services.Aggregator.Aggregate(new[] { project, partial }, "local");
+        map.Symbols.Count.ShouldBe(2);
+        map.SymbolRows.ShouldBe(3);
+
+        var rendered = _services.Renderer.Render(map, IMapSchema.MapBudget);
+
+        rendered.Text.ShouldContain("Declarations: 2");
+        rendered.Text.ShouldContain("Symbol rows: 3");
+    }
+
+    /// <summary>
+    /// The share of documented declarations tells a reader how much of the map explains itself. On a real
+    /// solution it was 7 %, and without that number a reader takes the missing comments for a defect of
+    /// the map instead of a state of the sources.
+    /// </summary>
+    [Fact]
+    public void ShouldNameTheDocumentedShare()
+    {
+        var project = Project("Alpha", 4);
+        project.Symbols[0].Documentation = "The first type.";
+        var map = Map(project);
+
+        var rendered = _services.Renderer.Render(map, IMapSchema.MapBudget);
+
+        rendered.Text.ShouldContain("Documented: 1 of 4");
+    }
+
     /// <summary>A project of a solution with the given number of exported types, one per file.</summary>
     private static IndexResult Project(string name, int types)
     {
@@ -76,27 +125,11 @@ public class MapRendererTests
         return project;
     }
 
-    private static SolutionMap Map(params IndexResult[] projects)
+    private SolutionMap Map(params IndexResult[] projects)
     {
-        var map = new SolutionMap { Revision = "local" };
-        foreach (var project in projects)
-        {
-            map.Projects.Add(project);
-            foreach (var symbol in project.Symbols)
-            {
-                map.Symbols.Add(new SolutionSymbol(
-                    symbol.Id,
-                    symbol.Project,
-                    symbol.File,
-                    symbol.Signature,
-                    symbol.Kind,
-                    symbol.Span,
-                    symbol.Documentation,
-                    new[] { symbol.Project },
-                    symbol.UsedBy));
-            }
-        }
-
-        return map;
+        // The aggregator builds the counts the header names, so the map of a test is the map a build
+        // renders: a test that filled the fields by hand could agree with the renderer and not with the
+        // snapshot.
+        return _services.Aggregator.Aggregate(projects, "local");
     }
 }

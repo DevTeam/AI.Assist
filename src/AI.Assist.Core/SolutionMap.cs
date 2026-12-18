@@ -49,6 +49,16 @@ public sealed class SolutionMap
 
     public List<SolutionSymbol> Symbols { get; } = new List<SolutionSymbol>();
 
+    /// <summary>
+    /// Lines the symbol files hold: one per declaration, so a partial type counts once per file while
+    /// <see cref="Symbols"/> holds it once. A header that names the first as the second is a fact a
+    /// reader counts on and finds wrong.
+    /// </summary>
+    public int SymbolRows { get; set; }
+
+    /// <summary>Declarations whose comment a reader can use, so the map can say how much it explains.</summary>
+    public int Documented { get; set; }
+
     public List<FileCard> Files { get; } = new List<FileCard>();
 
     public string Revision { get; set; } = string.Empty;

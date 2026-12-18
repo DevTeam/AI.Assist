@@ -43,6 +43,12 @@ public sealed class SolutionAggregator : ISolutionAggregator
 
             foreach (var symbol in project.Symbols)
             {
+                map.SymbolRows++;
+                if (symbol.Documentation.Length > 0)
+                {
+                    map.Documented++;
+                }
+
                 List<SymbolEntry> list;
                 if (!declarations.TryGetValue(symbol.Id, out list))
                 {

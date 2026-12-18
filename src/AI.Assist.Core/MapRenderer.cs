@@ -35,6 +35,13 @@ public sealed class MapRenderer : IMapRenderer
             .Append(Invariant(map.Symbols.Count)).Append(" · Files: ")
             .Append(Invariant(map.Files.Count)).Append("\n\n");
 
+        // A partial type is one declaration in the merge and one line per file in the symbol files, so
+        // the two numbers differ. Both are named: a reader who counts lines of a symbol file and finds
+        // another number must see why, and a header that calls one the other is a fact that is wrong.
+        builder.Append("Symbol rows: ").Append(Invariant(map.SymbolRows))
+            .Append(" · Documented: ").Append(Invariant(map.Documented))
+            .Append(" of ").Append(Invariant(map.SymbolRows)).Append("\n\n");
+
         builder.Append("Full details: `.ai/symbols/<Project>.ndjson` (one declaration per line) and ")
             .Append("`.ai/files.ndjson` (one card per file). The map holds signatures, not bodies; open ")
             .Append("the file at `span` for the code.\n\n");
@@ -48,9 +55,12 @@ public sealed class MapRenderer : IMapRenderer
 
         AppendProjects(builder, map);
         var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
-        listed += AppendDependencyInjection(builder, map);
+        AppendDependencyInjection(builder, map);
         AppendTests(builder, map);
 
+        // The count is what the listing actually names, so it equals the lines of the section. It used to
+        // count every declaration the renderer could have written, and a manifest of a cut map then said
+        // 597 entries over a listing of 80 lines.
         var text = builder.ToString();
         var truncated = listed < exported;
         if (text.Length > budget)

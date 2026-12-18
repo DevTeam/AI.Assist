@@ -160,12 +160,6 @@ public sealed class Commands : ICommands
         _console.WriteLine("Published " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
                            + " projects into " + IMapSchema.SnapshotDirectory + "/");
 
-        if (manifest.MapChars > budget)
-        {
-            _console.WriteError("warning: MAP.md is larger than its budget of "
-                                + budget.ToString(CultureInfo.InvariantCulture) + " characters.");
-        }
-
         var rendered = _services.Renderer.Render(map, budget);
         if (rendered.Truncated)
         {
