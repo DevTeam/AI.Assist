@@ -8,7 +8,7 @@ mark, so two runs produce the same bytes.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Format version. A reader refuses a major version it does not know. Version 2 added `spans` and made one line stand for one declaration instead of one file. |
+| `schemaVersion` | Format version. A reader refuses a major version it does not know. Version 2 added `spans` and made one line stand for one declaration instead of one file; version 3 made the target framework a part of the identity of a project, so a project built for several frameworks has one map per framework. |
 | `generatorVersion` | Version of the tool that produced the map. |
 | `revision` | `git rev-parse HEAD` plus `-dirty` when the work tree had changes. |
 | `fingerprint` | Hash of all inputs: sources, references, defines, language version, `.editorconfig` and `Directory.Build.props`. |
@@ -18,9 +18,17 @@ mark, so two runs produce the same bytes.
 
 A project entry additionally carries `di`, the fingerprint of the facts the generator reported, and
 `diEntries`, their count; `verify` refuses a snapshot whose fingerprints no longer match the work
-directories of the last build.
+directories of the last build. It also carries `framework`: the target framework the map describes,
+empty when the project names one framework. A project built for several frameworks appears once per
+framework, and each of them has its own symbol file.
 
-## `.ai/symbols/<Project>.ndjson`
+## `.ai/symbols/<Project>.<framework>.ndjson`
+
+One file per compilation: `<Project>.ndjson` when the project names one framework, and
+`<Project>.<framework>.ndjson` when it is built for several. A framework is a part of the identity of
+a map because each of them compiles its own set of declarations: a conditional branch, a reference
+that only one framework resolves and a member the compiler removes all differ between them. Without
+that split every framework wrote the same files and the last build won.
 
 One declaration per line.
 
@@ -33,6 +41,7 @@ One declaration per line.
 | `file`, `span` | Source file and 1-based `line:column-line:column`. A file outside the repository root has no entry at all: its path would name the machine that built the map. |
 | `spans` | Every place the declaration is written, in file order. The first is `span`; a type is spread over several files when it is `partial`, and it still has one line. |
 | `project` | Project that declares the symbol. |
+| `framework` | The target framework the declaration was compiled for; empty when the project names one. |
 | `dependencies` | Ids of declarations of the same solution this one refers to, including the ones its XML comment links with `cref`. |
 | `usedBy` | Ids that refer to this declaration, collected from the references the declarations of the solution make. It is not exhaustive: a type reached only through the signature of another type may have none. |
 | `documentation` | The comment of the declaration as one description: the summary, then the labelled parts a reader would otherwise open the file for. Empty when the declaration is undocumented. |

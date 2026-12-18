@@ -6,6 +6,9 @@
 | `obj/ai/<Project>/files.ndjson` | build | one card per file: sha256, size, lines, public symbols, summary |
 | `obj/ai/<Project>/manifest.json` | build | the fingerprint of the inputs that produced the map |
 | `obj/ai/<Project>/di.ndjson` | a container generator | the compositions it reported, copied here from the build |
+
+A project built for several frameworks writes one directory per framework below `<Project>`, and
+`publish` writes one symbol file per framework: each framework compiles its own set of declarations.
 | `.ai/MAP.md` | `publish` | the short overview an agent reads first (bounded budget) |
 | `.ai/symbols/<Project>.ndjson` | `publish` | one file per project, the whole set of declarations |
 | `.ai/files.ndjson` | `publish` | the cards of every project in one file |

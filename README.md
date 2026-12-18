@@ -54,6 +54,9 @@ and the generator stays quiet because the MSBuild properties it reads are absent
 | `obj/ai/<Project>/files.ndjson` | build | one card per file: sha256, size, lines, public symbols, summary |
 | `obj/ai/<Project>/manifest.json` | build | the fingerprint of the inputs that produced the map |
 | `obj/ai/<Project>/di.ndjson` | a container generator | the compositions it reported, copied here from the build |
+
+A project built for several frameworks writes one directory per framework below `<Project>`, and
+`publish` writes one symbol file per framework: each framework compiles its own set of declarations.
 | `.ai/MAP.md` | `publish` | the short overview an agent reads first (bounded budget) |
 | `.ai/symbols/<Project>.ndjson` | `publish` | one file per project, the whole set of declarations |
 | `.ai/files.ndjson` | `publish` | the cards of every project in one file |
@@ -174,7 +177,7 @@ overrides them in its own file.
 | `AI_AssistPublishOnBuild` | `false` | also refresh `.ai/` after a build, so a directory shared with an IDE always holds the snapshot of the code as it is now |
 | `AI_AssistRepositoryRoot` | `the project directory` | the directory every path in the map is relative to; set it once in a repository to get one coordinate system for all projects |
 | `AI_AssistRevision` | `empty` | value stored in `revision`, normally set by CI |
-| `AI_AssistWorkDirectory` | `$(BaseIntermediateOutputPath)ai/<Project>` | where the map of this project lands |
+| `AI_AssistWorkDirectory` | `$(BaseIntermediateOutputPath)ai/<Project>/$(TargetFramework)` | where the map of this project lands |
 
 ## Facts of a container generator
 
@@ -192,7 +195,9 @@ DI.Setup("Composition")
 The generator writes `di.ndjson` to `$(AI_AssistFactsPath)`, which the build publishes and passes to
 the compiler as `build_property.ai_assistfactspath`; the property is set whenever the map is on,
 whether or not the project uses the generator of this package. The generator does not reference
-AI.Assist and does not need it installed: without the property it falls back to `obj/ai/<Project>`.
+AI.Assist and does not need it installed: without the property it falls back to
+`obj/ai/<Project>/<framework>/di.ndjson`, or `obj/ai/<Project>/di.ndjson` for a project that names one
+framework.
 
 The map reads the file as the generator's own statement and never re-derives it from Roslyn. A file
 of another `schema`, `generator` or `assembly` is refused with a reason and reported as a diagnostic
