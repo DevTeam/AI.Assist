@@ -24,6 +24,8 @@ public sealed class McpHost : IMcpHost
         ISessionStatusReader status,
         IWorkspaceSession session,
         ISymbolQuery symbols,
+        IChangeQuery changes,
+        IWriteAccess writes,
         IStdErr stdErr)
     {
         // A protocol owns standard output: a single sentence printed there breaks the session, so the
@@ -35,6 +37,11 @@ public sealed class McpHost : IMcpHost
         };
 
         foreach (var tool in new SymbolTools(symbols).Create())
+        {
+            tools.Add(tool);
+        }
+
+        foreach (var tool in new ChangeTools(changes, writes).Create())
         {
             tools.Add(tool);
         }
@@ -66,24 +73,30 @@ public sealed class McpHostFactory : IMcpHostFactory
     private readonly Core.IServices _services;
     private readonly IProjectQuery _query;
     private readonly ISessionStatusReader _status;
+    private readonly IWriteAccess _writes;
+    private readonly IChangePlans _plans;
     private readonly IStdErr _stdErr;
 
     public McpHostFactory(
         Core.IServices services,
         IProjectQuery query,
         ISessionStatusReader status,
+        IWriteAccess writes,
+        IChangePlans plans,
         IStdErr stdErr)
     {
         _services = services;
         _query = query;
         _status = status;
+        _writes = writes;
+        _plans = plans;
         _stdErr = stdErr;
     }
 
     /// <summary>
     /// A session belongs to a directory, so it is created here and not by the composition: the root of
     /// a run is known when the command starts, not while the graph is composed. The query over
-    /// declarations is built over that session for the same reason.
+    /// declarations is built over that session for the same reason, and so is the one over changes.
     /// </summary>
     public IMcpHost Create(string root)
     {
@@ -92,6 +105,8 @@ public sealed class McpHostFactory : IMcpHostFactory
         // The index of the map is the floor of every answer: it costs a file read and it is what a
         // session can say before it compiles anything.
         var map = new MapIndex(root, _services);
-        return new McpHost(root, _status, session, new SymbolQuery(_services, session, map), _stdErr);
+        var symbols = new SymbolQuery(_services, session, map);
+        var changes = new ChangeQuery(_services, session, symbols, _plans);
+        return new McpHost(root, _status, session, symbols, changes, _writes, _stdErr);
     }
 }

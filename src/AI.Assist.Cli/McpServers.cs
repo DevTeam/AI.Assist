@@ -12,6 +12,9 @@ public interface IMcpServers
 {
     /// <summary>Runs the session until its input closes and returns the exit code of the process.</summary>
     int Serve(string root);
+
+    /// <summary>Runs the session with the write access the command line decided.</summary>
+    int Serve(string root, bool allowWrites);
 }
 
 /// <summary>Starts the MCP server of a repository on the standard streams of this process.</summary>
@@ -29,5 +32,12 @@ public sealed class McpServers : IMcpServers
     /// and one line of prose printed there would break the session before it starts.
     /// </summary>
     public int Serve(string root) =>
-        new Mcp.Composition(_services).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
+        new Mcp.Composition(_services, false).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Serves the repository and says whether a tool of this session may write a file of it. The flag
+    /// is a decision of the person who started the command and is never a setting a client can send.
+    /// </summary>
+    public int Serve(string root, bool allowWrites) =>
+        new Mcp.Composition(_services, allowWrites).Hosts.Create(root).RunAsync().GetAwaiter().GetResult();
 }

@@ -1,0 +1,466 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using AI.Assist.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>
+/// Builds a plan of a change and applies it later. A plan is a list of exact ranges, taken from the
+/// syntax the session compiled, with the text those ranges held at that moment.
+/// </summary>
+/// <remarks>
+/// Applying a plan is the only place in this server that writes a file of a repository. It checks two
+/// things before it writes: the file is the one the plan was made from, byte for byte by length and
+/// write time, and every range still holds the text the plan predicted. If either fails nothing is
+/// written, because a half-applied plan leaves code that nobody previewed.
+/// </remarks>
+public sealed class ChangeQuery : IChangeQuery
+{
+    private readonly IServices _services;
+    private readonly IWorkspaceSession _session;
+    private readonly ISymbolQuery _symbols;
+    private readonly IChangePlans _plans;
+
+    public ChangeQuery(IServices services, IWorkspaceSession session, ISymbolQuery symbols, IChangePlans plans)
+    {
+        _services = services;
+        _session = session;
+        _symbols = symbols;
+        _plans = plans;
+    }
+
+    public ChangePreview Rename(string id, string newName)
+    {
+        var preview = new ChangePreview
+        {
+            Root = _session.Root,
+            Kind = "rename",
+            Id = id ?? string.Empty,
+            New = newName ?? string.Empty
+        };
+
+        if (!IsIdentifier(preview.New))
+        {
+            preview.Reason = "A name has to be one C# identifier, so '" + preview.New + "' cannot be used. A preview "
+                             + "writes nothing and no plan was made.";
+            return Finish(preview, _session.LoadedProjects);
+        }
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            preview.Tier = SessionTiers.Map;
+            preview.Reason = "No project of this session is loaded, so the names of " + preview.Id + " are unknown. "
+                             + "A rename needs the bound code: call session_load first.";
+            return Finish(preview, projects);
+        }
+
+        var card = _symbols.Get(preview.Id);
+        if (card.Symbol == null)
+        {
+            preview.Tier = SessionTiers.Map;
+            preview.Reason = card.Reason.Length > 0
+                ? card.Reason
+                : "No declaration with the id " + preview.Id + " is held by this session.";
+            return Finish(preview, projects);
+        }
+
+        preview.Old = card.Symbol.Name;
+        if (string.Equals(preview.Old, preview.New, StringComparison.Ordinal))
+        {
+            preview.NoChanges = true;
+            preview.Reason = "The declaration is already named " + preview.New + ", so the plan changes nothing.";
+            return Finish(preview, projects);
+        }
+
+        var occurrences = _symbols.Names(preview.Id);
+        if (occurrences.Count == 0)
+        {
+            preview.NoChanges = true;
+            preview.Reason = "The name of " + preview.Id + " is written nowhere the session can see, so the plan "
+                             + "changes nothing.";
+            return Finish(preview, projects);
+        }
+
+        var plan = new ChangePlan
+        {
+            PlanId = Guid.NewGuid().ToString("N"),
+            Kind = "rename",
+            Id = preview.Id,
+            Old = preview.Old,
+            New = preview.New
+        };
+
+        var edits = new List<PlannedEdit>();
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var occurrence in occurrences)
+        {
+            if (!texts.TryGetValue(occurrence.File, out var text))
+            {
+                text = Read(occurrence.File);
+                if (text == null)
+                {
+                    continue;
+                }
+
+                texts[occurrence.File] = text;
+            }
+
+            if (occurrence.Start + occurrence.Length > text.Length)
+            {
+                continue;
+            }
+
+            var edit = new PlannedEdit
+            {
+                File = occurrence.File,
+                Start = occurrence.Start,
+                Length = occurrence.Length,
+                Before = text.Substring(occurrence.Start, occurrence.Length),
+                After = preview.New,
+                Span = SpanOf(text, occurrence.Start, occurrence.Length)
+            };
+
+            plan.Edits.Add(edit);
+            edits.Add(edit);
+        }
+
+        if (plan.Edits.Count == 0)
+        {
+            preview.NoChanges = true;
+            preview.Reason = "Every name of " + preview.Id + " lies in a file this session cannot read, so the plan "
+                             + "changes nothing.";
+            return Finish(preview, projects);
+        }
+
+        plan.Stamps = Stamps(plan, PathOf);
+        _plans.Add(plan);
+
+        preview.PlanId = plan.PlanId;
+        preview.Edits = edits.ToArray();
+        preview.Files = Files(plan);
+        preview.Reason = "A preview writes no file. Pass this planId to apply_change to write these edits. A rename of "
+                         + "a public declaration also changes what other projects see: check impact before applying.";
+        return Finish(preview, projects);
+    }
+
+    public ChangePreview Format(string file)
+    {
+        var preview = new ChangePreview
+        {
+            Root = _session.Root,
+            Kind = "format",
+            Id = file ?? string.Empty
+        };
+
+        var text = Read(preview.Id);
+        if (text == null)
+        {
+            preview.Reason = "No file '" + preview.Id + "' is readable under " + _session.Root + "; a preview never "
+                             + "guesses at the file a caller meant.";
+            return Finish(preview, _session.LoadedProjects);
+        }
+
+        var normalized = Normalize(text);
+        if (string.Equals(normalized, text, StringComparison.Ordinal))
+        {
+            preview.NoChanges = true;
+            preview.Files = new[] { preview.Id };
+            preview.Reason = "The file already has the whitespace this session writes, so the plan changes nothing.";
+            return Finish(preview, _session.LoadedProjects);
+        }
+
+        // One edit that replaces the whole file, because the whitespace rules of this tool are about the
+        // file and not about one line: a line-by-line plan would describe more than it changes.
+        var edit = new PlannedEdit
+        {
+            File = preview.Id,
+            Start = 0,
+            Length = text.Length,
+            Before = text,
+            After = normalized,
+            Span = SpanOf(text, 0, text.Length)
+        };
+
+        var plan = new ChangePlan
+        {
+            PlanId = Guid.NewGuid().ToString("N"),
+            Kind = "format",
+            Id = preview.Id
+        };
+
+        plan.Edits.Add(edit);
+        plan.Stamps = Stamps(plan, PathOf);
+        _plans.Add(plan);
+
+        preview.PlanId = plan.PlanId;
+        preview.Edits = new[] { edit };
+        preview.Files = new[] { preview.Id };
+        preview.Reason = "A preview writes no file. The edit replaces the whole file with the whitespace this session "
+                         + "writes: no byte order mark, the line breaks the file already uses, no whitespace at the end "
+                         + "of a line, and a final line break. Pass this planId to apply_change to write it.";
+        return Finish(preview, _session.LoadedProjects);
+    }
+
+    public ChangeApplied Apply(string planId)
+    {
+        var applied = new ChangeApplied
+        {
+            Root = _session.Root,
+            PlanId = planId ?? string.Empty
+        };
+
+        var plan = _plans.Find(applied.PlanId);
+        if (plan == null)
+        {
+            applied.Reason = "No plan with the id '" + applied.PlanId + "' is held by this session. A plan is made by "
+                             + "rename_preview or format_preview, and a session keeps only the most recent ones.";
+            return Finish(applied, _session.LoadedProjects);
+        }
+
+        // Every file is read and checked before any of them is written.
+        var contents = new Dictionary<string, string>(StringComparer.Ordinal);
+        var edits = new Dictionary<string, List<PlannedEdit>>(StringComparer.Ordinal);
+        foreach (var edit in plan.Edits)
+        {
+            if (!contents.ContainsKey(edit.File))
+            {
+                var text = Read(edit.File);
+                if (text == null)
+                {
+                    applied.Reason = "The file '" + edit.File + "' of the plan is not readable any more, so nothing "
+                                     + "was written.";
+                    return Finish(applied, _session.LoadedProjects);
+                }
+
+                var current = FileStamp.Of(PathOf(edit.File));
+                if (current == null
+                    || !plan.Stamps.TryGetValue(edit.File, out var expected)
+                    || !current.Value.Equals(expected))
+                {
+                    applied.Reason = "The file '" + edit.File + "' changed after the plan was made, so the ranges in "
+                                     + "the plan no longer describe it and nothing was written. Make the plan again.";
+                    return Finish(applied, _session.LoadedProjects);
+                }
+
+                contents[edit.File] = text;
+                edits[edit.File] = new List<PlannedEdit>();
+            }
+
+            var body = contents[edit.File];
+            if (edit.Start < 0
+                || edit.Start + edit.Length > body.Length
+                || !string.Equals(body.Substring(edit.Start, edit.Length), edit.Before, StringComparison.Ordinal))
+            {
+                applied.Reason = "The text at " + edit.Span + " of '" + edit.File + "' is not what the plan previewed, "
+                                 + "so nothing was written. Make the plan again.";
+                return Finish(applied, _session.LoadedProjects);
+            }
+
+            edits[edit.File].Add(edit);
+        }
+
+        foreach (var pair in edits)
+        {
+            var builder = new StringBuilder(contents[pair.Key]);
+
+            // From the end of a file to its beginning, so an edit never moves an offset of a later one.
+            pair.Value.Sort((left, right) => right.Start.CompareTo(left.Start));
+            foreach (var edit in pair.Value)
+            {
+                builder.Remove(edit.Start, edit.Length);
+                builder.Insert(edit.Start, edit.After);
+            }
+
+            Write(pair.Key, builder.ToString());
+            applied.Files++;
+            applied.Edits += pair.Value.Count;
+        }
+
+        _plans.Remove(plan.PlanId);
+        applied.Applied = true;
+        applied.Reason = "Every edit of the plan is on disk. The compilations this session holds were built from the "
+                         + "text as it was, so call session_load before asking about this code again.";
+        return Finish(applied, _session.LoadedProjects);
+    }
+
+    /// <summary>The provenance of an answer of a change, in one place.</summary>
+    private T Finish<T>(T answer, IReadOnlyList<LoadedProject> projects)
+        where T : IAnswered
+    {
+        answer.Generation = _session.Generation;
+        foreach (var project in projects)
+        {
+            if (project.IsStale())
+            {
+                answer.Stale = true;
+                break;
+            }
+        }
+
+        return answer;
+    }
+
+    /// <summary>The state of every file a plan touches, so applying it can refuse a file that moved on.</summary>
+    private static Dictionary<string, FileStamp> Stamps(ChangePlan plan, Func<string, string> pathOf)
+    {
+        var stamps = new Dictionary<string, FileStamp>(StringComparer.Ordinal);
+        foreach (var edit in plan.Edits)
+        {
+            if (stamps.ContainsKey(edit.File))
+            {
+                continue;
+            }
+
+            var path = pathOf(edit.File);
+            var stamp = FileStamp.Of(path);
+            if (stamp != null)
+            {
+                stamps[edit.File] = stamp.Value;
+            }
+        }
+
+        return stamps;
+    }
+
+    private static string[] Files(ChangePlan plan)
+    {
+        var files = new List<string>();
+        foreach (var edit in plan.Edits)
+        {
+            if (!files.Contains(edit.File))
+            {
+                files.Add(edit.File);
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
+        return files.ToArray();
+    }
+
+    /// <summary>The text of a file of the session, or <c>null</c> when it cannot be read.</summary>
+    private string? Read(string file)
+    {
+        if (string.IsNullOrEmpty(file))
+        {
+            return null;
+        }
+
+        var path = PathOf(file);
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private void Write(string file, string text) => File.WriteAllText(PathOf(file), text);
+
+    /// <summary>
+    /// The absolute path of a file of the session. A relative path is resolved under the root and refused
+    /// when it leaves it, so a tool that writes cannot be pointed at a file outside the repository.
+    /// </summary>
+    /// <remarks>
+    /// Both sides of the comparison are canonicalized: the root of a session is held in the canonical
+    /// form of this tool and a path built by the runtime uses the separator of the platform, and
+    /// comparing the two spellings directly would refuse every file of the session.
+    /// </remarks>
+    private string PathOf(string file)
+    {
+        var root = _services.Paths.Canonicalize(_session.Root);
+        var combined = _services.Paths.Canonicalize(
+            Path.GetFullPath(Path.Combine(_session.Root, file.Replace('/', Path.DirectorySeparatorChar))));
+
+        if (!string.Equals(combined, root, StringComparison.OrdinalIgnoreCase)
+            && !combined.StartsWith(root.EndsWith("/", StringComparison.Ordinal) ? root : root + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The path '" + file + "' leaves the root of this session.");
+        }
+
+        return combined;
+    }
+
+    /// <summary>1-based <c>line:column-line:column</c> of a range of a text.</summary>
+    private static string SpanOf(string text, int start, int length)
+    {
+        var first = PositionOf(text, start);
+        var last = PositionOf(text, start + length);
+        return (first.Line + 1).ToString(CultureInfo.InvariantCulture)
+               + ":" + (first.Character + 1).ToString(CultureInfo.InvariantCulture)
+               + "-" + (last.Line + 1).ToString(CultureInfo.InvariantCulture)
+               + ":" + (last.Character + 1).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static LinePosition PositionOf(string text, int offset) =>
+        SourceText.From(text).Lines.GetLinePosition(Math.Min(Math.Max(offset, 0), text.Length));
+
+    /// <summary>
+    /// The text of a file with the whitespace this tool writes: no byte order mark, the line breaks the
+    /// file already uses, no whitespace at the end of a line, and a final line break. Nothing else is
+    /// touched, because the formatter of this tool has no opinion about the shape of code.
+    /// </summary>
+    private static string Normalize(string text)
+    {
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var body = text.TrimStart('\uFEFF');
+        var lines = body.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            lines[i] = lines[i].TrimEnd(' ', '\t');
+        }
+
+        // The split of a text that ends with a line break leaves an empty last element: dropping it and
+        // adding the break back is what makes the result end with exactly one.
+        var last = lines.Length - 1;
+        while (last >= 0 && lines[last].Length == 0)
+        {
+            last--;
+        }
+
+        var builder = new StringBuilder();
+        for (var i = 0; i <= last; i++)
+        {
+            builder.Append(lines[i]);
+            if (i < last)
+            {
+                builder.Append(newline);
+            }
+        }
+
+        if (last >= 0)
+        {
+            builder.Append(newline);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>True when a text is one C# identifier: a rename that produced anything else is not a rename.</summary>
+    private static bool IsIdentifier(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !SyntaxFacts.IsIdentifierStartCharacter(name[0]))
+        {
+            return false;
+        }
+
+        for (var i = 1; i < name.Length; i++)
+        {
+            if (!SyntaxFacts.IsIdentifierPartCharacter(name[i]))
+            {
+                return false;
+            }
+        }
+
+        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None
+               && SyntaxFacts.GetContextualKeywordKind(name) == SyntaxKind.None;
+    }
+}

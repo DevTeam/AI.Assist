@@ -1,0 +1,327 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using AI.Assist.Mcp;
+
+namespace AI.Assist.Tests;
+
+/// <summary>
+/// The changes a session can make: a preview that writes nothing, an apply that writes exactly what was
+/// previewed, and the refusals that keep a plan from writing something nobody saw.
+/// </summary>
+public class ChangeTests : IDisposable
+{
+    private const string Source =
+        "namespace Fresh\n"
+        + "{\n"
+        + "    public sealed class Hello\n"
+        + "    {\n"
+        + "        public string Text()\n"
+        + "        {\n"
+        + "            return \"hi\";\n"
+        + "        }\n"
+        + "    }\n"
+        + "\n"
+        + "    public static class Uses\n"
+        + "    {\n"
+        + "        public static string Twice()\n"
+        + "        {\n"
+        + "            var hello = new Hello();\n"
+        + "            return hello.Text() + hello.Text();\n"
+        + "        }\n"
+        + "    }\n"
+        + "}\n";
+
+    private readonly System.Collections.Generic.List<string> _roots = new();
+
+    [Fact]
+    public void ShouldPreviewEveryWrittenFormOfTheName()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        preview.Tier.ShouldBe(SessionTiers.Compilation, preview.Reason);
+        preview.NoChanges.ShouldBeFalse();
+        preview.Old.ShouldBe("Text");
+        preview.New.ShouldBe("Label");
+
+        // The declaration and both uses: three written forms, and a rename that missed one would leave
+        // code that no longer compiles.
+        preview.Count.ShouldBe(3);
+        preview.Edits.ShouldAllBe(edit => edit.Before == "Text");
+        preview.Edits.ShouldAllBe(edit => edit.After == "Label");
+        preview.Edits.ShouldAllBe(edit => edit.File == "Hello.cs");
+        preview.PlanId.ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void ShouldWriteNoFileInAPreview()
+    {
+        var (changes, root) = Loaded();
+        var before = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+
+        changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        // A preview that touched the file would be a change nobody agreed to; the whole point of the
+        // plan is that the write happens in a separate, checkable call.
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
+    }
+
+    [Fact]
+    public void ShouldApplyExactlyWhatWasPreviewed()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        var applied = changes.Apply(preview.PlanId);
+
+        applied.Applied.ShouldBeTrue(applied.Reason);
+        applied.Edits.ShouldBe(3);
+        applied.Files.ShouldBe(1);
+
+        var text = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+        text.ShouldContain("public string Label()");
+        text.ShouldContain("hello.Label() + hello.Label()");
+        text.ShouldNotContain("Text(");
+    }
+
+    [Fact]
+    public void ShouldNotApplyTheSamePlanTwice()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        changes.Apply(preview.PlanId).Applied.ShouldBeTrue();
+
+        var again = changes.Apply(preview.PlanId);
+
+        // Applying an applied plan twice is not a harmless repetition: the second call would write the
+        // edits over code that already has them.
+        again.Applied.ShouldBeFalse();
+        again.Reason.ShouldContain("No plan");
+    }
+
+    [Fact]
+    public void ShouldRefuseAPlanWhoseFileChangedAfterThePreview()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        // A person edits the file between the preview and the apply. The offsets of the plan no longer
+        // describe it, and the text they replace may still match, so only the state of the file catches it.
+        File.AppendAllText(Path.Combine(root, "Hello.cs"), "\n// a note added later\n");
+
+        var applied = changes.Apply(preview.PlanId);
+
+        applied.Applied.ShouldBeFalse();
+        applied.Reason.ShouldContain("changed after the plan");
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldContain("public string Text()");
+    }
+
+    [Fact]
+    public void ShouldRefuseANameThatIsNotAnIdentifier()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "not a name");
+
+        // A rename that produced anything but one identifier would produce code that does not compile,
+        // and a preview is the place to say so.
+        preview.PlanId.ShouldBeEmpty();
+        preview.Reason.ShouldContain("identifier");
+    }
+
+    [Fact]
+    public void ShouldRefuseAKeywordAsAName()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "class");
+
+        preview.PlanId.ShouldBeEmpty();
+        preview.Reason.ShouldContain("identifier");
+    }
+
+    [Fact]
+    public void ShouldSayThatARenameOfTheSameNameChangesNothing()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Text");
+
+        preview.NoChanges.ShouldBeTrue();
+        preview.PlanId.ShouldBeEmpty();
+        preview.Reason.ShouldContain("already named");
+    }
+
+    [Fact]
+    public void ShouldSayThatARenameNeedsALoadedProject()
+    {
+        var root = Directory("Fresh", Source);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new FailingQuery());
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        // A map holds names and spans and not the offsets a rename needs, so the answer names the call
+        // that would make the rename possible.
+        preview.Tier.ShouldBe(SessionTiers.Map);
+        preview.Reason.ShouldContain("session_load");
+        preview.PlanId.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldPreviewAndApplyAFormat()
+    {
+        var root = Directory("Fresh", "namespace Fresh\n{\n    public class Untidy   \n    {\n    }\n}\n\n\n");
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None).Tier.ShouldBe(SessionTiers.Compilation);
+        var changes = new ChangeQuery(services, session, new SymbolQuery(services, session, new MapIndex(root, services)), new ChangePlans());
+
+        var preview = changes.Format("Hello.cs");
+        preview.NoChanges.ShouldBeFalse(preview.Reason);
+        preview.Count.ShouldBe(1);
+
+        changes.Apply(preview.PlanId).Applied.ShouldBeTrue();
+        var text = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+
+        // Trailing whitespace is gone, the file ends with exactly one line break, and the code itself is
+        // untouched: a formatter of this tool has no opinion about the shape of code.
+        text.ShouldNotContain("Untidy   \n");
+        text.ShouldEndWith("}\n");
+        text.ShouldNotEndWith("}\n\n");
+        text.ShouldContain("public class Untidy");
+    }
+
+    [Fact]
+    public void ShouldSayThatAFormattedFileChangesNothing()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Format("Hello.cs");
+
+        preview.NoChanges.ShouldBeTrue(preview.Reason);
+        preview.PlanId.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldSayWhenTheFileToFormatIsUnknown()
+    {
+        var (changes, root) = Loaded();
+
+        var preview = changes.Format("Nowhere.cs");
+
+        preview.Reason.ShouldContain("Nowhere.cs");
+        preview.PlanId.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldRefuseAPlanItDoesNotHold()
+    {
+        var (changes, root) = Loaded();
+
+        var applied = changes.Apply("no-such-plan");
+
+        applied.Applied.ShouldBeFalse();
+        applied.Reason.ShouldContain("No plan");
+    }
+
+    [Fact]
+    public void ShouldRefuseToApplyWithoutTheWriteFlag()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var before = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+
+        // The tools of a session that was started without --allow-writes answer with the reason and
+        // write nothing: a client cannot talk its way into changing a file.
+        var tools = new ChangeTools(changes, new WriteAccess(false));
+        var answer = tools.Apply(preview.PlanId);
+        answer.IsError.ShouldBe(false);
+
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
+    }
+
+    [Fact]
+    public void ShouldApplyThroughTheToolWhenTheFlagIsGiven()
+    {
+        var (changes, root) = Loaded();
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        var answer = new ChangeTools(changes, new WriteAccess(true)).Apply(preview.PlanId);
+
+        answer.IsError.ShouldBe(false);
+        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldContain("public string Label()");
+    }
+
+    [Fact]
+    public void ShouldPreviewARenameThroughTheTool()
+    {
+        var (changes, root) = Loaded();
+
+        var answer = new ChangeTools(changes, new WriteAccess(false)).Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        // A preview needs no write flag: it reads the code and reports what a change would do.
+        answer.IsError.ShouldBe(false);
+        answer.StructuredContent!.Value.TryGetProperty("planId", out var plan).ShouldBeTrue();
+        plan.GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    private (IChangeQuery Changes, string Root) Loaded()
+    {
+        var root = Directory("Fresh", Source);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None).Tier.ShouldBe(SessionTiers.Compilation);
+
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        return (new ChangeQuery(services, session, symbols, new ChangePlans()), root);
+    }
+
+    private string Directory(string name, string source)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ai-assist-change-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(root);
+        _roots.Add(root);
+
+        File.WriteAllText(
+            Path.Combine(root, name + ".csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+            + "  <PropertyGroup>\n"
+            + "    <TargetFramework>net11.0</TargetFramework>\n"
+            + "    <Nullable>enable</Nullable>\n"
+            + "    <ImplicitUsings>disable</ImplicitUsings>\n"
+            + "  </PropertyGroup>\n"
+            + "</Project>\n");
+        File.WriteAllText(Path.Combine(root, "Hello.cs"), source);
+        return root;
+    }
+
+    public void Dispose()
+    {
+        foreach (var root in _roots)
+        {
+            try
+            {
+                System.IO.Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+                // The compiler may still hold a file on Windows; a leftover directory is harmless.
+            }
+        }
+
+        _roots.Clear();
+    }
+
+    /// <summary>The answer of a build that could not compile, so a session falls back to the map.</summary>
+    private sealed class FailingQuery : IProjectQuery
+    {
+        public ProjectQueryResult Query(string projectPath, CancellationToken cancellationToken) =>
+            new() { ProjectPath = projectPath, Error = "no build" };
+    }
+}

@@ -18,10 +18,13 @@ public partial class Composition
     public void Setup() => DI.Setup(nameof(Composition))
         .Hint(Hint.ThreadSafe, "On")
         .Arg<Core.IServices>("services")
+        .Arg<bool>("allowWrites")
         .Bind<IStdErr>().To<StdErr>()
         .Bind<ISessionStatusReader>().To<SessionStatusReader>()
         .Bind<IMsBuild>().To<MsBuild>()
         .Bind<IProjectQuery>().To<ProjectQuery>()
+        .Bind<IWriteAccess>().To<WriteAccess>()
+        .Bind<IChangePlans>().To<ChangePlans>()
         .Bind<IMcpHostFactory>().To<McpHostFactory>()
         .Root<IMcpHostFactory>("Hosts");
 }

@@ -21,6 +21,7 @@ public sealed class CommandLine : ICommandLine
 {
     private const string Usage =
         "Usage: dotnet ai-assist <command> [--root <directory>] [--budget <characters>] [--dry-run] [--verbose]\n" +
+        "       dotnet ai-assist mcp [--root <directory>] [--allow-writes]\n" +
         "Commands:\n" +
         "  init      install the agent guidance and the code-map skill into a repository\n" +
         "  remove    remove the files this tool installed, keeping the ones you edited\n" +
@@ -28,7 +29,9 @@ public sealed class CommandLine : ICommandLine
         "  publish   build .ai/ from the obj/ai/ of the last build\n" +
         "  verify    exit with 1 when .ai/ does not match the current sources\n" +
         "  watch     keep obj/ai/ current while you edit, without a full build\n" +
-        "  mcp       serve the repository to an MCP client over stdin and stdout";
+        "  mcp       serve the repository to an MCP client over stdin and stdout\n" +
+        "Options:\n" +
+        "  --allow-writes  let the mcp command apply a previewed change; without it the session is read-only";
 
     private readonly ICommands _commands;
     private readonly IRepositoryLocator _repository;
@@ -72,6 +75,7 @@ public sealed class CommandLine : ICommandLine
         var budget = IMapSchema.MapBudget;
         var dryRun = false;
         var verbose = false;
+        var allowWrites = false;
         for (var i = 1; i < args.Length; i++)
         {
             switch (args[i])
@@ -100,6 +104,9 @@ public sealed class CommandLine : ICommandLine
                     break;
                 case "--verbose":
                     verbose = true;
+                    break;
+                case "--allow-writes":
+                    allowWrites = true;
                     break;
                 default:
                     _console.WriteError("Unknown option: " + args[i]);
@@ -134,7 +141,7 @@ public sealed class CommandLine : ICommandLine
             case "mcp":
                 // No usage text, no banner and no verbose output above this line: everything the
                 // command prints before the session starts would be read as a protocol message.
-                return _mcp.Serve(repositoryRoot);
+                return _mcp.Serve(repositoryRoot, allowWrites);
             default:
                 _console.WriteError("Unknown command: " + command);
                 _console.WriteLine(Usage);

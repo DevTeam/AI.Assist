@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using AI.Assist.Core;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>What a preview of a change would do, and the identifier that applies it.</summary>
+public sealed class ChangePreview : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    /// <summary>The plan to pass to <c>apply_change</c>, or an empty string when there is nothing to change.</summary>
+    public string PlanId { get; set; } = string.Empty;
+
+    /// <summary><c>rename</c> or <c>format</c>.</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    public string Id { get; set; } = string.Empty;
+
+    public string Old { get; set; } = string.Empty;
+
+    public string New { get; set; } = string.Empty;
+
+    public PlannedEdit[] Edits { get; set; } = Array.Empty<PlannedEdit>();
+
+    /// <summary>The number of edits, which is what a reader checks before applying.</summary>
+    public int Count => Edits.Length;
+
+    /// <summary>The files the change touches.</summary>
+    public string[] Files { get; set; } = Array.Empty<string>();
+
+    /// <summary>True when the plan changes nothing, which is not an error and is worth saying.</summary>
+    public bool NoChanges { get; set; }
+}
+
+/// <summary>What applying a plan did.</summary>
+public sealed class ChangeApplied : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string PlanId { get; set; } = string.Empty;
+
+    /// <summary>True once every edit of the plan is on disk.</summary>
+    public bool Applied { get; set; }
+
+    public int Files { get; set; }
+
+    public int Edits { get; set; }
+}
+
+/// <summary>
+/// The changes a session can make to the code it holds: a preview that writes nothing, an apply that
+/// writes exactly what was previewed, and a format that normalizes the whitespace of a file.
+/// </summary>
+public interface IChangeQuery
+{
+    /// <summary>A rename of one declaration with an exact list of the names it replaces.</summary>
+    ChangePreview Rename(string id, string newName);
+
+    /// <summary>A normalization of the whitespace of one file.</summary>
+    ChangePreview Format(string file);
+
+    /// <summary>Applies a plan by its identifier, verifying the text it replaces.</summary>
+    ChangeApplied Apply(string planId);
+}

@@ -446,6 +446,100 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>
+    /// Every written form of the name of a declaration. The offsets come from the syntax the session
+    /// compiled, so a rename built from them replaces the name and nothing that merely looks like it.
+    /// One name is reported once even when several projects compile the same file.
+    /// </summary>
+    public IReadOnlyList<NameOccurrence> Names(string id)
+    {
+        var found = new List<NameOccurrence>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var project in _session.LoadedProjects)
+        {
+            if (project.Compilation == null)
+            {
+                continue;
+            }
+
+            var local = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
+            if (local == null)
+            {
+                continue;
+            }
+
+            var target = local.OriginalDefinition;
+            var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+
+            // The name written in a declaration is not a use of it: the semantic model binds it to the
+            // declaration itself and reports no symbol for the node, so the declarations are read from
+            // the locations of the symbol. Without them a rename would leave the declaration behind.
+            foreach (var location in target.Locations)
+            {
+                if (!location.IsInSource)
+                {
+                    continue;
+                }
+
+                var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+                var key = file + "|" + location.SourceSpan.Start.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (seen.Add(key))
+                {
+                    found.Add(new NameOccurrence
+                    {
+                        File = file,
+                        Start = location.SourceSpan.Start,
+                        Length = location.SourceSpan.Length,
+                        IsDeclaration = true
+                    });
+                }
+            }
+
+            foreach (var tree in project.Compilation.SyntaxTrees)
+            {
+                var model = project.Compilation.GetSemanticModel(tree);
+                var file = _services.Paths.Relative(baseDirectory, tree.FilePath);
+
+                foreach (var node in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
+                {
+                    if (node.Span.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var candidate = model.GetSymbolInfo(node).Symbol;
+                    if (candidate == null || !IsSame(candidate, target))
+                    {
+                        continue;
+                    }
+
+                    var key = file + "|" + node.Span.Start.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (!seen.Add(key))
+                    {
+                        continue;
+                    }
+
+                    found.Add(new NameOccurrence
+                    {
+                        File = file,
+                        Start = node.Span.Start,
+                        Length = node.Span.Length,
+                        IsDeclaration = IsDeclarationName(candidate, node)
+                    });
+                }
+            }
+        }
+
+        found.Sort((left, right) =>
+        {
+            var byFile = string.CompareOrdinal(left.File, right.File);
+            return byFile != 0 ? byFile : left.Start.CompareTo(right.Start);
+        });
+
+        return found;
+    }
+
+    /// <summary>
     /// The uses of a declaration inside one project. The declaration is resolved in the compilation of
     /// that project and not taken from another one: a project that references a project by a compilation
     /// reference and a project that references it by an assembly bind two different symbols for one
