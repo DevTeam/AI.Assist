@@ -8,7 +8,7 @@ mark, so two runs produce the same bytes.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Format version. A reader refuses a major version it does not know. |
+| `schemaVersion` | Format version. A reader refuses a major version it does not know. Version 2 added `spans` and made one line stand for one declaration instead of one file. |
 | `generatorVersion` | Version of the tool that produced the map. |
 | `revision` | `git rev-parse HEAD` plus `-dirty` when the work tree had changes. |
 | `fingerprint` | Hash of all inputs: sources, references, defines, language version, `.editorconfig` and `Directory.Build.props`. |
@@ -31,6 +31,7 @@ One declaration per line.
 | `signature` | Qualified display string with modifiers, return type and parameters. |
 | `accessibility` | `public`, `internal`, `protected`, `private` and their combinations. |
 | `file`, `span` | Source file and 1-based `line:column-line:column`. A file outside the repository root has no entry at all: its path would name the machine that built the map. |
+| `spans` | Every place the declaration is written, in file order. The first is `span`; a type is spread over several files when it is `partial`, and it still has one line. |
 | `project` | Project that declares the symbol. |
 | `dependencies` | Ids of declarations of the same solution this one refers to, including the ones its XML comment links with `cref`. |
 | `usedBy` | Ids that refer to this declaration, collected from the references the declarations of the solution make. It is not exhaustive: a type reached only through the signature of another type may have none. |
