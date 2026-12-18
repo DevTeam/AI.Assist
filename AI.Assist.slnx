@@ -28,6 +28,8 @@
     <File Path="readme/CommandsTemplate.md" />
     <File Path="readme/PropertiesTemplate.md" />
     <File Path="readme/FactsTemplate.md" />
+    <File Path="readme/DemoTemplate.md" />
+    <File Path="readme/EvidenceTemplate.md" />
     <File Path="readme/DeterminismTemplate.md" />
     <File Path="readme/LayoutTemplate.md" />
     <File Path="readme/BuildAndPackagesTemplate.md" />

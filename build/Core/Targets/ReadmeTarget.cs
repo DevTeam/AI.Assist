@@ -48,6 +48,7 @@ class ReadmeTarget(
         "Properties",
         "Facts",
         "Demo",
+        "Evidence",
         "Determinism",
         "Layout",
         "BuildAndPackages",
