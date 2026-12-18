@@ -105,6 +105,7 @@ class ReadmeTarget(
         var tables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["commands"] = CommandsTable(ReadCommands()),
+            ["tools"] = ToolsTable(ReadTools()),
             ["properties"] = PropertiesTable(ReadProperties()),
             ["build-steps"] = BuildStepsBlock(ReadBuildSteps())
         };
@@ -330,6 +331,62 @@ class ReadmeTarget(
         {
             text.Append("| `dotnet ai-assist ").Append(command.Name).Append("` | ")
                 .Append(Escape(command.Description)).Append(" |\n");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The tools the MCP server publishes, read from the source that creates them: every
+    /// <c>McpServerToolCreateOptions</c> names its tool and its title, and a tool that is added there
+    /// is one line of the README of the next run.
+    /// </summary>
+    /// <remarks>
+    /// The list is read from the code and not from a running server, because a build of this repository
+    /// must not start a session to describe one. A tool whose title is missing stops the target: the
+    /// README would otherwise show a row with an empty cell and no reviewer would notice.
+    /// </remarks>
+    private IReadOnlyList<ReadmeTool> ReadTools()
+    {
+        var directory = Path.Combine(env.GetPath(PathType.SourceDirectory), "AI.Assist.Mcp");
+        var tools = new List<ReadmeTool>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var path in Directory.GetFiles(directory, "*.cs").OrderBy(file => file, StringComparer.Ordinal))
+        {
+            var source = File.ReadAllText(path);
+            foreach (Match match in Regex.Matches(
+                         source,
+                         "Name = \"(?<name>[a-z][a-z0-9_]*)\"\\s*,\\s*\n?\\s*Title = \"(?<title>[^\"]*)\""))
+            {
+                var name = match.Groups["name"].Value;
+                var title = match.Groups["title"].Value;
+                if (!names.Add(name))
+                {
+                    continue;
+                }
+
+                tools.Add(new ReadmeTool(name, title));
+            }
+        }
+
+        if (tools.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No MCP tool was found in " + directory + ". Every tool names itself with Name and Title in its "
+                + "McpServerToolCreateOptions, and the README lists them from there.");
+        }
+
+        return tools.OrderBy(tool => tool.Name, StringComparer.Ordinal).ToList();
+    }
+
+    private static string ToolsTable(IReadOnlyList<ReadmeTool> tools)
+    {
+        var text = new StringBuilder();
+        text.Append("| Tool | What it answers |\n|---|---|\n");
+        foreach (var tool in tools)
+        {
+            text.Append("| `").Append(tool.Name).Append("` | ").Append(Escape(tool.Title)).Append(" |\n");
         }
 
         return text.ToString();

@@ -19,7 +19,20 @@ process, until its input closes. The standard output of that command carries pro
 nothing else: every diagnostic goes to the standard error stream. The server reports at which level it
 can answer: `map` means it reads the files a build wrote into `obj/ai/` or the snapshot in `.ai/`, so its
 answers describe the code of the last build and not an unsaved buffer. It starts no compiler and no
-project evaluation for a status query, and it writes no file of the repository.
+project evaluation for a status query, and it writes no file of the repository unless the command was
+started with `--allow-writes`.
+
+<!-- ai-assist:tools -->
+Each answer of a session carries the level it came from, the reason a higher one was not reached, the
+generation of the session and whether a source file changed after the code was compiled. Declarations
+are named by the documentation id the map uses, with the same signature and the same span, so an answer
+of a session and a line of `symbols.ndjson` can be compared without translating one into the other. A
+list answer is paginated by a cursor that names the last record received, and a session that cannot
+answer a question says so instead of returning an empty list.
+
+Writing is off unless the command was started with `--allow-writes`. A session that writes previews a
+change as an exact list of ranges, and applies it only if every file is unchanged since the preview and
+every range still holds the text the plan predicted; otherwise it writes nothing at all.
 
 The map itself needs no tool at all: installing the package is enough for a build, and a repository
 that builds from sources imports `src/AI.Assist.Tasks/build/AI.Assist.targets` and gets the same

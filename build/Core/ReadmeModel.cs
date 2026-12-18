@@ -24,3 +24,6 @@ sealed record ReadmeBuildStep(string Name, IReadOnlyList<string> Aliases, string
 
 /// <summary>One MSBuild property of the map: its name, its default and its meaning.</summary>
 sealed record ReadmeProperty(string Name, string Default, string Description);
+
+/// <summary>One tool the MCP server publishes: the name a client calls and the sentence it reads.</summary>
+sealed record ReadmeTool(string Name, string Title);
