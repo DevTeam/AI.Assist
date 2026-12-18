@@ -37,7 +37,7 @@ public sealed class MapSettingsReader : IMapSettingsReader
     public IReadOnlyList<string> PropertyNames { get; } = new[]
     {
         "MSBuildProjectName",
-        "TargetFramework",
+        "AI_AssistFramework",
         "AssemblyName",
         "DesignTimeBuild",
         "LangVersion",
@@ -107,7 +107,7 @@ public sealed class MapSettingsReader : IMapSettingsReader
         {
             ProjectPath = projectFullPath,
             ProjectName = projectName!,
-            Framework = Value(properties, "TargetFramework") ?? string.Empty,
+            Framework = Value(properties, "AI_AssistFramework") ?? string.Empty,
             AssemblyName = Value(properties, "AssemblyName") ?? string.Empty,
             FactsPath = PathOf(properties, "AI_AssistFactsPath", projectDirectory),
             RepositoryRoot = repositoryRoot,

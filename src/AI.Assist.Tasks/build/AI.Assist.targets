@@ -20,8 +20,16 @@
         reference and by what the compiler makes of it. The framework is therefore a part of the path,
         and a project of one framework keeps the path it always had.
         -->
-        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == '' AND '$(TargetFramework)' != ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)/$(TargetFramework)</AI_AssistWorkDirectory>
+        <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == '' AND '$(TargetFrameworks)' != ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)/$(TargetFramework)</AI_AssistWorkDirectory>
         <AI_AssistWorkDirectory Condition="'$(AI_AssistWorkDirectory)' == ''">$(BaseIntermediateOutputPath)ai/$(MSBuildProjectName)</AI_AssistWorkDirectory>
+
+        <!--
+        The framework is a part of the identity of a map only when the project is built for several: a
+        project of one framework has one map, and naming its framework would rename a file for no answer
+        and make every reader of a single-target project look for a name that never changes.
+        -->
+        <AI_AssistFramework Condition="'$(TargetFrameworks)' == ''"></AI_AssistFramework>
+        <AI_AssistFramework Condition="'$(AI_AssistFramework)' == '' AND '$(TargetFrameworks)' != ''">$(TargetFramework)</AI_AssistFramework>
         <AI_AssistWorkDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AI_AssistWorkDirectory)'))</AI_AssistWorkDirectory>
 
         <!--
@@ -113,7 +121,7 @@
         <CompilerVisibleProperty Include="AI_AssistProjectPath"/>
         <CompilerVisibleProperty Include="AI_AssistRepositoryRoot"/>
         <CompilerVisibleProperty Include="AI_AssistWorkDirectory"/>
-        <CompilerVisibleProperty Include="TargetFramework"/>
+        <CompilerVisibleProperty Include="AI_AssistFramework"/>
         <CompilerVisibleProperty Include="AI_AssistIntermediateDirectory"/>
         <CompilerVisibleProperty Include="AI_AssistProjectRole"/>
         <CompilerVisibleProperty Include="AI_AssistGeneratorVersion"/>
@@ -215,7 +223,7 @@
 
         <IndexTask
             ProjectName="$(MSBuildProjectName)"
-            TargetFramework="$(TargetFramework)"
+            TargetFramework="$(AI_AssistFramework)"
             AssemblyName="$(AssemblyName)"
             FactsPath="$(AI_AssistFactsPath)"
             ProjectFullPath="$(MSBuildProjectFullPath)"

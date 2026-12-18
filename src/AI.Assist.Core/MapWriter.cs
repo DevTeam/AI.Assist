@@ -224,9 +224,11 @@ public sealed class MapWriter : IMapWriter
                 if (File.Exists(Path.Combine(child, IMapSchema.ProjectManifestFileName)))
                 {
                     result.Add(child);
-                    continue;
                 }
 
+                // A directory of a project built for several frameworks holds one map per framework.
+                // Both cases are checked: an older flat map left next to the directories of a project
+                // that now has several must not hide the maps a build writes today.
                 var frameworks = new List<string>(Directory.GetDirectories(child));
                 frameworks.Sort(StringComparer.Ordinal);
                 foreach (var framework in frameworks)

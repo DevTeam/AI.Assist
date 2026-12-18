@@ -81,6 +81,7 @@ class ReadmeTarget(
         "AI_AssistConfigurationFile",
         "AI_AssistConfigurationFiles",
         "AI_AssistDesignTime",
+        "AI_AssistFramework",
         "AI_AssistGeneratorAssembly",
         "AI_AssistGeneratorVersion",
         "AI_AssistIntermediateDirectory",
