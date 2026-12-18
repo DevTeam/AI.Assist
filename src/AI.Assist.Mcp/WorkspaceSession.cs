@@ -61,6 +61,32 @@ public sealed class WorkspaceSession : IWorkspaceSession
         }
     }
 
+    /// <summary>
+    /// The projects this session compiled, without the duplicates the cache holds for the same object:
+    /// a project is reachable by its path and by its assembly name, and a query wants it once.
+    /// </summary>
+    public IReadOnlyList<LoadedProject> LoadedProjects
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var result = new List<LoadedProject>();
+                foreach (var project in _loaded.Values)
+                {
+                    if (project.Loaded && seen.Add(project.ProjectPath))
+                    {
+                        result.Add(project);
+                    }
+                }
+
+                result.Sort((left, right) => string.CompareOrdinal(left.ProjectPath, right.ProjectPath));
+                return result;
+            }
+        }
+    }
+
     public SessionLoadResult Load(string? project, CancellationToken cancellationToken)
     {
         var result = new SessionLoadResult { Root = Root };
@@ -232,6 +258,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             var compilation = _services.Compiler.Compile(request, cancellationToken);
             compilation = WithProjectReferences(compilation, answer, cancellationToken);
             project.Compilation = compilation;
+            project.Request = request;
             project.Declarations = CountDeclarations(compilation, cancellationToken);
             project.Loaded = true;
         }

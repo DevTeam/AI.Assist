@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -26,6 +27,13 @@ public interface IWorkspaceSession
 
     /// <summary>Every project of the directory, whether or not its compilation is loaded.</summary>
     IReadOnlyList<string> Projects { get; }
+
+    /// <summary>
+    /// The projects whose compilation this session holds, in the order they were loaded. A query over
+    /// declarations reads this and never loads a project itself: loading is the expensive call, and a
+    /// search must not pay for a project the caller did not ask about.
+    /// </summary>
+    IReadOnlyList<LoadedProject> LoadedProjects { get; }
 }
 
 /// <summary>What one load produced: the projects it reached and why it stopped at the map when it did.</summary>
@@ -68,4 +76,12 @@ public sealed class LoadedProject
     /// </summary>
     [JsonIgnore]
     public CSharpCompilation? Compilation { get; set; }
+
+    /// <summary>
+    /// The request the compilation was built from. It is kept so a query can hand the same request to
+    /// the extractor of the map: the answer of a session then describes a project exactly as a map of
+    /// the same project does, rather than in a shape of its own.
+    /// </summary>
+    [JsonIgnore]
+    public IndexRequest? Request { get; set; }
 }

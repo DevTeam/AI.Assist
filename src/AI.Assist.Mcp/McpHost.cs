@@ -23,6 +23,7 @@ public sealed class McpHost : IMcpHost
         string root,
         ISessionStatusReader status,
         IWorkspaceSession session,
+        ISymbolQuery symbols,
         IStdErr stdErr)
     {
         // A protocol owns standard output: a single sentence printed there breaks the session, so the
@@ -32,6 +33,11 @@ public sealed class McpHost : IMcpHost
             new SessionStatusTool(root, status).Create(),
             new SessionLoadTool(session).Create()
         };
+
+        foreach (var tool in new SymbolTools(symbols).Create())
+        {
+            tools.Add(tool);
+        }
 
         _server = McpServer.Create(
             new StdioServerTransport(ServerName),
@@ -76,8 +82,12 @@ public sealed class McpHostFactory : IMcpHostFactory
 
     /// <summary>
     /// A session belongs to a directory, so it is created here and not by the composition: the root of
-    /// a run is known when the command starts, not while the graph is composed.
+    /// a run is known when the command starts, not while the graph is composed. The query over
+    /// declarations is built over that session for the same reason.
     /// </summary>
-    public IMcpHost Create(string root) =>
-        new McpHost(root, _status, new WorkspaceSession(root, _services, _query), _stdErr);
+    public IMcpHost Create(string root)
+    {
+        var session = new WorkspaceSession(root, _services, _query);
+        return new McpHost(root, _status, session, new SymbolQuery(_services, session), _stdErr);
+    }
 }

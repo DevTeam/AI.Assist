@@ -1,0 +1,143 @@
+using System;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>The tools that answer questions about declarations of the code a session loaded.</summary>
+/// <remarks>
+/// One class rather than three, because the three tools share one answer shape and one set of limits:
+/// an id, a signature and a span always mean the same thing, whichever of them produced it.
+/// </remarks>
+public sealed class SymbolTools
+{
+    /// <summary>
+    /// How many records one answer carries. A search over a large solution matches hundreds of names,
+    /// and an answer that returned all of them would spend the context of a client on a list it cannot
+    /// read. The answer says when it was cut, so a caller narrows the query instead of guessing.
+    /// </summary>
+    private const int DefaultLimit = 50;
+
+    private const int MaxLimit = 200;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private readonly ISymbolQuery _symbols;
+
+    public SymbolTools(ISymbolQuery symbols)
+    {
+        _symbols = symbols;
+    }
+
+    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool()];
+
+    private McpServerTool FindTool() => McpServerTool.Create(
+        Find,
+        new McpServerToolCreateOptions
+        {
+            Name = "find_symbol",
+            Title = "Find symbols",
+            Description =
+                "Find declarations by name, by documentation id or by a fragment of a signature, across the "
+                + "projects this session has loaded. Returns an id, a one-line signature, the file and the span "
+                + "of each match, in ordinal order of the id, and says when the answer was cut. It loads no "
+                + "project: call session_load first.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool GetTool() => McpServerTool.Create(
+        Get,
+        new McpServerToolCreateOptions
+        {
+            Name = "get_symbol",
+            Title = "Describe a declaration",
+            Description =
+                "Describe one declaration by its documentation id: kind, signature, accessibility, file, span, "
+                + "every span of a partial type and the description its comment renders to. The id, the "
+                + "signature and the span are the ones a line of the published map carries.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool ReferencesTool() => McpServerTool.Create(
+        References,
+        new McpServerToolCreateOptions
+        {
+            Name = "find_references",
+            Title = "Find references",
+            Description =
+                "Find the places a declaration is used, across the projects this session loaded. Each use "
+                + "carries the file, the line and column, the declaration it sits in and the text of its line. "
+                + "When the declaration belongs to no loaded project the answer says its uses are unknown "
+                + "rather than reporting none.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    /// <summary>Declarations matching a query.</summary>
+    public CallToolResult Find(string query, int limit = DefaultLimit) =>
+        Answer(() => _symbols.Find(query ?? string.Empty, Limit(limit)));
+
+    /// <summary>The card of one declaration.</summary>
+    public CallToolResult Get(string id) =>
+        Answer(() =>
+        {
+            var symbol = _symbols.Get(id ?? string.Empty);
+            return symbol ?? throw new InvalidOperationException(
+                "No declaration with the id " + id + " is held by this session. Search for it with find_symbol, "
+                + "or load its project with session_load.");
+        });
+
+    /// <summary>The uses of one declaration.</summary>
+    public CallToolResult References(string id, int limit = DefaultLimit) =>
+        Answer(() => _symbols.References(id ?? string.Empty, Limit(limit)));
+
+    private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+
+    private static CallToolResult Answer<T>(Func<T> answer)
+    {
+        try
+        {
+            var value = answer();
+            var structured = JsonSerializer.SerializeToElement(value, Json);
+            return new CallToolResult
+            {
+                StructuredContent = structured,
+                Content = [new TextContentBlock { Text = structured.GetRawText() }],
+                IsError = false
+            };
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            // A question a session cannot answer is an answer with the reason in it: the client learns
+            // what to do next, and the session keeps serving the rest of the repository.
+            var failure = JsonSerializer.SerializeToElement(new
+            {
+                tier = SessionTiers.Map,
+                reason = exception.Message
+            }, Json);
+
+            return new CallToolResult
+            {
+                StructuredContent = failure,
+                Content = [new TextContentBlock { Text = failure.GetRawText() }],
+                IsError = true
+            };
+        }
+    }
+}

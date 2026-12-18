@@ -1,0 +1,338 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using AI.Assist.Abstractions;
+using AI.Assist.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>
+/// Answers questions about the declarations of the projects a session holds.
+/// </summary>
+/// <remarks>
+/// The card of a declaration is produced by the extractor of the map, with the request the compilation
+/// was built from. That is the point: an answer of a session names a declaration by the same
+/// documentation id, spells its signature the same way and points at the same span as a line of
+/// <c>symbols.ndjson</c>, so a caller can compare the two without translating one into the other.
+/// </remarks>
+public sealed class SymbolQuery : ISymbolQuery
+{
+    private readonly IServices _services;
+    private readonly IWorkspaceSession _session;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
+
+    public SymbolQuery(IServices services, IWorkspaceSession session)
+    {
+        _services = services;
+        _session = session;
+    }
+
+    public SymbolSearchResult Find(string query, int limit)
+    {
+        var result = new SymbolSearchResult
+        {
+            Root = _session.Root,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            // A search over declarations cannot answer from nothing, and it must not load a project on
+            // its own: loading is the expensive call, and the reason says exactly what to do.
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded. Call session_load first.";
+            return result;
+        }
+
+        var found = new List<SymbolEntry>();
+        var searched = new List<string>();
+        foreach (var project in projects)
+        {
+            var index = IndexOf(project);
+            if (index == null)
+            {
+                continue;
+            }
+
+            searched.Add(project.Project);
+            foreach (var symbol in index.Symbols)
+            {
+                if (Matches(symbol, query))
+                {
+                    found.Add(symbol);
+                }
+            }
+        }
+
+        found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
+        result.Searched = searched.ToArray();
+        result.Truncated = found.Count > limit;
+        result.Symbols = found.Take(limit).Select(ToInfo).ToArray();
+        return result;
+    }
+
+    public SymbolInfo? Get(string id)
+    {
+        foreach (var project in _session.LoadedProjects)
+        {
+            var index = IndexOf(project);
+            if (index == null)
+            {
+                continue;
+            }
+
+            foreach (var symbol in index.Symbols)
+            {
+                if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
+                {
+                    return ToInfo(symbol);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public ReferenceResult References(string id, int limit)
+    {
+        var result = new ReferenceResult
+        {
+            Root = _session.Root,
+            Id = id,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded. Call session_load first.";
+            return result;
+        }
+
+        var target = Resolve(id, projects);
+        if (target == null)
+        {
+            // The declaration is not held by this session: the answer says so instead of claiming the
+            // declaration has no uses, which is a different and much stronger statement.
+            result.Tier = SessionTiers.Map;
+            result.Reason = "The declaration " + id + " belongs to no project this session loaded, so its uses are unknown.";
+            return result;
+        }
+
+        result.Signature = _services.SymbolFormat.Compact(target);
+
+        var found = new List<ReferenceLocation>();
+        foreach (var project in projects)
+        {
+            if (project.Compilation == null)
+            {
+                continue;
+            }
+
+            Collect(project, target, found, id);
+        }
+
+        found.Sort((left, right) =>
+        {
+            var byFile = string.CompareOrdinal(left.File, right.File);
+            return byFile != 0 ? byFile : string.CompareOrdinal(left.At, right.At);
+        });
+
+        result.Count = found.Count;
+        result.Truncated = found.Count > limit;
+        result.References = found.Take(limit).ToArray();
+        return result;
+    }
+
+    /// <summary>
+    /// The declaration of an id in the compilations the session holds. The first project that resolves
+    /// it wins: a type declared in one project is the same declaration for every project that
+    /// references it.
+    /// </summary>
+    private ISymbol? Resolve(string id, IReadOnlyList<LoadedProject> projects)
+    {
+        foreach (var project in projects)
+        {
+            if (project.Compilation == null)
+            {
+                continue;
+            }
+
+            var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
+            if (symbol != null)
+            {
+                return symbol.OriginalDefinition;
+            }
+        }
+
+        return null;
+    }
+
+    private void Collect(LoadedProject project, ISymbol target, List<ReferenceLocation> found, string id)
+    {
+        var compilation = project.Compilation!;
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            var root = tree.GetRoot();
+            var file = _services.Paths.Relative(baseDirectory, tree.FilePath);
+
+            foreach (var node in root.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (node.Span.Length == 0)
+                {
+                    continue;
+                }
+
+                var candidate = model.GetSymbolInfo(node).Symbol;
+                if (candidate == null || !IsSame(candidate, target))
+                {
+                    continue;
+                }
+
+                // A declaration is not a use of itself: the name written in a declaration binds to that
+                // declaration, and counting it would make every symbol its own reference. The location
+                // of a symbol is the span of its name, so a node at exactly that span is the name in a
+                // declaration and not a use of one.
+                if (IsDeclarationName(candidate, node))
+                {
+                    continue;
+                }
+
+                found.Add(Location(model, node, file, id));
+            }
+        }
+    }
+
+    /// <summary>True when the node is the name written in a declaration of the symbol itself.</summary>
+    private static bool IsDeclarationName(ISymbol symbol, SimpleNameSyntax node)
+    {
+        foreach (var location in symbol.Locations)
+        {
+            if (location.IsInSource && location.SourceSpan == node.Span)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSame(ISymbol candidate, ISymbol target)
+    {
+        var left = candidate.OriginalDefinition;
+        var right = target.OriginalDefinition;
+        if (SymbolEqualityComparer.Default.Equals(left, right))
+        {
+            return true;
+        }
+
+        // A constructed name binds the type of a constructor, while the id of a declaration names the
+        // constructor itself; both are a use of the declaration a reader asked about.
+        var constructed = candidate as IMethodSymbol;
+        if (constructed?.MethodKind == MethodKind.Constructor)
+        {
+            return SymbolEqualityComparer.Default.Equals(constructed.ContainingType?.OriginalDefinition, right);
+        }
+
+        return false;
+    }
+
+    private ReferenceLocation Location(SemanticModel model, SimpleNameSyntax node, string file, string id)
+    {
+        var position = node.GetLocation().GetLineSpan();
+        var line = position.StartLinePosition.Line;
+        var text = model.SyntaxTree.GetText().Lines[line].ToString().Trim();
+
+        return new ReferenceLocation
+        {
+            Id = EnclosingId(model, node),
+            File = file,
+            At = (line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                 + ":" + (position.StartLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Text = text
+        };
+    }
+
+    /// <summary>The declaration a use sits in, so a reader knows which member to open.</summary>
+    private static string EnclosingId(SemanticModel model, SyntaxNode node)
+    {
+        var current = node.Parent;
+        while (current != null)
+        {
+            if (current is MemberDeclarationSyntax)
+            {
+                var symbol = model.GetDeclaredSymbol(current);
+                if (symbol != null)
+                {
+                    return DocumentationCommentId.CreateDeclarationId(symbol) ?? string.Empty;
+                }
+            }
+
+            current = current.Parent;
+        }
+
+        return string.Empty;
+    }
+
+    private IndexResult? IndexOf(LoadedProject project)
+    {
+        if (project.Compilation == null || project.Request == null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            IndexResult cached;
+            if (_indexes.TryGetValue(project.ProjectPath, out cached!))
+            {
+                return cached;
+            }
+        }
+
+        var index = _services.ProjectIndexer.Index(project.Compilation, project.Request, CancellationToken.None);
+
+        lock (_gate)
+        {
+            _indexes[project.ProjectPath] = index;
+        }
+
+        return index;
+    }
+
+    private SymbolInfo ToInfo(SymbolEntry entry) => new()
+    {
+        Id = entry.Id,
+        Name = entry.Name,
+        Namespace = entry.Namespace,
+        Kind = entry.Kind,
+        Signature = entry.Signature,
+        Accessibility = entry.Accessibility,
+        File = entry.File,
+        Span = entry.Span,
+        Project = entry.Project,
+        Documentation = entry.Documentation,
+        IsObsolete = entry.IsObsolete,
+        Spans = entry.Spans
+    };
+
+    /// <summary>
+    /// True when a declaration answers a search. A query is matched against the name, and against the
+    /// qualified id as well, so a caller may paste the id of a declaration it saw in the map.
+    /// </summary>
+    private static bool Matches(SymbolEntry entry, string query)
+    {
+        return entry.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+               || entry.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+               || entry.Signature.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+}
