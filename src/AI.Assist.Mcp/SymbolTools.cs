@@ -34,7 +34,7 @@ public sealed class SymbolTools
         _symbols = symbols;
     }
 
-    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool()];
+    public McpServerTool[] Create() => [FindTool(), GetTool(), ReferencesTool(), HierarchyTool()];
 
     private McpServerTool FindTool() => McpServerTool.Create(
         Find,
@@ -45,7 +45,8 @@ public sealed class SymbolTools
             Description =
                 "Find declarations by name, by documentation id or by a fragment of a signature, across the "
                 + "projects this session has loaded. Returns an id, a one-line signature, the file and the span "
-                + "of each match, in ordinal order of the id, and says when the answer was cut. It loads no "
+                + "of each match, in ordinal order of the id, and says when the answer was cut. When it was cut, "
+                + "pass nextCursor back as cursor to continue after the last record you received. It loads no "
                 + "project: call session_load first.",
             ReadOnly = true,
             Destructive = false,
@@ -80,6 +81,7 @@ public sealed class SymbolTools
             Description =
                 "Find the places a declaration is used, across the projects this session loaded. Each use "
                 + "carries the file, the line and column, the declaration it sits in and the text of its line. "
+                + "When it was cut, pass nextCursor back as cursor to continue after the last record you received. "
                 + "When the declaration belongs to no loaded project the answer says its uses are unknown "
                 + "rather than reporting none.",
             ReadOnly = true,
@@ -89,9 +91,28 @@ public sealed class SymbolTools
             UseStructuredContent = true
         });
 
+    private McpServerTool HierarchyTool() => McpServerTool.Create(
+        Hierarchy,
+        new McpServerToolCreateOptions
+        {
+            Name = "type_hierarchy",
+            Title = "Type hierarchy",
+            Description =
+                "Describe the family of a type by its documentation id: the chain of base types it extends, "
+                + "the interfaces it implements, and the types of the loaded projects that extend or implement "
+                + "it. Each entry carries an id and a signature, and a file and a span when the type belongs to "
+                + "this repository. The list of derived types is paginated: pass nextCursor back as cursor to "
+                + "continue after the last record you received.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
     /// <summary>Declarations matching a query.</summary>
-    public CallToolResult Find(string query, int limit = DefaultLimit) =>
-        Answer(() => _symbols.Find(query ?? string.Empty, Limit(limit)));
+    public CallToolResult Find(string query, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.Find(query ?? string.Empty, Limit(limit), cursor));
 
     /// <summary>The card of one declaration.</summary>
     public CallToolResult Get(string id) =>
@@ -104,8 +125,12 @@ public sealed class SymbolTools
         });
 
     /// <summary>The uses of one declaration.</summary>
-    public CallToolResult References(string id, int limit = DefaultLimit) =>
-        Answer(() => _symbols.References(id ?? string.Empty, Limit(limit)));
+    public CallToolResult References(string id, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.References(id ?? string.Empty, Limit(limit), cursor));
+
+    /// <summary>The family of one type.</summary>
+    public CallToolResult Hierarchy(string id, int limit = DefaultLimit, string? cursor = null) =>
+        Answer(() => _symbols.Hierarchy(id ?? string.Empty, Limit(limit), cursor));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
 

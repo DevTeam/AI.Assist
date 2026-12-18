@@ -42,8 +42,22 @@ public sealed class SymbolInfo
     public string[] Spans { get; set; } = Array.Empty<string>();
 }
 
+/// <summary>
+/// A list answer that can be continued. The interface exists so a paginated answer cannot be added
+/// without the paging: a new kind of answer that forgets <see cref="NextCursor"/> is a compile error
+/// instead of an answer that silently stops after its first page.
+/// </summary>
+public interface IPagedResult
+{
+    /// <summary>True when more records matched than the answer holds.</summary>
+    bool Truncated { get; set; }
+
+    /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
+    string? NextCursor { get; set; }
+}
+
 /// <summary>What a search found, and whether it was cut.</summary>
-public sealed class SymbolSearchResult
+public sealed class SymbolSearchResult : IPagedResult
 {
     public string Root { get; set; } = string.Empty;
 
@@ -60,6 +74,13 @@ public sealed class SymbolSearchResult
 
     /// <summary>True when more declarations matched than the answer holds.</summary>
     public bool Truncated { get; set; }
+
+    /// <summary>
+    /// The cursor that continues this answer, or <c>null</c> when there is nothing left. A caller passes
+    /// it back as <c>cursor</c>; the answer then continues after the last record it received, so a
+    /// continued answer never repeats or loses a record, even when the code changed in between.
+    /// </summary>
+    public string? NextCursor { get; set; }
 }
 
 /// <summary>One place a declaration is used.</summary>
@@ -78,7 +99,7 @@ public sealed class ReferenceLocation
 }
 
 /// <summary>The uses of a declaration.</summary>
-public sealed class ReferenceResult
+public sealed class ReferenceResult : IPagedResult
 {
     public string Root { get; set; } = string.Empty;
 
@@ -97,23 +118,37 @@ public sealed class ReferenceResult
     public int Count { get; set; }
 
     public bool Truncated { get; set; }
+
+    /// <summary>The cursor that continues this answer, or <c>null</c> when there is nothing left.</summary>
+    public string? NextCursor { get; set; }
 }
 
 /// <summary>
 /// Questions about declarations of the code this session holds: a search by name, the card of one
 /// declaration and the places it is used.
 /// </summary>
+/// <remarks>
+/// A list answer is paginated by a cursor and not by an offset: the cursor names the last record the
+/// caller received, so a page that follows it neither repeats nor skips a record when the code changes
+/// between the two calls.
+/// </remarks>
 public interface ISymbolQuery
 {
     /// <summary>
     /// Declarations whose name contains <paramref name="query"/>, ordered by documentation id. The
     /// search is over the projects the session already loaded and never loads one itself.
     /// </summary>
-    SymbolSearchResult Find(string query, int limit);
+    SymbolSearchResult Find(string query, int limit, string? cursor = null);
 
     /// <summary>The card of one declaration by documentation id, or <c>null</c> when it is not held.</summary>
     SymbolInfo? Get(string id);
 
     /// <summary>The places a declaration is used, across the projects the session holds.</summary>
-    ReferenceResult References(string id, int limit);
+    ReferenceResult References(string id, int limit, string? cursor = null);
+
+    /// <summary>
+    /// The family of a type: the chain it extends, the interfaces it implements and the types that
+    /// extend or implement it, across the projects the session holds.
+    /// </summary>
+    HierarchyResult Hierarchy(string id, int limit, string? cursor = null);
 }

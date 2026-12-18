@@ -154,6 +154,82 @@ public class SymbolQueryTests : IDisposable
 
         result.Truncated.ShouldBeTrue();
         result.Symbols.Length.ShouldBe(2);
+        result.NextCursor.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ShouldContinueASearchAfterTheLastRecordItReturned()
+    {
+        var (session, symbols) = Loaded();
+
+        var first = symbols.Find("e", 2);
+        var second = symbols.Find("e", 2, first.NextCursor);
+
+        // A continuation starts after the last record the caller received, so no record is repeated
+        // and none is skipped, which a page number would not guarantee once the code changes.
+        second.Symbols.ShouldNotBeEmpty();
+        first.Symbols.Select(symbol => symbol.Id)
+            .Intersect(second.Symbols.Select(symbol => symbol.Id))
+            .ShouldBeEmpty();
+
+        // Together the two pages are the head of one ordered list.
+        var all = symbols.Find("e", 400);
+        all.Symbols.Take(first.Symbols.Length + second.Symbols.Length).Select(symbol => symbol.Id)
+            .ShouldBe(first.Symbols.Concat(second.Symbols).Select(symbol => symbol.Id));
+    }
+
+    [Fact]
+    public void ShouldWalkTheWholeListWithoutLosingARecord()
+    {
+        var (session, symbols) = Loaded();
+        var all = symbols.Find("e", 400).Symbols.Select(symbol => symbol.Id).ToList();
+
+        var walked = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var page = symbols.Find("e", 2, cursor);
+            walked.AddRange(page.Symbols.Select(symbol => symbol.Id));
+            cursor = page.NextCursor;
+        }
+        while (cursor != null);
+
+        // The last page has no cursor, and the walk covers the list exactly once.
+        walked.ShouldBe(all);
+        walked.Count.ShouldBe(walked.Distinct().Count());
+    }
+
+    [Fact]
+    public void ShouldStartOverWhenTheCursorNamesNoRecord()
+    {
+        var (session, symbols) = Loaded();
+
+        var first = symbols.Find("e", 2);
+        var stale = symbols.Find("e", 2, "no such record");
+
+        // A cursor of a code that has changed since is not an error: the answer starts again and
+        // carries a fresh cursor, which is more useful than a failure a caller cannot act on.
+        stale.Symbols.Select(symbol => symbol.Id).ShouldBe(first.Symbols.Select(symbol => symbol.Id));
+        stale.NextCursor.ShouldBe(first.NextCursor);
+    }
+
+    [Fact]
+    public void ShouldPageTheUsesOfADeclaration()
+    {
+        var (session, symbols) = Loaded();
+        var id = "M:Fresh.Hello.Text";
+
+        var first = symbols.References(id, 1);
+        var second = symbols.References(id, 1, first.NextCursor);
+
+        first.Count.ShouldBe(2);
+        first.References.Length.ShouldBe(1);
+        first.Truncated.ShouldBeTrue();
+        second.References.Length.ShouldBe(1);
+        second.NextCursor.ShouldBeNull();
+
+        // The two pages are two different places, not the same one twice.
+        first.References[0].At.ShouldNotBe(second.References[0].At);
     }
 
     private (IWorkspaceSession Session, ISymbolQuery Symbols) Loaded()

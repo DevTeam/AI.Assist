@@ -33,7 +33,7 @@ public sealed class SymbolQuery : ISymbolQuery
         _map = map;
     }
 
-    public SymbolSearchResult Find(string query, int limit)
+    public SymbolSearchResult Find(string query, int limit, string? cursor = null)
     {
         var result = new SymbolSearchResult
         {
@@ -44,7 +44,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return FindInMap(query, limit);
+            return FindInMap(query, limit, cursor);
         }
 
         var found = new List<SymbolEntry>();
@@ -69,9 +69,12 @@ public sealed class SymbolQuery : ISymbolQuery
 
         found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
         result.Searched = searched.ToArray();
-        result.Truncated = found.Count > limit;
-        result.Symbols = found.Take(limit).Select(ToInfo).ToArray();
-        return result;
+        return Page(
+            result,
+            found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray());
     }
 
     public SymbolInfo? Get(string id)
@@ -106,7 +109,7 @@ public sealed class SymbolQuery : ISymbolQuery
         return null;
     }
 
-    public ReferenceResult References(string id, int limit)
+    public ReferenceResult References(string id, int limit, string? cursor = null)
     {
         var result = new ReferenceResult
         {
@@ -118,7 +121,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return ReferencesFromMap(id);
+            return ReferencesFromMap(id, limit, cursor);
         }
 
         var target = Resolve(id, projects);
@@ -144,15 +147,69 @@ public sealed class SymbolQuery : ISymbolQuery
             Collect(project, target, found, id);
         }
 
-        found.Sort((left, right) =>
-        {
-            var byFile = string.CompareOrdinal(left.File, right.File);
-            return byFile != 0 ? byFile : string.CompareOrdinal(left.At, right.At);
-        });
+        found.Sort(CompareLocations);
 
         result.Count = found.Count;
-        result.Truncated = found.Count > limit;
-        result.References = found.Take(limit).ToArray();
+        return Page(
+            result,
+            found.Select(location => (Key(location), Info: (object)location)).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.References = page.Cast<ReferenceLocation>().ToArray());
+    }
+
+    /// <summary>The order of two uses: by file, then by position in it.</summary>
+    private static int CompareLocations(ReferenceLocation left, ReferenceLocation right)
+    {
+        var byFile = string.CompareOrdinal(left.File, right.File);
+        return byFile != 0 ? byFile : string.CompareOrdinal(left.At, right.At);
+    }
+
+    /// <summary>
+    /// The key a cursor of a use names. A file and a position identify a use within one answer, which
+    /// is what continuing an answer needs; the declaration it sits in is not part of the key, because
+    /// one declaration may hold two uses on one line.
+    /// </summary>
+    private static string Key(ReferenceLocation location) => location.File + "|" + location.At;
+
+    /// <summary>
+    /// One page of a list answer, starting after the record the cursor names. A cursor that names no
+    /// record of this answer starts the answer again rather than failing: a caller whose code changed
+    /// between two calls gets a readable set of records and a fresh cursor, not an error.
+    /// </summary>
+    private static T Page<T>(
+        T result,
+        List<(string Key, object Info)> records,
+        int limit,
+        string? cursor,
+        Action<T, List<object>> assign)
+        where T : IPagedResult
+    {
+        var start = 0;
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            for (var i = 0; i < records.Count; i++)
+            {
+                if (string.Equals(records[i].Key, cursor, StringComparison.Ordinal))
+                {
+                    start = i + 1;
+                    break;
+                }
+            }
+        }
+
+        var page = new List<object>();
+        for (var i = start; i < records.Count && page.Count < limit; i++)
+        {
+            page.Add(records[i].Info);
+        }
+
+        assign(result, page);
+
+        var truncated = start + page.Count < records.Count;
+        result.Truncated = truncated;
+        result.NextCursor = truncated && page.Count > 0 ? records[start + page.Count - 1].Key : null;
+
         return result;
     }
 
@@ -294,7 +351,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// edges of the declarations it describes, so an answer at this level is the same set of ids the
     /// build worked out, without a compilation.
     /// </summary>
-    private ReferenceResult ReferencesFromMap(string id)
+    private ReferenceResult ReferencesFromMap(string id, int limit, string? cursor)
     {
         var result = new ReferenceResult
         {
@@ -324,8 +381,12 @@ public sealed class SymbolQuery : ISymbolQuery
             // The reverse edges of the map are a set of declarations, not of places: one declaration
             // counted once, however many times it uses the target.
             result.Count = users.Count;
-            result.References = users.ToArray();
-            return result;
+            return Page(
+                result,
+                users.Select(location => (location.Id, Info: (object)location)).ToList(),
+                limit,
+                cursor,
+                (answer, page) => answer.References = page.Cast<ReferenceLocation>().ToArray());
         }
 
         result.Reason = _map.Symbols.Count == 0
@@ -360,6 +421,152 @@ public sealed class SymbolQuery : ISymbolQuery
         return index;
     }
 
+    /// <summary>
+    /// The family of a type. The chain of base types is walked from the declaration itself, so a reader
+    /// gets what it would write as <c>Derived : Middle : Base</c>; derived types are searched in the
+    /// compilations this session holds, because a type outside them is not something a session can see.
+    /// </summary>
+    public HierarchyResult Hierarchy(string id, int limit, string? cursor = null)
+    {
+        var result = new HierarchyResult
+        {
+            Root = _session.Root,
+            Id = id,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "No project of this session is loaded, so the family of " + id
+                            + " is unknown. Call session_load first.";
+            return result;
+        }
+
+        var target = Resolve(id, projects) as INamedTypeSymbol;
+        if (target == null)
+        {
+            result.Tier = SessionTiers.Map;
+            result.Reason = "The declaration " + id + " is not a type this session holds, so its family is unknown.";
+            return result;
+        }
+
+        result.Signature = _services.SymbolFormat.Compact(target);
+        result.Kind = _services.SymbolFormat.KindOf(target);
+
+        var bases = new List<HierarchyEntry>();
+        var current = target.BaseType;
+        while (current != null && current.SpecialType != SpecialType.System_Object)
+        {
+            bases.Add(EntryOf(current));
+            current = current.BaseType;
+        }
+
+        result.BaseTypes = bases.ToArray();
+
+        var interfaces = new List<HierarchyEntry>();
+        foreach (var @interface in target.AllInterfaces)
+        {
+            interfaces.Add(EntryOf(@interface));
+        }
+
+        interfaces.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
+        result.Interfaces = interfaces.ToArray();
+
+        var derived = new List<HierarchyEntry>();
+        foreach (var project in projects)
+        {
+            foreach (var tree in project.Compilation!.SyntaxTrees)
+            {
+                var model = project.Compilation.GetSemanticModel(tree);
+                foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                {
+                    var symbol = model.GetDeclaredSymbol(declaration) as INamedTypeSymbol;
+                    if (symbol == null || SymbolEqualityComparer.Default.Equals(symbol, target))
+                    {
+                        continue;
+                    }
+
+                    if (Extends(symbol, target))
+                    {
+                        derived.Add(EntryOf(symbol));
+                    }
+                }
+            }
+        }
+
+        // A project that references another holds both descriptions of one type; a caller wants it once.
+        derived.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
+        var unique = new List<HierarchyEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in derived)
+        {
+            if (seen.Add(entry.Id))
+            {
+                unique.Add(entry);
+            }
+        }
+
+        return Page(
+            result,
+            unique.Select(entry => (entry.Id, Info: (object)entry)).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.DerivedTypes = page.Cast<HierarchyEntry>().ToArray());
+    }
+
+    /// <summary>True when a type extends or implements the target, directly or through its family.</summary>
+    private static bool Extends(INamedTypeSymbol candidate, INamedTypeSymbol target)
+    {
+        var current = candidate.BaseType;
+        while (current != null)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, target.OriginalDefinition))
+            {
+                return true;
+            }
+
+            current = current.BaseType;
+        }
+
+        foreach (var @interface in candidate.AllInterfaces)
+        {
+            if (SymbolEqualityComparer.Default.Equals(@interface.OriginalDefinition, target.OriginalDefinition))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>One type as an answer to a client describes it.</summary>
+    private HierarchyEntry EntryOf(INamedTypeSymbol symbol)
+    {
+        var entry = new HierarchyEntry
+        {
+            Id = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty,
+            Name = symbol.Name,
+            Kind = _services.SymbolFormat.KindOf(symbol),
+            Signature = _services.SymbolFormat.Compact(symbol),
+            Project = symbol.ContainingAssembly?.Name ?? string.Empty
+        };
+
+        var location = symbol.Locations.FirstOrDefault(location => location.IsInSource);
+        if (location == null)
+        {
+            return entry;
+        }
+
+        var span = location.GetLineSpan();
+        entry.File = _services.Paths.Relative(_session.Root, span.Path);
+        entry.Span = (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                     + ":" + (span.StartLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                     + "-" + (span.EndLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                     + ":" + (span.EndLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return entry;
+    }
     private SymbolInfo ToInfo(SymbolEntry entry) => new()
     {
         Id = entry.Id,
@@ -380,7 +587,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// The answer of the level below a compilation: the declarations a build wrote down. It costs a
     /// file read, and it says what the caller would gain by loading a project.
     /// </summary>
-    private SymbolSearchResult FindInMap(string query, int limit)
+    private SymbolSearchResult FindInMap(string query, int limit, string? cursor)
     {
         var result = new SymbolSearchResult
         {
@@ -402,9 +609,12 @@ public sealed class SymbolQuery : ISymbolQuery
 
         found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
         result.Searched = _map.Sources.ToArray();
-        result.Truncated = found.Count > limit;
-        result.Symbols = found.Take(limit).Select(ToInfo).ToArray();
-        return result;
+        return Page(
+            result,
+            found.Select(entry => (entry.Id, Info: (object)ToInfo(entry))).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray());
     }
 
     /// <summary>
