@@ -149,6 +149,39 @@ public class IndexerTests
         contract!.UsedBy.ShouldContain("T:Sample.Core.FromArray`1");
     }
 
+    /// <summary>
+    /// <c>new Service()</c> binds to a constructor, so the edge of the consumer points at
+    /// <c>M:...Service.#ctor</c> and the type itself stays without a reverse edge. A reader who asks
+    /// "who creates this type" therefore sees an empty <c>usedBy</c> on the type, and the one call site
+    /// that matters is hidden behind a constructor id nobody searches for.
+    /// </summary>
+    [Fact]
+    public void ShouldRecordTheTypeOfAConstructedObject()
+    {
+        const string Constructed = """
+            namespace Sample.Core;
+
+            public sealed class Service
+            {
+                public Service(int capacity)
+                {
+                }
+            }
+
+            public sealed class Consumer
+            {
+                public object Create() => new Service(3);
+            }
+            """;
+
+        using var repo = new TempRepo();
+        var result = _map.Index(repo, Constructed);
+
+        var service = _map.Find(result, "T:Sample.Core.Service");
+        service.ShouldNotBeNull();
+        service!.UsedBy.ShouldContain(id => id.StartsWith("M:Sample.Core.Consumer.Create", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ShouldBeDeterministic()
     {
