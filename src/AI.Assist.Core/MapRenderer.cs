@@ -253,10 +253,17 @@ public sealed class MapRenderer : IMapRenderer
         return shares;
     }
 
-    /// <summary>The listing of the exported types of every project the map names them for.</summary>
+    /// <summary>
+    /// One listing per project, not per framework: the frameworks of a multi-targeted project export
+    /// almost the same types, and repeating the whole list once per framework spends the budget of the
+    /// map five times for one answer. A type that only some frameworks compile carries the frameworks
+    /// it belongs to, which is exactly what a reader of such a project asks the map for.
+    /// </summary>
     private List<ProjectListing> TypesOf(SolutionMap map)
     {
         var listings = new List<ProjectListing>();
+        var order = new List<string>();
+        var groups = new Dictionary<string, List<IndexResult>>(StringComparer.Ordinal);
         foreach (var project in map.Projects)
         {
             if (string.Equals(project.Role, IMapRoles.Test, StringComparison.Ordinal))
@@ -264,7 +271,20 @@ public sealed class MapRenderer : IMapRenderer
                 continue;
             }
 
-            var listing = Listing(project);
+            List<IndexResult> group;
+            if (!groups.TryGetValue(project.Project, out group))
+            {
+                group = new List<IndexResult>();
+                groups[project.Project] = group;
+                order.Add(project.Project);
+            }
+
+            group.Add(project);
+        }
+
+        foreach (var name in order)
+        {
+            var listing = Listing(groups[name]);
             if (listing.Lines.Count > 0)
             {
                 listings.Add(listing);
@@ -274,23 +294,57 @@ public sealed class MapRenderer : IMapRenderer
         return listings;
     }
 
-    /// <summary>The listing of the exported types of one project, with its directory headings.</summary>
-    private ProjectListing Listing(IndexResult project)
+    /// <summary>
+    /// The listing of the exported types of one project across every framework it was built for, with
+    /// its directory headings.
+    /// </summary>
+    private ProjectListing Listing(IReadOnlyList<IndexResult> group)
     {
-        var listing = new ProjectListing(project.Project, project.Framework);
-        var currentDirectory = "\u0000";
-        foreach (var symbol in project.Symbols)
+        var frameworks = new List<string>();
+        foreach (var project in group)
         {
-            if (!symbol.Id.StartsWith("T:", StringComparison.Ordinal) && !symbol.Id.StartsWith("E:", StringComparison.Ordinal))
+            if (project.Framework.Length > 0 && !frameworks.Contains(project.Framework))
             {
-                continue;
+                frameworks.Add(project.Framework);
             }
+        }
 
-            if (!IsExported(symbol.Accessibility))
+        var listing = new ProjectListing(group[0].Project, frameworks);
+
+        // The first declaration of an id names the place a reader opens, and the list of frameworks
+        // that declare it is the difference between the frameworks of one project.
+        var first = new Dictionary<string, SymbolEntry>(StringComparer.Ordinal);
+        var declared = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var project in group)
+        {
+            foreach (var symbol in project.Symbols)
             {
-                continue;
-            }
+                if (!symbol.Id.StartsWith("T:", StringComparison.Ordinal) && !symbol.Id.StartsWith("E:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
 
+                if (!IsExported(symbol.Accessibility))
+                {
+                    continue;
+                }
+
+                if (!first.ContainsKey(symbol.Id))
+                {
+                    first[symbol.Id] = symbol;
+                    declared[symbol.Id] = new List<string>();
+                }
+
+                declared[symbol.Id].Add(project.Framework);
+            }
+        }
+
+        var ids = new List<string>(first.Keys);
+        ids.Sort(StringComparer.Ordinal);
+        var currentDirectory = "\u0000";
+        foreach (var id in ids)
+        {
+            var symbol = first[id];
             var directory = _paths.DirectoryOf(symbol.File);
             if (!string.Equals(directory, currentDirectory, StringComparison.Ordinal))
             {
@@ -304,6 +358,11 @@ public sealed class MapRenderer : IMapRenderer
                 // The comment is the cheapest answer to "is this the type I need", so the map carries
                 // it next to the signature; a type without a comment keeps a short line.
                 line += " — " + Escape(Trim(symbol.Documentation));
+            }
+
+            if (frameworks.Count > 1 && declared[id].Count < frameworks.Count)
+            {
+                line += " · " + Escape("TFM: " + string.Join(", ", declared[id]));
             }
 
             listing.Lines.Add(line);
@@ -436,7 +495,7 @@ public sealed class MapRenderer : IMapRenderer
                 builder.Append("## Tests\n\n");
             }
 
-            builder.Append("### ").Append(Escape(project.Project)).Append("\n\n");
+            builder.Append("### ").Append(Escape(project.Framework.Length == 0 ? project.Project : project.Project + " · " + project.Framework)).Append("\n\n");
             foreach (var card in project.Files)
             {
                 var summary = card.Summary.Length == 0 ? _paths.Stem(card.Path) : card.Summary;
@@ -485,19 +544,19 @@ public sealed class MapRenderer : IMapRenderer
     /// <summary>The exported types of one project as the lines of the map, and how many types they name.</summary>
     private sealed class ProjectListing
     {
-        public ProjectListing(string project, string framework)
+        public ProjectListing(string project, IReadOnlyList<string> frameworks)
         {
             Project = project;
-            Framework = framework;
+            Frameworks = frameworks;
         }
 
         public string Project { get; }
 
-        /// <summary>The framework of the map, empty when the project names one.</summary>
-        public string Framework { get; }
+        /// <summary>The frameworks the project was built for, empty when it named none.</summary>
+        public IReadOnlyList<string> Frameworks { get; }
 
-        /// <summary>The heading of the project: its name, and the framework when a project has several.</summary>
-        public string Title => Framework.Length == 0 ? Project : Project + " · " + Framework;
+        /// <summary>The heading of the project, with its frameworks when it has several.</summary>
+        public string Title => Frameworks.Count > 1 ? Project + " · " + string.Join(", ", Frameworks) : Project;
 
         /// <summary>Heading and type lines in the order the map writes them.</summary>
         public List<string> Lines { get; } = new List<string>();

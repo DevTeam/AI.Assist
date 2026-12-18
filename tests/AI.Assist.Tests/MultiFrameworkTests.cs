@@ -70,6 +70,60 @@ public class MultiFrameworkTests
     }
 
     /// <summary>
+    /// The frameworks of one project export almost the same types, so the listing names the project
+    /// once and marks a type that only some frameworks compile. A list per framework spent the budget
+    /// of the map once per framework and left five types of a library in the map of a real solution.
+    /// </summary>
+    [Fact]
+    public void ShouldListAProjectOnceForAllItsFrameworks()
+    {
+        using var repo = new TempRepo();
+        var net8 = Write(repo, "net8.0", "T:Sample.Core.Order");
+        var netStandard = Write(repo, "netstandard2.0", "T:Sample.Core.Legacy");
+        net8.Symbols.Add(Shared(repo, "T:Sample.Core.Shared"));
+        netStandard.Symbols.Add(Shared(repo, "T:Sample.Core.Shared"));
+
+        var map = _services.Aggregator.Aggregate(new[] { net8, netStandard }, "rev");
+        var rendered = _services.Renderer.Render(map, IMapSchema.MapBudget);
+
+        var headings = 0;
+        foreach (var line in rendered.Text.Split('\n'))
+        {
+            if (line.StartsWith("### Sample.Core", StringComparison.Ordinal))
+            {
+                headings++;
+            }
+        }
+
+        headings.ShouldBe(1);
+        rendered.Text.ShouldContain("net8.0, netstandard2.0");
+        rendered.Text.ShouldContain("T:Sample.Core.Order");
+        rendered.Text.ShouldContain("T:Sample.Core.Legacy");
+
+        // A type both frameworks compile is not marked, and one that only some of them compile is.
+        rendered.Text.ShouldContain("TFM: net8.0");
+        rendered.Text.ShouldContain("TFM: netstandard2.0");
+    }
+
+    private static SymbolEntry Shared(TempRepo repo, string id)
+    {
+        var name = id.Substring(id.LastIndexOf(".", System.StringComparison.Ordinal) + 1);
+        return new SymbolEntry
+        {
+            Id = id,
+            Name = name,
+            Namespace = "Sample.Core",
+            Kind = "class",
+            Signature = "public class " + name,
+            Accessibility = "public",
+            File = "src/Shared.cs",
+            Span = "1:1-2:2",
+            Project = "Sample.Core",
+            Documentation = "Shared by every framework."
+        };
+    }
+
+    /// <summary>
     /// Writes the map of one framework of a project and returns what a publish reads back, so the
     /// test exercises the disk layout the build produces and not an object built by hand.
     /// </summary>
