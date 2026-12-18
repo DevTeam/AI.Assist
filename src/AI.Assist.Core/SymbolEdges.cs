@@ -143,6 +143,15 @@ public sealed class SymbolEdges : ISymbolEdges
             body = body.Substring(0, tilde);
         }
 
+        // A source identifier never carries the arity, and a base list writes a generic type by its bare
+        // name: a key that keeps `1 would match no identifier of the declaration and every edge to a
+        // generic type of the same project would be lost.
+        var tick = body.IndexOf('`');
+        if (tick > 0)
+        {
+            body = body.Substring(0, tick);
+        }
+
         return body;
     }
 

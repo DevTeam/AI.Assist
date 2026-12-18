@@ -111,6 +111,44 @@ public class IndexerTests
         _map.Find(result, "M:Sample.Core.Order.Add(Sample.Core.Line)")!.Dependencies.ShouldContain("T:Sample.Core.Line");
     }
 
+    /// <summary>
+    /// A generic type is referenced by its bare name in a base list, and the map knows it only by its
+    /// documentation id, which ends with the arity. A project without project references filters by
+    /// name, so an id that keeps the arity matches no identifier and the edge is lost.
+    /// </summary>
+    [Fact]
+    public void ShouldRecordAnEdgeToAGenericInterfaceOfTheSameProject()
+    {
+        const string Generic = """
+            namespace Sample.Core;
+
+            public interface IValueEnumerator<T>
+            {
+                bool TryGetNext(out T value);
+            }
+
+            public struct FromArray<T> : IValueEnumerator<T>
+            {
+                public bool TryGetNext(out T value)
+                {
+                    value = default!;
+                    return false;
+                }
+            }
+            """;
+
+        using var repo = new TempRepo();
+        var result = _map.Index(repo, Generic);
+
+        var implementation = _map.Find(result, "T:Sample.Core.FromArray`1");
+        implementation.ShouldNotBeNull();
+        implementation!.Dependencies.ShouldContain("T:Sample.Core.IValueEnumerator`1");
+
+        var contract = _map.Find(result, "T:Sample.Core.IValueEnumerator`1");
+        contract.ShouldNotBeNull();
+        contract!.UsedBy.ShouldContain("T:Sample.Core.FromArray`1");
+    }
+
     [Fact]
     public void ShouldBeDeterministic()
     {
