@@ -27,12 +27,14 @@ public sealed class CommandLine : ICommandLine
         "  status    show the work directories and whether the snapshot is fresh\n" +
         "  publish   build .ai/ from the obj/ai/ of the last build\n" +
         "  verify    exit with 1 when .ai/ does not match the current sources\n" +
-        "  watch     keep obj/ai/ current while you edit, without a full build";
+        "  watch     keep obj/ai/ current while you edit, without a full build\n" +
+        "  mcp       serve the repository to an MCP client over stdin and stdout";
 
     private readonly ICommands _commands;
     private readonly IRepositoryLocator _repository;
     private readonly IServices _services;
     private readonly IWatcherFactory _watchers;
+    private readonly IMcpServers _mcp;
     private readonly IConsole _console;
 
     public CommandLine(
@@ -40,12 +42,14 @@ public sealed class CommandLine : ICommandLine
         IRepositoryLocator repository,
         IServices services,
         IWatcherFactory watchers,
+        IMcpServers mcp,
         IConsole console)
     {
         _commands = commands;
         _repository = repository;
         _services = services;
         _watchers = watchers;
+        _mcp = mcp;
         _console = console;
     }
 
@@ -127,6 +131,10 @@ public sealed class CommandLine : ICommandLine
                 return _commands.Verify(repositoryRoot);
             case "watch":
                 return _watchers.Create(repositoryRoot).Run(verbose);
+            case "mcp":
+                // No usage text, no banner and no verbose output above this line: everything the
+                // command prints before the session starts would be read as a protocol message.
+                return _mcp.Serve(repositoryRoot);
             default:
                 _console.WriteError("Unknown command: " + command);
                 _console.WriteLine(Usage);

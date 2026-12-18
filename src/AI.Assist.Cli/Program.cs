@@ -15,6 +15,7 @@ DI.Setup(nameof(Composition))
     .Bind<IConsole>().To<ConsoleOutput>()
     .Bind<IRepositoryLocator>().To<RepositoryLocator>()
     .Bind<IWatcherFactory>().To<WatcherFactory>()
+    .Bind<IMcpServers>().To<McpServers>()
     .Bind<ICommands>().To<Commands>()
     .Bind<ICommandLine>().To<CommandLine>()
     .Root<ICommandLine>("CommandLine");

@@ -21,6 +21,11 @@
         -->
         <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
         <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <!--
+        The command mcp serves the repository over stdio. The server lives in a library of its own,
+        which the command line carries: the package a user installs is still this one.
+        -->
+        <ProjectReference Include="..\AI.Assist.Mcp\AI.Assist.Mcp.csproj"/>
         <PackageReference Include="Pure.DI" Version="$(PureDiPackageVersion)" PrivateAssets="all"/>
     </ItemGroup>
 

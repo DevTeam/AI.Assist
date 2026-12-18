@@ -46,6 +46,7 @@
     <Project Path="src/AI.Assist.Cli/AI.Assist.Cli.csproj" />
     <Project Path="src/AI.Assist.Core/AI.Assist.Core.csproj" />
     <Project Path="src/AI.Assist.Generator/AI.Assist.Generator.csproj" />
+    <Project Path="src/AI.Assist.Mcp/AI.Assist.Mcp.csproj" />
     <Project Path="src/AI.Assist.Tasks/AI.Assist.Tasks.csproj" />
     <Project Path="src/AI.Assist.Toolbox/AI.Assist.Toolbox.csproj" />
     <Project Path="src/AI.Assist/AI.Assist.csproj" />

@@ -1,0 +1,66 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace AI.Assist.Mcp;
+
+/// <summary>
+/// The one tool of the spike: what a session knows about a repository before it compiles anything.
+/// </summary>
+/// <remarks>
+/// The result carries the level it was obtained at and the reason a caller can act on. A tool that
+/// reported a fact without that would let a model believe an answer came from the code as it is now,
+/// while it in fact came from the last build.
+/// </remarks>
+public sealed class SessionStatusTool
+{
+    /// <summary>
+    /// Text read by a model rather than embedded into a page: the relaxed encoder keeps the response
+    /// small, and a non-Latin path is not escaped six characters at a time.
+    /// </summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private readonly string _root;
+    private readonly ISessionStatusReader _status;
+
+    public SessionStatusTool(string root, ISessionStatusReader status)
+    {
+        _root = root;
+        _status = status;
+    }
+
+    public McpServerTool Create() => McpServerTool.Create(
+        Status,
+        new McpServerToolCreateOptions
+        {
+            Name = "session_status",
+            Title = "Session status",
+            Description =
+                "Report the directory this session serves, the code maps the last build wrote into obj/ai/, "
+                + "the snapshot in .ai/, and the tier the session can answer at with the reason it is not at a "
+                + "higher one. Reads files only: it starts no compiler, no project evaluation and no restore, "
+                + "so it is cheap to call before asking a question about the code.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    /// <summary>The status as the structured content of a result, with the same text beside it.</summary>
+    public CallToolResult Status()
+    {
+        var status = _status.Read(_root);
+        var structured = JsonSerializer.SerializeToElement(status, Json);
+        return new CallToolResult
+        {
+            StructuredContent = structured,
+            Content = [new TextContentBlock { Text = structured.GetRawText() }],
+            IsError = false
+        };
+    }
+}

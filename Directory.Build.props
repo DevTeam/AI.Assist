@@ -24,6 +24,12 @@
         <AnalyzerRoslynPackageVersion Condition="'$(AnalyzerRoslynPackageVersion)'==''">5.12.0</AnalyzerRoslynPackageVersion>
         <MicrosoftBuildPackageVersion Condition="'$(MicrosoftBuildPackageVersion)'==''">18.12.2</MicrosoftBuildPackageVersion>
 
+        <!--
+        The server side of the Model Context Protocol. The core package, not the full one: a command
+        line serves one stdio session and needs no ASP.NET Core hosting for it.
+        -->
+        <ModelContextProtocolPackageVersion Condition="'$(ModelContextProtocolPackageVersion)'==''">2.5.0</ModelContextProtocolPackageVersion>
+
         <!-- The version of the generator that composes every object graph of the solution. -->
         <PureDiPackageVersion Condition="'$(PureDiPackageVersion)'==''">2.5.11</PureDiPackageVersion>
 

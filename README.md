@@ -134,6 +134,7 @@ The tool is a .NET tool with the command `ai-assist`. Its commands show what a b
 | Command | What it does |
 |---|---|
 | `dotnet ai-assist init` | install the agent guidance and the code-map skill into a repository |
+| `dotnet ai-assist mcp` | serve the repository to an MCP client over stdin and stdout |
 | `dotnet ai-assist publish` | build .ai/ from the obj/ai/ of the last build |
 | `dotnet ai-assist remove` | remove the files this tool installed, keeping the ones you edited |
 | `dotnet ai-assist status` | show the work directories and whether the snapshot is fresh |
@@ -149,6 +150,13 @@ Options: `--root <directory>` starts from another directory instead of the curre
 references into `.agents/skills/` and `.claude/skills/`, and an ownership manifest `.ai-assist.json`.
 It is idempotent, and a file it does not own is reported as a conflict and left untouched; `remove`
 takes back only the files whose content is still the one it wrote.
+
+`mcp` serves the repository to a Model Context Protocol client over the standard streams of the
+process, until its input closes. The standard output of that command carries protocol messages and
+nothing else: every diagnostic goes to the standard error stream. The server reports at which level it
+can answer: `map` means it reads the files a build wrote into `obj/ai/` or the snapshot in `.ai/`, so its
+answers describe the code of the last build and not an unsaved buffer. It starts no compiler and no
+project evaluation for a status query, and it writes no file of the repository.
 
 The map itself needs no tool at all: installing the package is enough for a build, and a repository
 that builds from sources imports `src/AI.Assist.Tasks/build/AI.Assist.targets` and gets the same

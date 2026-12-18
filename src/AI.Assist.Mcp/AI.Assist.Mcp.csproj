@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>$(BaseTargetFramework)</TargetFramework>
+        <RootNamespace>AI.Assist.Mcp</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <!--
+        A library of the tool, not a package: the command line is the one thing a user installs, and
+        this assembly travels inside it. The build packs three projects by name, so a project here is
+        never published on its own.
+        -->
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Core\AI.Assist.Core.csproj"/>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <!--
+        The server side of the protocol only. The client and the ASP.NET Core hosting of the same
+        package are not needed: a command line serves one stdio session, and the host of the tool is the
+        composition of the tool itself.
+        -->
+        <PackageReference Include="ModelContextProtocol.Core" Version="$(ModelContextProtocolPackageVersion)"/>
+        <!--
+        The generator composes this graph at compile time and ships no assembly of its own, so the
+        reference is private and a consumer of this project never sees it.
+        -->
+        <PackageReference Include="Pure.DI" Version="$(PureDiPackageVersion)" PrivateAssets="all"/>
+    </ItemGroup>
+
+</Project>
