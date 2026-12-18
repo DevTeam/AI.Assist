@@ -67,6 +67,9 @@ public interface IChangePlans
     /// again: applying an applied plan twice is not a harmless repetition.
     /// </summary>
     void Remove(string planId);
+
+    /// <summary>How many plans the store holds, which is what a caller sees of its bound.</summary>
+    int Count { get; }
 }
 
 /// <summary>
@@ -79,6 +82,17 @@ public sealed class ChangePlans : IChangePlans
 
     private readonly object _gate = new();
     private readonly List<ChangePlan> _plans = new();
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _plans.Count;
+            }
+        }
+    }
 
     public void Add(ChangePlan plan)
     {

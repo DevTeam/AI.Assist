@@ -67,25 +67,34 @@ diagnostic goes to the standard error stream. Register the command in the MCP se
 `--root <directory>` starts it from another directory than the current one. It compiles nothing until
 a tool asks it to, so it starts in milliseconds and `initialize` and `tools/list` never run a build.
 
+One process can serve several repositories. Every `--root <directory>` declares one read-only and every
+`--writable-root <directory>` declares one a tool may change; each becomes a session named after its
+directory, and `sessions_list` reports the ids to pass as `session`. Omit `session` when the server
+serves one directory. A session that was not declared is refused with the list of the ones that were:
+the right to read and write a directory belongs to the person who started the command. At most 32
+sessions stay open unless `--max-sessions` says otherwise, and past that number the least recently used
+one is dropped and compiled again on its next call.
+
 A session answers with the same contract as the map: the same documentation id, the same signature
 and the same span, so an answer and a line of `symbols.ndjson` can be compared without translating
 one into the other.
 
 | Tool | Arguments | What it answers |
 |---|---|---|
-| `session_status` | — | the directory, the maps of `obj/ai/`, the snapshot of `.ai/`, the tier and why it is not higher |
-| `session_load` | `project` | compiles one project, or every project when the name is absent; the expensive call |
-| `find_symbol` | `query`, `limit`, `cursor` | declarations whose name, id or signature contains the query |
-| `get_symbol` | `id` | kind, signature, accessibility, file, span, every span of a `partial` type and the description of its comment |
-| `symbol_at` | `file`, `line`, `column` | the member at a 1-based position and the member that contains it |
-| `outline` | `file`, `limit`, `cursor` | the declarations of one file in the order they are written, with how deeply each nests and the type that contains it |
-| `find_references` | `id`, `limit`, `cursor` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
-| `type_hierarchy` | `id`, `limit`, `cursor` | the chain of base types, the interfaces, and the types that extend or implement it |
-| `diagnostics` | `project`, `limit`, `cursor` | the errors, warnings and infos of the compiler, errors first |
-| `impact` | `id`, `limit`, `cursor` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
-| `rename_preview` | `id`, `newName` | every written form of a name with its span; returns a `planId` and writes nothing |
-| `format_preview` | `file` | the whitespace normalization of one file; returns a `planId` and writes nothing |
-| `apply_change` | `planId` | writes the edits of a plan, and only when the command was started with `--allow-writes`; the answer names an `undoPlanId` |
+| `sessions_list` | — | the directories this server serves, their ids, whether each may be changed, and which sessions are open |
+| `session_status` | `session` | the directory, the maps of `obj/ai/`, the snapshot of `.ai/`, the tier and why it is not higher |
+| `session_load` | `project`, `session` | compiles one project, or every project when the name is absent; the expensive call |
+| `find_symbol` | `query`, `limit`, `cursor`, `session` | declarations whose name, id or signature contains the query |
+| `get_symbol` | `id`, `session` | kind, signature, accessibility, file, span, every span of a `partial` type and the description of its comment |
+| `symbol_at` | `file`, `line`, `column`, `session` | the member at a 1-based position and the member that contains it |
+| `outline` | `file`, `limit`, `cursor`, `session` | the declarations of one file in the order they are written, with how deeply each nests and the type that contains it |
+| `find_references` | `id`, `limit`, `cursor`, `session` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
+| `type_hierarchy` | `id`, `limit`, `cursor`, `session` | the chain of base types, the interfaces, and the types that extend or implement it |
+| `diagnostics` | `project`, `limit`, `cursor`, `session` | the errors, warnings and infos of the compiler, errors first |
+| `impact` | `id`, `limit`, `cursor`, `session` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
+| `rename_preview` | `id`, `newName`, `session` | every written form of a name with its span; returns a `planId` and writes nothing |
+| `format_preview` | `file`, `session` | the whitespace normalization of one file; returns a `planId` and writes nothing |
+| `apply_change` | `planId`, `session` | writes the edits of a plan, and only in a directory declared writable; the answer names an `undoPlanId` |
 
 A file is named relative to the root of the session, as a path of the map is, and a position is
 1-based in both its line and its column.

@@ -149,6 +149,75 @@ public class McpSessionTests
         }
     }
 
+    [Fact]
+    public void ShouldServeSeveralDirectoriesFromOneProcess()
+    {
+        // Two directories with no map are the cheapest pair to serve: what the test proves is the
+        // routing of a call to a session, not the content of an answer.
+        var alpha = NewDirectory();
+        var beta = NewDirectory();
+        try
+        {
+            using var session = McpSession.Start(alpha, "--root", beta);
+            session.Request(InitializeId, "initialize", new
+            {
+                protocolVersion = "2025-06-18",
+                capabilities = new { },
+                clientInfo = new { name = "ai-assist-test", version = "1.0.0" }
+            });
+            session.Notify("notifications/initialized");
+
+            var listed = Text(session.Request(ListToolsId + 1, "tools/call", new { name = "sessions_list", arguments = new { } }));
+            using var sessions = JsonDocument.Parse(listed);
+            var names = sessions.RootElement.GetProperty("sessions").EnumerateArray()
+                .Select(entry => entry.GetProperty("id").GetString()!).ToArray();
+
+            // One process serves both directories, and the ids are the names a client passes back.
+            names.Length.ShouldBe(2);
+            names.ShouldContain(Path.GetFileName(alpha));
+            names.ShouldContain(Path.GetFileName(beta));
+            sessions.RootElement.GetProperty("maxSessions").GetInt32().ShouldBe(SessionPlan.DefaultMaxSessions);
+
+            // A call that names none cannot be answered without a guess, so it names what it serves.
+            var refused = Text(session.Request(ListToolsId + 2, "tools/call", new { name = "session_status", arguments = new { } }));
+            refused.ShouldContain(Path.GetFileName(alpha));
+            refused.ShouldContain(Path.GetFileName(beta));
+
+            // A session named by a call is the one that answers, and its answer names its own root.
+            var named = Text(session.Request(ListToolsId + 3, "tools/call", new
+            {
+                name = "session_status",
+                arguments = new { session = Path.GetFileName(beta) }
+            }));
+            using var status = JsonDocument.Parse(named);
+            status.RootElement.GetProperty("root").GetString()!.Replace('\\', '/').ShouldEndWith(Path.GetFileName(beta));
+
+            // A directory the server was not started with is refused instead of opened.
+            var unknown = Text(session.Request(ListToolsId + 4, "tools/call", new
+            {
+                name = "session_status",
+                arguments = new { session = "nowhere" }
+            }));
+            unknown.ShouldContain("nowhere");
+            unknown.ShouldContain(Path.GetFileName(alpha));
+        }
+        finally
+        {
+            Directory.Delete(alpha, recursive: true);
+            Directory.Delete(beta, recursive: true);
+        }
+    }
+
+    /// <summary>The answer of a tool as the text a model reads.</summary>
+    private static string Text(JsonElement answer) => StatusText(answer);
+
+    private static string NewDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ai-assist-mcp-sessions-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
     /// <summary>The answer of the tool as the text a model reads, which is the structured content.</summary>
     private static string StatusText(JsonElement answer)
     {

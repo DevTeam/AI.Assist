@@ -23,11 +23,11 @@ public sealed class SessionLoadTool
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private readonly IWorkspaceSession _session;
+    private readonly IWorkspaceSessions _sessions;
 
-    public SessionLoadTool(IWorkspaceSession session)
+    public SessionLoadTool(IWorkspaceSessions sessions)
     {
-        _session = session;
+        _sessions = sessions;
     }
 
     public McpServerTool Create() => McpServerTool.Create(
@@ -42,7 +42,8 @@ public sealed class SessionLoadTool
                 + "asks the installed SDK how the project is compiled, which takes seconds per project. A "
                 + "project already loaded is answered from memory and costs nothing. The answer names the tier "
                 + "it reached and, when a project did not load, the reason a caller can act on. It writes no "
-                + "file of the repository.",
+                + "file of the repository. The parameter session names the directory to load: pass the id "
+                + "sessions_list reports, or omit it when the server serves one directory.",
             Destructive = false,
             Idempotent = true,
             OpenWorld = false,
@@ -50,11 +51,11 @@ public sealed class SessionLoadTool
         });
 
     /// <summary>Loads one project by name or file name, or everything when <paramref name="project"/> is absent.</summary>
-    public CallToolResult Load(string? project = null)
+    public CallToolResult Load(string? project = null, string? session = null)
     {
         try
         {
-            var result = _session.Load(project, CancellationToken.None);
+            var result = _sessions.Get(session).Session.Load(project, CancellationToken.None);
             var structured = JsonSerializer.SerializeToElement(result, Json);
             return new CallToolResult
             {

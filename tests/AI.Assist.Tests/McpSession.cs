@@ -63,7 +63,7 @@ public sealed class McpSession : IDisposable
     /// Starts the MCP server of a directory. The executable of the command line is the one this test
     /// builds beside it, so the test drives the same bytes a user installs.
     /// </summary>
-    public static McpSession Start(string root, string? extraArguments = null)
+    public static McpSession Start(string root, params string[] extraArguments)
     {
         var executable = CommandLineExecutable();
         var startInfo = new ProcessStartInfo(executable)
@@ -80,9 +80,9 @@ public sealed class McpSession : IDisposable
         startInfo.ArgumentList.Add("mcp");
         startInfo.ArgumentList.Add("--root");
         startInfo.ArgumentList.Add(root);
-        if (!string.IsNullOrEmpty(extraArguments))
+        foreach (var argument in extraArguments)
         {
-            startInfo.ArgumentList.Add(extraArguments!);
+            startInfo.ArgumentList.Add(argument);
         }
 
         var process = Process.Start(startInfo)

@@ -233,37 +233,36 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldRefuseToApplyWithoutTheWriteFlag()
     {
-        var (changes, root) = Loaded();
-        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
-        var before = File.ReadAllText(Path.Combine(root, "Hello.cs"));
+        var (sessions, lease) = Open(mayWrite: false);
+        var preview = lease.Changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var before = File.ReadAllText(Path.Combine(lease.Root, "Hello.cs"));
 
-        // The tools of a session that was started without --allow-writes answer with the reason and
-        // write nothing: a client cannot talk its way into changing a file.
-        var tools = new ChangeTools(changes, new WriteAccess(false));
-        var answer = tools.Apply(preview.PlanId);
+        // A session of a directory that was declared read-only answers with the reason and writes
+        // nothing: a client cannot talk its way into changing a file.
+        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
         answer.IsError.ShouldBe(false);
 
-        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
+        File.ReadAllText(Path.Combine(lease.Root, "Hello.cs")).ShouldBe(before);
     }
 
     [Fact]
     public void ShouldApplyThroughTheToolWhenTheFlagIsGiven()
     {
-        var (changes, root) = Loaded();
-        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var (sessions, lease) = Open(mayWrite: true);
+        var preview = lease.Changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
 
-        var answer = new ChangeTools(changes, new WriteAccess(true)).Apply(preview.PlanId);
+        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
 
         answer.IsError.ShouldBe(false);
-        File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldContain("public string Label()");
+        File.ReadAllText(Path.Combine(lease.Root, "Hello.cs")).ShouldContain("public string Label()");
     }
 
     [Fact]
     public void ShouldPreviewARenameThroughTheTool()
     {
-        var (changes, root) = Loaded();
+        var (sessions, lease) = Open(mayWrite: false);
 
-        var answer = new ChangeTools(changes, new WriteAccess(false)).Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var answer = new ChangeTools(sessions).Rename("M:Fresh.Hello.Text~System.String", "Label");
 
         // A preview needs no write flag: it reads the code and reports what a change would do.
         answer.IsError.ShouldBe(false);
@@ -371,19 +370,38 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldStampAnAnswerThatRefusesToWrite()
     {
-        var (changes, root) = Loaded();
-        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var (sessions, lease) = Open(mayWrite: false);
+        var preview = lease.Changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
 
         // A refusal is still an answer about this session: it carries the root and the generation of
         // every other answer, so a client can tell which session and which code it describes.
-        var tools = new ChangeTools(changes, new WriteAccess(false));
-        var answer = tools.Apply(preview.PlanId);
+        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
         var structured = answer.StructuredContent!.Value;
 
         structured.GetProperty("applied").GetBoolean().ShouldBeFalse();
         structured.GetProperty("root").GetString().ShouldNotBeNullOrEmpty();
         structured.GetProperty("generation").GetInt32().ShouldBeGreaterThan(0);
         structured.GetProperty("tier").GetString().ShouldBe(SessionTiers.Compilation);
+    }
+
+    /// <summary>
+    /// A session of a directory, opened through the store the server uses, so a tool is driven exactly
+    /// as a client drives it: by the name of a session and not by an object a test built itself.
+    /// </summary>
+    private (IWorkspaceSessions Sessions, SessionLease Lease) Open(bool mayWrite)
+    {
+        var root = Directory("Fresh", Source);
+        var plan = new SessionPlan([new SessionRoot("fresh", root, mayWrite)], SessionPlan.DefaultMaxSessions);
+        var sessions = new WorkspaceSessions(
+            plan,
+            new TestServices(),
+            new ProjectQuery(new MsBuild()),
+            new ResponseBudget(ResponseBudget.Default),
+            new RecordingStdErr());
+
+        var lease = sessions.Get(null);
+        lease.Session.Load("Fresh", CancellationToken.None).Tier.ShouldBe(SessionTiers.Compilation);
+        return (sessions, lease);
     }
 
     private (IChangeQuery Changes, string Root) Loaded()

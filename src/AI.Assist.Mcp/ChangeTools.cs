@@ -8,9 +8,10 @@ namespace AI.Assist.Mcp;
 
 /// <summary>The tools that preview and apply a change to the code a session holds.</summary>
 /// <remarks>
-/// A preview is always available and writes nothing. The one tool that writes checks the flag of the
-/// run first and answers with the reason instead of failing: a client learns what to ask the person for
-/// rather than seeing a broken tool.
+/// A preview is always available and writes nothing. The one tool that writes checks the right of the
+/// directory it changes and answers with the reason instead of failing: a client learns what the person
+/// would have to declare when the server is started, rather than seeing a broken tool. The right belongs
+/// to the directory, so one server may change a file of one of its sessions and refuse a file of another.
 /// </remarks>
 public sealed class ChangeTools
 {
@@ -19,37 +20,38 @@ public sealed class ChangeTools
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private readonly IChangeQuery _changes;
-    private readonly IWriteAccess _writes;
+    private readonly IWorkspaceSessions _sessions;
 
-    public ChangeTools(IChangeQuery changes, IWriteAccess writes)
+    public ChangeTools(IWorkspaceSessions sessions)
     {
-        _changes = changes;
-        _writes = writes;
+        _sessions = sessions;
     }
 
     public McpServerTool[] Create() => [RenameTool(), FormatTool(), ApplyTool()];
 
     /// <summary>A preview of a rename, which writes nothing.</summary>
-    public CallToolResult Rename(string id, string newName) =>
-        Answer(() => _changes.Rename(id ?? string.Empty, newName ?? string.Empty));
+    public CallToolResult Rename(string id, string newName, string? session = null) =>
+        Answer(() => _sessions.Get(session).Changes.Rename(id ?? string.Empty, newName ?? string.Empty));
 
     /// <summary>A preview of a format, which writes nothing.</summary>
-    public CallToolResult Format(string file) => Answer(() => _changes.Format(file ?? string.Empty));
+    public CallToolResult Format(string file, string? session = null) =>
+        Answer(() => _sessions.Get(session).Changes.Format(file ?? string.Empty));
 
-    /// <summary>Applies a previewed plan when this run allows writing.</summary>
-    public CallToolResult Apply(string planId) =>
+    /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
+    public CallToolResult Apply(string planId, string? session = null) =>
         Answer(() =>
         {
-            if (!_writes.Allowed)
+            var lease = _sessions.Get(session);
+            if (!lease.MayWrite)
             {
-                return _changes.Refused(
+                return lease.Changes.Refused(
                     planId,
-                    "This session may not write: it was started without --allow-writes. The plan is held "
-                    + "and nothing was changed. Start the command with --allow-writes to apply it.");
+                    "This session may not write: the directory " + lease.Root + " was declared read-only when "
+                    + "the server started. The plan is held and nothing was changed. Declare the directory as a "
+                    + "writable root on the command line to apply it.");
             }
 
-            return _changes.Apply(planId ?? string.Empty);
+            return lease.Changes.Apply(planId ?? string.Empty);
         });
 
     private McpServerTool RenameTool() => McpServerTool.Create(
@@ -63,7 +65,8 @@ public sealed class ChangeTools
                 + "from the syntax the session compiled and not from a search for the text, with the file, the "
                 + "span and the text each edit replaces. Writes no file and returns a planId. The name has to be "
                 + "one C# identifier. A name written outside this session, in a comment or in a string, is not "
-                + "part of the plan.",
+                + "part of the plan. The parameter session names the directory to ask about: pass the id "
+                + "sessions_list reports, or omit it when the server serves one directory.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,
@@ -80,7 +83,9 @@ public sealed class ChangeTools
             Description =
                 "Preview a normalization of the whitespace of one file: no byte order mark, the line breaks the file "
                 + "already uses, no whitespace at the end of a line, and a final line break. The tool has no opinion "
-                + "about the shape of code and touches no other byte. Writes no file and returns a planId.",
+                + "about the shape of code and touches no other byte. Writes no file and returns a planId. The "
+                + "parameter session names the directory to ask about: pass the id sessions_list reports, or omit "
+                + "it when the server serves one directory.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,
@@ -96,11 +101,13 @@ public sealed class ChangeTools
             Title = "Apply a previewed change",
             Description =
                 "Write the edits of a plan made by rename_preview or format_preview. This is the only tool of the "
-                + "session that changes a file, and it works only when the server was started with --allow-writes; "
-                + "without the flag it answers with that reason and writes nothing. Before it writes, it checks that "
-                + "every file of the plan is unchanged since the preview and that every range still holds the text "
-                + "the plan predicted; when either fails it writes nothing at all. A plan is used once. Call "
-                + "session_load afterwards, because the compilations the session holds describe the text as it was.",
+                + "session that changes a file, and it works only for a directory the server was started with as a "
+                + "writable root; for a read-only directory it answers with that reason and writes nothing. Before "
+                + "it writes, it checks that every file of the plan is unchanged since the preview and that every "
+                + "range still holds the text the plan predicted; when either fails it writes nothing at all. A plan "
+                + "is used once. Call session_load afterwards, because the compilations the session holds describe "
+                + "the text as it was. The parameter session names the directory to change: pass the id "
+                + "sessions_list reports, or omit it when the server serves one directory.",
             ReadOnly = false,
             Destructive = true,
             Idempotent = false,
@@ -123,6 +130,8 @@ public sealed class ChangeTools
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
         {
+            // A refusal of a change names its reason in one field. The tool of a change answers with a
+            // plan rather than with a question, so it has no level and no generation to report here.
             var failure = JsonSerializer.SerializeToElement(new { error = exception.Message }, Json);
             return new CallToolResult
             {
