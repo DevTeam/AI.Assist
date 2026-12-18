@@ -8,6 +8,13 @@ must be checked in the sources before it is relied on.
 
 Regenerate with `dotnet build` (writes `obj/ai/`) followed by `dotnet ai-assist publish`.
 
+When a question has to be answered before that, and the repository gives an MCP client the command
+`dotnet ai-assist mcp`, ask a session instead of the snapshot: `session_status` reports which tier it
+can answer at, `session_load` compiles one project and raises that tier to `compilation`, and
+`get_symbol`, `find_references` and `symbol_at` then read the code as it is now. An answer says its
+`tier` and, through `stale`, whether a source file moved on after it was compiled. Nothing of the map
+is replaced by that: a session compiles only the projects it is asked about.
+
 `revision` is `nogit` only when the repository has no Git at all: a linked worktree and a submodule,
 whose `.git` is a file, report their commit like any other checkout. When it is `nogit`, `verify`
 cannot compare commits and the `fingerprint` of `obj/ai/<Project>/manifest.json` is the only evidence

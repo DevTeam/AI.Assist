@@ -1,6 +1,6 @@
 ---
 name: code-map
-description: Navigate a .NET repository through the generated AI.Assist code map in .ai/ instead of reading sources blindly. Use when .ai/MAP.md exists or when a task asks to find a declaration, its callers or the file that implements a type.
+description: Navigate a .NET repository through the generated AI.Assist code map in .ai/ instead of reading sources blindly, or through the MCP server `dotnet ai-assist mcp` when an answer has to come from a compilation. Use when .ai/MAP.md exists or when a task asks to find a declaration, its callers or the file that implements a type.
 ---
 
 # Navigate with the code map
@@ -56,6 +56,75 @@ before opening a file, and follow a `cref` through its edge in `dependencies` in
 for the name. The header of `MAP.md` says how many declarations carry one: when that share is small,
 a missing description is a gap in the sources and not in the map, so do not shop in the map for
 meaning.
+
+## Answer from a compilation when the map is not enough
+
+The map describes the code of the last build. When the question has to be answered from the code as
+it is now — an unsaved edit, an overload the compiler resolved, a use inside a body — ask a session of
+the same tool instead. `dotnet ai-assist mcp` serves the repository to an MCP client over the standard
+streams of the process: the standard output carries protocol messages and nothing else, and every
+diagnostic goes to the standard error stream. Register the command in the MCP settings of the client;
+`--root <directory>` starts it from another directory than the current one. It compiles nothing until
+a tool asks it to, so it starts in milliseconds and `initialize` and `tools/list` never run a build.
+
+A session answers with the same contract as the map: the same documentation id, the same signature
+and the same span, so an answer and a line of `symbols.ndjson` can be compared without translating
+one into the other.
+
+| Tool | Arguments | What it answers |
+|---|---|---|
+| `session_status` | — | the directory, the maps of `obj/ai/`, the snapshot of `.ai/`, the tier and why it is not higher |
+| `session_load` | `project` | compiles one project, or every project when the name is absent; the expensive call |
+| `find_symbol` | `query`, `limit`, `cursor` | declarations whose name, id or signature contains the query |
+| `get_symbol` | `id` | kind, signature, accessibility, file, span, every span of a `partial` type and the description of its comment |
+| `symbol_at` | `file`, `line`, `column` | the member at a 1-based position and the member that contains it |
+| `find_references` | `id`, `limit`, `cursor` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
+| `type_hierarchy` | `id`, `limit`, `cursor` | the chain of base types, the interfaces, and the types that extend or implement it |
+| `diagnostics` | `project`, `limit`, `cursor` | the errors, warnings and infos of the compiler, errors first |
+| `impact` | `id`, `limit`, `cursor` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
+| `rename_preview` | `id`, `newName` | every written form of a name with its span; returns a `planId` and writes nothing |
+| `format_preview` | `file` | the whitespace normalization of one file; returns a `planId` and writes nothing |
+| `apply_change` | `planId` | writes the edits of a plan, and only when the command was started with `--allow-writes` |
+
+A file is named relative to the root of the session, as a path of the map is, and a position is
+1-based in both its line and its column.
+
+### Read the contract before the records
+
+Every answer carries `tier`, `reason`, `generation` and `stale` beside its own fields.
+
+- `tier` is `map` or `compilation`. `map` means the answer came from the files of the last build, so it
+  describes the code as it was compiled then; `compilation` means a compilation this process holds
+  answered it.
+- `reason` says why a higher tier was not reached, and it is the sentence to act on rather than a
+  decoration: it names `session_load` when that is what the caller is missing.
+- `stale` is `true` when a source file changed after the compilation was built. The answer is not wrong
+  about the code as it was; call `session_load` again before trusting a span or a signature.
+- `generation` goes up with every load, so two answers of the same generation describe the same code
+  and do not have to be compared field by field.
+
+`session_load` is the only expensive tool: it asks the installed SDK how a project is compiled, which
+takes seconds per project, and a project it already holds is answered from memory. Call `session_status`
+first, which reads files only, and load the one project the question is about rather than the solution.
+
+A list answer is cut at 50 records and never at more than 200: `truncated` says it was cut and
+`nextCursor` continues after the last record you received. The cursor names a record and not an
+offset, so a continued answer neither repeats nor skips one; a cursor that no longer matches the code
+starts the answer again instead of failing.
+
+### What a session will not tell you
+
+- **A declaration outside the loaded projects.** `find_references` says its uses are unknown rather
+  than reporting none, and `get_symbol` answers from the map with `tier: map` and a reason. Neither is
+  a statement that nothing uses the declaration.
+- **A rule of an analyzer or a member of a source generator.** `diagnostics` runs the compiler alone, so
+  a clean answer is not a project without warnings.
+- **A use found by reflection**, and a project that was not loaded: `impact` covers the loaded projects
+  and their textual uses, as its `reason` says.
+- **Any file of the repository, unless you ask it to write.** A preview is always available; only
+  `apply_change` writes, only with `--allow-writes`, and only when every file of the plan is unchanged
+  since the preview and every range still holds the text the plan predicted. A plan is used once, so
+  call `session_load` after applying one.
 
 ## Limits you must assume
 

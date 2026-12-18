@@ -13,4 +13,9 @@ map is stale, so verify anything you take from it against the sources.
 
 Change sources only. Never edit `.ai/`, and regenerate it with `dotnet ai-assist publish`.
 
+When the question is about the code as it is now rather than about the last build, and the client of
+this repository is given `dotnet ai-assist mcp`, ask that session: `session_load` compiles a project
+and the answers of the session carry the same documentation ids and spans as the map, with the tier
+they were obtained at.
+
 <!-- ai-assist: end -->
