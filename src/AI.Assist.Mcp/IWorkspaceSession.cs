@@ -24,6 +24,19 @@ public interface IWorkspaceSession
     SessionLoadResult Load(string? project, System.Threading.CancellationToken cancellationToken);
 
     /// <summary>
+    /// Reloads every project whose compilation holds one of the given files, and returns what the
+    /// reload produced. It exists for the one caller that writes: a change of a file makes the
+    /// compilation that describes it out of date, and a caller that has just written should not have to
+    /// remember a separate call before asking about the code it wrote.
+    /// </summary>
+    /// <remarks>
+    /// Only the projects that compile the file are reloaded, and a project that holds none of them is
+    /// not touched: a reload asks the SDK how a project is built, which is the expensive call of a
+    /// session, and a rename of one file must not pay for the whole solution.
+    /// </remarks>
+    SessionLoadResult Refresh(IReadOnlyList<string> files, System.Threading.CancellationToken cancellationToken);
+
+    /// <summary>
     /// The number of the generation of this session: it goes up by one every time a load changes what
     /// the session holds. An answer names the generation it was produced from, so a caller can tell
     /// whether two answers describe the same code without comparing their contents.

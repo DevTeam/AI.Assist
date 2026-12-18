@@ -129,10 +129,12 @@ continue it with the cursor instead of asking for more records.
   and their textual uses, as its `reason` says.
 - **Any file of the repository, unless you ask it to write.** A preview is always available; only
   `apply_change` writes, only with `--allow-writes`, and only when every file of the plan is unchanged
-  since the preview and every range still holds the text the plan predicted. A plan is used once, so
-  call `session_load` after applying one. An applied plan answers with `undoPlanId`: pass it to
-  `apply_change` to put every touched file back as it was, and expect a refusal if a file changed after
-  the write — the undo restores a fixed text and never overwrites work it did not see.
+  since the preview and every range still holds the text the plan predicted. A plan is used once. After
+  writing it compiles the projects that hold the file again, and their dependants, so the next answer
+  describes the code as it is; when no loaded project holds that file, the answer says to call
+  `session_load`. An applied plan answers with `undoPlanId`: pass it to `apply_change` to put every
+  touched file back as it was, and expect a refusal if a file changed after the write — the undo
+  restores a fixed text and never overwrites work it did not see.
 
 ## Limits you must assume
 

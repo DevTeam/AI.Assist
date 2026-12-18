@@ -139,6 +139,90 @@ public sealed class WorkspaceSession : IWorkspaceSession
         return result;
     }
 
+    public SessionLoadResult Refresh(IReadOnlyList<string> files, CancellationToken cancellationToken)
+    {
+        var result = new SessionLoadResult { Root = Root };
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            changed.Add(_services.Paths.Canonicalize(Path.Combine(Root, file.Replace('/', Path.DirectorySeparatorChar))));
+        }
+
+        // The projects to reload are the ones whose compilation holds a changed file, and their
+        // dependants: a project that references one of them compiled against the code before the write.
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loaded = new List<LoadedProject>();
+        lock (_gate)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var project in _loaded.Values)
+            {
+                if (!project.Loaded || project.Request == null || !seen.Add(project.ProjectPath))
+                {
+                    continue;
+                }
+
+                loaded.Add(project);
+                foreach (var source in project.Request.SourceFiles)
+                {
+                    if (changed.Contains(_services.Paths.Canonicalize(source)))
+                    {
+                        targets.Add(_services.Paths.Canonicalize(project.ProjectPath));
+                        break;
+                    }
+                }
+            }
+        }
+
+        // A project two steps away holds a reference to a compilation that was built before the write,
+        // so the dependants are followed until nothing new is reached. Without this a reload would leave
+        // every caller of the changed project describing the code as it was.
+        var grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var project in loaded)
+            {
+                var key = _services.Paths.Canonicalize(project.ProjectPath);
+                if (targets.Contains(key))
+                {
+                    continue;
+                }
+
+                foreach (var reference in project.ProjectReferencePaths)
+                {
+                    if (targets.Contains(reference))
+                    {
+                        targets.Add(key);
+                        grew = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            result.Tier = SessionTiers.Compilation;
+            result.Reason = "No loaded project compiles the file that changed, so nothing was reloaded.";
+            return result;
+        }
+
+        foreach (var target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result.Projects.Add(LoadProject(target, cancellationToken));
+        }
+
+        result.Tier = result.Projects.Any(item => item.Loaded) ? SessionTiers.Compilation : SessionTiers.Map;
+        if (result.Tier == SessionTiers.Map)
+        {
+            result.Reason = result.Projects.Count > 0 ? result.Projects[0].Error : string.Empty;
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// The projects a load names: one by its name or file name, or all of them. A client that asks for
     /// the whole directory gets every project, which is the expensive but complete answer.

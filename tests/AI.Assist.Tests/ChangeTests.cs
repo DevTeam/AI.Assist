@@ -346,6 +346,28 @@ public class ChangeTests : IDisposable
         File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldBe(before);
     }
 
+    [Fact]
+    public void ShouldNotReportAStaleAnswerAfterAWrite()
+    {
+        var root = Directory("Fresh", Source);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None).Tier.ShouldBe(SessionTiers.Compilation);
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+        changes.Apply(preview.PlanId).Applied.ShouldBeTrue();
+
+        // Before this, every answer after a write carried stale and asked for session_load. The session
+        // now compiles the projects that hold the written file itself, so the next answer describes the
+        // code as it is.
+        var after = symbols.Get("M:Fresh.Hello.Label~System.String");
+        after.Stale.ShouldBeFalse(after.Reason);
+        after.Symbol.ShouldNotBeNull();
+        after.Symbol!.Name.ShouldBe("Label");
+    }
+
     private (IChangeQuery Changes, string Root) Loaded()
     {
         var root = Directory("Fresh", Source);

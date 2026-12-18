@@ -999,10 +999,14 @@ public sealed class SymbolQuery : ISymbolQuery
             return null;
         }
 
+        // The key names the compilation and not only the project: a reload replaces the compilation of
+        // a project, and an index built from the text as it was would answer for code that is no longer
+        // there. A generation changes on every load, so it is the part that makes the key differ.
+        var key = project.ProjectPath + "|" + project.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
         lock (_gate)
         {
             IndexResult cached;
-            if (_indexes.TryGetValue(project.ProjectPath, out cached!))
+            if (_indexes.TryGetValue(key, out cached!))
             {
                 return cached;
             }
@@ -1012,7 +1016,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
         lock (_gate)
         {
-            _indexes[project.ProjectPath] = index;
+            _indexes[key] = index;
         }
 
         return index;

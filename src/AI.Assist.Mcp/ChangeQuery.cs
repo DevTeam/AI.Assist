@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
@@ -286,6 +287,25 @@ public sealed class ChangeQuery : IChangeQuery
         _plans.Remove(plan.PlanId);
         applied.Applied = true;
 
+        // The compilations this session holds describe the text as it was, and a caller that has just
+        // written is the one caller that should not have to remember a separate call: the projects that
+        // hold a written file, and the projects that depend on them, are compiled again here.
+        var reloaded = 0;
+        try
+        {
+            reloaded = _session.Refresh(Files(plan), System.Threading.CancellationToken.None)
+                .Projects.Count(item => item.Loaded);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            // A reload that fails is not a write that failed: the code is on disk, and the answer says
+            // what the session could not do about it instead of reporting a half-applied change.
+            applied.Reason = "Every edit of the plan is on disk, but the projects that hold it could not be "
+                             + "compiled again: " + exception.Message + " Call session_load before asking about "
+                             + "this code.";
+            return Finish(applied, _session.LoadedProjects);
+        }
+
         // The undo is a plan like any other, so it is applied by the same call and checks the same thing:
         // the file has not moved on since this write, and every range still holds what this write left.
         var undo = UndoOf(plan, contents);
@@ -296,8 +316,12 @@ public sealed class ChangeQuery : IChangeQuery
             applied.UndoEdits = undo.Edits.Count;
         }
 
-        applied.Reason = "Every edit of the plan is on disk. The compilations this session holds were built from the "
-                         + "text as it was, so call session_load before asking about this code again."
+        applied.Reason = "Every edit of the plan is on disk."
+                         + (reloaded > 0
+                             ? " The session compiled " + reloaded.ToString(CultureInfo.InvariantCulture)
+                               + " project(s) again from the new text, so its answers describe the code as it is now."
+                             : " No project this session holds compiles the file, so call session_load before asking"
+                               + " about this code.")
                          + (undo == null
                              ? string.Empty
                              : " To put the code back as it was, pass " + undo.PlanId + " to apply_change.");
