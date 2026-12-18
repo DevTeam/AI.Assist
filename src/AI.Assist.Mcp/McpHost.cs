@@ -88,6 +88,10 @@ public sealed class McpHostFactory : IMcpHostFactory
     public IMcpHost Create(string root)
     {
         var session = new WorkspaceSession(root, _services, _query);
-        return new McpHost(root, _status, session, new SymbolQuery(_services, session), _stdErr);
+
+        // The index of the map is the floor of every answer: it costs a file read and it is what a
+        // session can say before it compiles anything.
+        var map = new MapIndex(root, _services);
+        return new McpHost(root, _status, session, new SymbolQuery(_services, session, map), _stdErr);
     }
 }

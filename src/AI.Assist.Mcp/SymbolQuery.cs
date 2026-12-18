@@ -22,13 +22,15 @@ public sealed class SymbolQuery : ISymbolQuery
 {
     private readonly IServices _services;
     private readonly IWorkspaceSession _session;
+    private readonly IMapIndex _map;
     private readonly object _gate = new();
     private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
 
-    public SymbolQuery(IServices services, IWorkspaceSession session)
+    public SymbolQuery(IServices services, IWorkspaceSession session, IMapIndex map)
     {
         _services = services;
         _session = session;
+        _map = map;
     }
 
     public SymbolSearchResult Find(string query, int limit)
@@ -42,11 +44,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            // A search over declarations cannot answer from nothing, and it must not load a project on
-            // its own: loading is the expensive call, and the reason says exactly what to do.
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No project of this session is loaded. Call session_load first.";
-            return result;
+            return FindInMap(query, limit);
         }
 
         var found = new List<SymbolEntry>();
@@ -95,6 +93,16 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
+        // Not held by a compilation: the map of the last build may still describe it, and a caller
+        // that gets the card should be told which level it came from.
+        foreach (var symbol in _map.Symbols)
+        {
+            if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
+            {
+                return ToInfo(symbol);
+            }
+        }
+
         return null;
     }
 
@@ -110,9 +118,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No project of this session is loaded. Call session_load first.";
-            return result;
+            return ReferencesFromMap(id);
         }
 
         var target = Resolve(id, projects);
@@ -283,6 +289,51 @@ public sealed class SymbolQuery : ISymbolQuery
         return string.Empty;
     }
 
+    /// <summary>
+    /// The uses of a declaration as the map of the last build recorded them. The map holds the reverse
+    /// edges of the declarations it describes, so an answer at this level is the same set of ids the
+    /// build worked out, without a compilation.
+    /// </summary>
+    private ReferenceResult ReferencesFromMap(string id)
+    {
+        var result = new ReferenceResult
+        {
+            Root = _session.Root,
+            Id = id,
+            Tier = SessionTiers.Map,
+            Reason = _map.Symbols.Count == 0
+                ? _map.Reason
+                : "Answered from the map of the last build: the files and spans of the uses are not part of a map, "
+                  + "so each entry names the declaration that uses this one. Call session_load for the places."
+        };
+
+        foreach (var symbol in _map.Symbols)
+        {
+            if (!string.Equals(symbol.Id, id, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            result.Signature = symbol.Signature;
+            var users = new List<ReferenceLocation>();
+            foreach (var user in symbol.UsedBy)
+            {
+                users.Add(new ReferenceLocation { Id = user });
+            }
+
+            // The reverse edges of the map are a set of declarations, not of places: one declaration
+            // counted once, however many times it uses the target.
+            result.Count = users.Count;
+            result.References = users.ToArray();
+            return result;
+        }
+
+        result.Reason = _map.Symbols.Count == 0
+            ? _map.Reason
+            : "The declaration " + id + " is in no map this session read, so its uses are unknown.";
+        return result;
+    }
+
     private IndexResult? IndexOf(LoadedProject project)
     {
         if (project.Compilation == null || project.Request == null)
@@ -324,6 +375,37 @@ public sealed class SymbolQuery : ISymbolQuery
         IsObsolete = entry.IsObsolete,
         Spans = entry.Spans
     };
+
+    /// <summary>
+    /// The answer of the level below a compilation: the declarations a build wrote down. It costs a
+    /// file read, and it says what the caller would gain by loading a project.
+    /// </summary>
+    private SymbolSearchResult FindInMap(string query, int limit)
+    {
+        var result = new SymbolSearchResult
+        {
+            Root = _session.Root,
+            Tier = SessionTiers.Map,
+            Reason = _map.Symbols.Count == 0
+                ? _map.Reason + " A project can also be compiled: call session_load for the code as it is now."
+                : "Answered from the map of the last build; call session_load to describe the code as it is now."
+        };
+
+        var found = new List<SymbolEntry>();
+        foreach (var symbol in _map.Symbols)
+        {
+            if (Matches(symbol, query))
+            {
+                found.Add(symbol);
+            }
+        }
+
+        found.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
+        result.Searched = _map.Sources.ToArray();
+        result.Truncated = found.Count > limit;
+        result.Symbols = found.Take(limit).Select(ToInfo).ToArray();
+        return result;
+    }
 
     /// <summary>
     /// True when a declaration answers a search. A query is matched against the name, and against the

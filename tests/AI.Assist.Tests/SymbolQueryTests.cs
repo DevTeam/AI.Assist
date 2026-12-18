@@ -129,7 +129,7 @@ public class SymbolQueryTests : IDisposable
         {
             var services = new TestServices();
             var session = new WorkspaceSession(directory.Root, services, new ProjectQuery(new MsBuild()));
-            var symbols = new SymbolQuery(services, session);
+            var symbols = new SymbolQuery(services, session, new MapIndex(directory.Root, services));
 
             var result = symbols.Find("Hello", 50);
 
@@ -165,7 +165,7 @@ public class SymbolQueryTests : IDisposable
         var loaded = session.Load("Fresh", CancellationToken.None);
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
-        return (session, new SymbolQuery(services, session));
+        return (session, new SymbolQuery(services, session, new MapIndex(directory.Root, services)));
     }
 
     /// <summary>The directories this test created, removed when it is done with them.</summary>
