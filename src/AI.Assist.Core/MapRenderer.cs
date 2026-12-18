@@ -46,6 +46,14 @@ public sealed class MapRenderer : IMapRenderer
             .Append("`.ai/files.ndjson` (one card per file). The map holds signatures, not bodies; open ")
             .Append("the file at `span` for the code.\n\n");
 
+        // A reader who finds no type for what he sees in the repository takes the map for broken code
+        // or for a missing feature. The boundary is a fact of the map, and it costs one line: a real
+        // repository had 178 source files that no project of its solution compiles, and nothing in the
+        // map said so.
+        builder.Append("Scope: only the projects of the solution and the files they compile. A source ")
+            .Append("file that no project includes — a sample outside the solution, generated code, a ")
+            .Append("script — is absent here, and its absence says nothing about whether it exists.\n\n");
+
         var listings = TypesOf(map);
         var exported = 0;
         foreach (var listing in listings)

@@ -94,6 +94,20 @@ public class MapRendererTests
         rendered.Text.ShouldContain("Documented: 1 of 4");
     }
 
+    /// <summary>
+    /// A repository holds source files that no project of its solution compiles, and the map cannot
+    /// list them. Without a line that says so, a reader takes the absence of a type for a defect of the
+    /// code or of the map: a real repository had 178 such files and the map said nothing about them.
+    /// </summary>
+    [Fact]
+    public void ShouldNameTheScopeOfTheMap()
+    {
+        var rendered = _services.Renderer.Render(Map(Project("Alpha", 2)), IMapSchema.MapBudget);
+
+        rendered.Text.ShouldContain("Scope: only the projects of the solution");
+        rendered.Text.ShouldContain("says nothing about whether it exists");
+    }
+
     /// <summary>A project of a solution with the given number of exported types, one per file.</summary>
     private static IndexResult Project(string name, int types)
     {
