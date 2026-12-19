@@ -54,6 +54,12 @@ public interface IRoslynQuery
     /// method that holds it.
     /// </summary>
     DataFlowResult DataFlow(string file, int startLine, int endLine);
+
+    /// <summary>
+    /// The using directives of a file, the names it uses without importing the namespace that declares
+    /// them, and the namespaces that would make each of them bind.
+    /// </summary>
+    UsingsResult Usings(string file);
 }
 
 /// <summary>The semantic questions of one session, asked of the compilations it holds.</summary>
@@ -833,6 +839,274 @@ public sealed class RoslynQuery : IRoslynQuery
         + ":" + (span.StartLinePosition.Character + 1).ToString(CultureInfo.InvariantCulture)
         + "-" + (span.EndLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)
         + ":" + (span.EndLinePosition.Character + 1).ToString(CultureInfo.InvariantCulture);
+
+    public UsingsResult Usings(string file)
+    {
+        var result = new UsingsResult
+        {
+            Root = _session.Root,
+            File = file ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<UsingsResult>(
+                result,
+                "No project of this session is loaded, so the using directives of a file cannot be judged: both the "
+                + "names it misses and the ones it does not need are compiler findings. Call session_load first.",
+                projects);
+        }
+
+        if (!FindTree(result.File, projects, out var project, out var tree))
+        {
+            return Explain<UsingsResult>(
+                result,
+                "No loaded project compiles a file named '" + result.File + "'. A using does not exist outside a "
+                + "compilation: name the path as the session spells it, or load the project that holds it.",
+                projects);
+        }
+
+        var compilation = project.Compilation!;
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        result.File = _services.Paths.Relative(baseDirectory, tree.FilePath);
+
+        var declared = new List<UsingEntry>();
+        if (tree.GetRoot() is CompilationUnitSyntax unit)
+        {
+            foreach (var directive in unit.Usings)
+            {
+                declared.Add(EntryOf(directive));
+            }
+        }
+
+        result.Declared = declared.ToArray();
+
+        // The compiler reports both what a file misses and what it imports without using. A hidden
+        // diagnostic is kept here on purpose: CS8019 is the one an answer about usings is made of.
+        var model = compilation.GetSemanticModel(tree);
+        var unnecessary = new List<UsingEntry>();
+        var unresolved = new List<UnresolvedName>();
+        foreach (var diagnostic in model.GetDiagnostics(cancellationToken: CancellationToken.None))
+        {
+            var id = diagnostic.Id;
+            if (id == "CS8019")
+            {
+                unnecessary.Add(EntryOf(diagnostic, tree, baseDirectory));
+                continue;
+            }
+
+            if (id is not ("CS0246" or "CS0103") || !diagnostic.Location.IsInSource)
+            {
+                continue;
+            }
+
+            unresolved.Add(UnresolvedOf(diagnostic, compilation, tree, baseDirectory));
+        }
+
+        result.Unnecessary = unnecessary.ToArray();
+        result.Unresolved = unresolved.ToArray();
+        result.Reason = "The declared directives come from the syntax of the file, the unnecessary ones and the "
+                        + "unresolved names from the compiler. A candidate is proven when importing its namespace "
+                        + "makes the compiler stop reporting the name; only then is it something to apply.";
+
+        return Mark(projects, result);
+    }
+
+    /// <summary>One directive as the answer spells it, from the syntax of the file.</summary>
+    private UsingEntry EntryOf(UsingDirectiveSyntax directive)
+    {
+        var entry = new UsingEntry
+        {
+            Namespace = directive.NamespaceOrType?.ToString() ?? directive.Name?.ToString() ?? string.Empty,
+            Alias = directive.Alias?.Name.Identifier.ValueText ?? string.Empty,
+            IsStatic = directive.StaticKeyword.Value != null,
+            IsGlobal = directive.GlobalKeyword.Value != null,
+            Span = ToSpan(directive.GetLocation().GetLineSpan())
+        };
+
+        return entry;
+    }
+
+    /// <summary>One directive a diagnostic points at, read from the text the diagnostic covers.</summary>
+    private static UsingEntry EntryOf(Diagnostic diagnostic, SyntaxTree tree, string baseDirectory) =>
+        new()
+        {
+            Namespace = Text(diagnostic, tree),
+            Span = ToSpan(diagnostic.Location.GetLineSpan()),
+            Alias = string.Empty,
+            IsStatic = false,
+            IsGlobal = false
+        };
+
+    /// <summary>A name the compiler could not bind, with the namespaces that declare a type of that name.</summary>
+    private UnresolvedName UnresolvedOf(
+        Diagnostic diagnostic,
+        CSharpCompilation compilation,
+        SyntaxTree tree,
+        string baseDirectory)
+    {
+        var name = Text(diagnostic, tree);
+        var line = diagnostic.Location.GetLineSpan().StartLinePosition.Line;
+        var text = tree.GetText();
+
+        var result = new UnresolvedName
+        {
+            Name = name,
+            Id = diagnostic.Id,
+            Span = ToSpan(diagnostic.Location.GetLineSpan()),
+            Text = line < text.Lines.Count ? text.Lines[line].ToString().Trim() : string.Empty
+        };
+
+        var candidates = new List<UsingCandidate>();
+        if (name.Length == 0)
+        {
+            return result;
+        }
+
+        var before = Unbound(compilation, tree, name);
+        foreach (var type in Types(compilation, name))
+        {
+            var space = _services.SymbolFormat.NamespaceOf(type);
+            if (space.Length == 0 || candidates.Any(item => item.Namespace == space))
+            {
+                continue;
+            }
+
+            candidates.Add(new UsingCandidate
+            {
+                Namespace = space,
+                Type = _services.SymbolFormat.Compact(type),
+                Resolves = Proves(compilation, tree, space, name, before)
+            });
+
+            // A name of a common word lives in many namespaces, and proving every one of them recompiles
+            // the whole tree. The first few that the compiler accepts are what a caller can act on.
+            if (candidates.Count >= 5)
+            {
+                break;
+            }
+        }
+
+        // Proven suggestions first, then the name of the type: a caller reads the answer top to bottom.
+        candidates.Sort((left, right) =>
+        {
+            var byProof = right.Resolves.CompareTo(left.Resolves);
+            return byProof != 0 ? byProof : string.CompareOrdinal(left.Namespace, right.Namespace);
+        });
+
+        result.Candidates = candidates.ToArray();
+        return result;
+    }
+
+    /// <summary>
+    /// True when importing a namespace makes the compiler stop reporting a name. The tree is rebuilt with
+    /// the directive added, which is what a preview would write: the suggestion is proved and not guessed.
+    /// </summary>
+    private static bool Proves(CSharpCompilation compilation, SyntaxTree tree, string space, string name, int before)
+    {
+        if (tree.GetRoot() is not CompilationUnitSyntax unit)
+        {
+            return false;
+        }
+
+        var directive = SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(space));
+        var updated = unit.AddUsings(directive);
+        var replaced = compilation.ReplaceSyntaxTree(tree, updated.SyntaxTree);
+        return Unbound(replaced, updated.SyntaxTree, name) < before;
+    }
+
+    /// <summary>How many times the compiler reports a name as unbound in one tree.</summary>
+    private static int Unbound(Compilation compilation, SyntaxTree tree, string name)
+    {
+        var count = 0;
+        foreach (var diagnostic in compilation.GetSemanticModel(tree)
+                     .GetDiagnostics(cancellationToken: CancellationToken.None))
+        {
+            if (diagnostic.Id is "CS0246" or "CS0103"
+                && diagnostic.GetMessage(CultureInfo.InvariantCulture).Contains(name, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>The types of a name the compilation references, across every namespace of every assembly.</summary>
+    private static List<INamedTypeSymbol> Types(Compilation compilation, string name)
+    {
+        var found = new List<INamedTypeSymbol>();
+        foreach (var candidate in All(compilation.GlobalNamespace))
+        {
+            if (string.Equals(candidate.Name, name, StringComparison.Ordinal))
+            {
+                found.Add(candidate);
+            }
+        }
+
+        found.Sort((left, right) =>
+            string.CompareOrdinal(left.ToDisplayString(), right.ToDisplayString()));
+        return found;
+    }
+
+    /// <summary>Every type of a namespace and of the namespaces inside it.</summary>
+    private static IEnumerable<INamedTypeSymbol> All(INamespaceSymbol space)
+    {
+        foreach (var member in space.GetMembers())
+        {
+            if (member is INamespaceSymbol nested)
+            {
+                foreach (var inner in All(nested))
+                {
+                    yield return inner;
+                }
+
+                continue;
+            }
+
+            if (member is INamedTypeSymbol type)
+            {
+                yield return type;
+            }
+        }
+    }
+
+    /// <summary>The text a diagnostic covers in its tree, trimmed.</summary>
+    private static string Text(Diagnostic diagnostic, SyntaxTree tree)
+    {
+        if (!diagnostic.Location.IsInSource)
+        {
+            return string.Empty;
+        }
+
+        var span = diagnostic.Location.SourceSpan;
+        var text = tree.GetText();
+        return span.End <= text.Length ? text.ToString(span).Trim() : string.Empty;
+    }
+
+    /// <summary>The project and tree that compile a file named by a caller.</summary>
+    private bool FindTree(string file, IReadOnlyList<LoadedProject> projects, out LoadedProject project, out SyntaxTree tree)
+    {
+        foreach (var loaded in projects)
+        {
+            var baseDirectory = loaded.Request?.BaseDirectory ?? _session.Root;
+            foreach (var candidate in loaded.Compilation!.SyntaxTrees)
+            {
+                if (IsFile(baseDirectory, candidate, file))
+                {
+                    project = loaded;
+                    tree = candidate;
+                    return true;
+                }
+            }
+        }
+
+        project = null!;
+        tree = null!;
+        return false;
+    }
 
     /// <summary>
     /// The project, model and node a 1-based position points into. A node is the token at the position

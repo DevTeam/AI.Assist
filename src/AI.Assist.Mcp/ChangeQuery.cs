@@ -209,6 +209,97 @@ public sealed class ChangeQuery : IChangeQuery
         return Finish(preview, _session.LoadedProjects);
     }
 
+    public ChangePreview AddUsing(string file, string @namespace)
+    {
+        var preview = new ChangePreview
+        {
+            Root = _session.Root,
+            Kind = "using",
+            Id = file ?? string.Empty,
+            New = @namespace ?? string.Empty
+        };
+
+        var text = Read(preview.Id);
+        if (text == null)
+        {
+            preview.Reason = "No file '" + preview.Id + "' is readable under " + _session.Root + "; a preview never "
+                             + "guesses at the file a caller meant.";
+            return Finish(preview, _session.LoadedProjects);
+        }
+
+        if (!IsNamespace(preview.New))
+        {
+            preview.Reason = "'" + preview.New + "' is not a namespace name, so no using directive was planned. "
+                             + "A name is a sequence of identifiers separated by dots.";
+            return Finish(preview, _session.LoadedProjects);
+        }
+
+        var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
+        foreach (var directive in unit.Usings)
+        {
+            if (string.Equals(directive.NamespaceOrType?.ToString(), preview.New, StringComparison.Ordinal))
+            {
+                preview.NoChanges = true;
+                preview.Files = new[] { preview.Id };
+                preview.Reason = "The file already imports " + preview.New + ", so the plan changes nothing.";
+                return Finish(preview, _session.LoadedProjects);
+            }
+        }
+
+        // The directive goes after the last one the file already has, or before its first member: both
+        // places keep the file as it was and insert one line. The edit is a zero-length range, so the
+        // answer of a preview carries one line and not the text of the whole file.
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var directiveText = "using " + preview.New + ";";
+        int offset;
+        string insert;
+        if (unit.Usings.Count > 0)
+        {
+            offset = unit.Usings[unit.Usings.Count - 1].Span.End;
+            insert = newline + directiveText;
+        }
+        else if (unit.Members.Count > 0)
+        {
+            offset = unit.Members[0].SpanStart;
+            insert = directiveText + newline + newline;
+        }
+        else
+        {
+            offset = text.Length;
+            insert = (text.Length > 0 && !text.EndsWith("\n", StringComparison.Ordinal) ? newline : string.Empty)
+                     + directiveText + newline;
+        }
+
+        var edit = new PlannedEdit
+        {
+            File = preview.Id,
+            Start = offset,
+            Length = 0,
+            Before = string.Empty,
+            After = insert,
+            Span = SpanOf(text, offset, 0)
+        };
+
+        var plan = new ChangePlan
+        {
+            PlanId = Guid.NewGuid().ToString("N"),
+            Kind = "using",
+            Id = preview.Id,
+            New = preview.New
+        };
+
+        plan.Edits.Add(edit);
+        plan.Stamps = Stamps(plan, PathOf);
+        _plans.Add(plan);
+
+        preview.PlanId = plan.PlanId;
+        preview.Edits = new[] { edit };
+        preview.Files = new[] { preview.Id };
+        preview.Reason = "A preview writes no file. The edit inserts one using directive and touches nothing else. "
+                         + "Check with usings that the namespace really makes the name bind before applying it.";
+        return Finish(preview, _session.LoadedProjects);
+    }
+
     public ChangeApplied Apply(string planId)
     {
         var applied = new ChangeApplied
@@ -551,6 +642,25 @@ public sealed class ChangeQuery : IChangeQuery
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>True when a name is a sequence of C# identifiers separated by dots.</summary>
+    private static bool IsNamespace(string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var part in name.Split('.'))
+        {
+            if (!IsIdentifier(part))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>True when a text is one C# identifier: a rename that produced anything else is not a rename.</summary>

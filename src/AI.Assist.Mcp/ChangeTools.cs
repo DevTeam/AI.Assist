@@ -27,7 +27,7 @@ public sealed class ChangeTools
         _sessions = sessions;
     }
 
-    public McpServerTool[] Create() => [RenameTool(), FormatTool(), ApplyTool()];
+    public McpServerTool[] Create() => [RenameTool(), FormatTool(), AddUsingTool(), ApplyTool()];
 
     /// <summary>A preview of a rename, which writes nothing.</summary>
     public CallToolResult Rename(string id, string newName, string? session = null) =>
@@ -36,6 +36,10 @@ public sealed class ChangeTools
     /// <summary>A preview of a format, which writes nothing.</summary>
     public CallToolResult Format(string file, string? session = null) =>
         Answer(() => _sessions.Get(session).Changes.Format(file ?? string.Empty));
+
+    /// <summary>A preview of a using directive, which writes nothing.</summary>
+    public CallToolResult AddUsing(string file, string @namespace, string? session = null) =>
+        Answer(() => _sessions.Get(session).Changes.AddUsing(file ?? string.Empty, @namespace ?? string.Empty));
 
     /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
     public CallToolResult Apply(string planId, string? session = null) =>
@@ -86,6 +90,27 @@ public sealed class ChangeTools
                 + "about the shape of code and touches no other byte. Writes no file and returns a planId. The "
                 + "parameter session names the directory to ask about: pass the id sessions_list reports, or omit "
                 + "it when the server serves one directory.",
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool AddUsingTool() => McpServerTool.Create(
+        AddUsing,
+        new McpServerToolCreateOptions
+        {
+            Name = "add_using_preview",
+            Title = "Preview a using directive",
+            Description =
+                "Preview the insertion of one using directive into a file: the file, the offset and the exact "
+                + "text it inserts, as a planId. A namespace the file already imports is reported as no change. "
+                + "The edit inserts one line after the directives the file has, or before its first member, and "
+                + "touches nothing else. It is applied by apply_change like any other plan, and a missing import "
+                + "is the most common reason a file does not compile: ask usings which namespace makes the name "
+                + "bind first, so the plan adds a proven one. The parameter session names the directory to change: "
+                + "pass the id sessions_list reports, or omit it when the server serves one directory.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,

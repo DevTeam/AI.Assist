@@ -46,7 +46,8 @@ public sealed class SemanticTools
         _sessions = sessions;
     }
 
-    public McpServerTool[] Create() => [ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool()];
+    public McpServerTool[] Create() =>
+        [ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool(), UsingsTool()];
 
     /// <summary>What the compiler bound at a position of a file.</summary>
     public CallToolResult Resolve(string file, int line, int column, string? session = null) =>
@@ -67,6 +68,10 @@ public sealed class SemanticTools
     /// <summary>What a range of statements reads, writes and captures.</summary>
     public CallToolResult DataFlow(string file, int startLine, int endLine, string? session = null) =>
         Answer(() => _sessions.Get(session).Semantic.DataFlow(file ?? string.Empty, startLine, endLine));
+
+    /// <summary>The using directives of a file and the namespaces that would make its names bind.</summary>
+    public CallToolResult Usings(string file, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.Usings(file ?? string.Empty));
 
     private McpServerTool ResolveTool() => McpServerTool.Create(
         Resolve,
@@ -163,6 +168,26 @@ public sealed class SemanticTools
                 + "statements that hold it, because a data-flow analysis is defined over a statement. A question "
                 + "about what a method changes is neither an edge nor a span, so no map and no text search answer "
                 + "it. It needs the compilation of the project, so call session_load first." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool UsingsTool() => McpServerTool.Create(
+        Usings,
+        new McpServerToolCreateOptions
+        {
+            Name = "usings",
+            Title = "Using directives of a file",
+            Description =
+                "Report the using directives a file declares, the ones the compiler reports as unnecessary, and "
+                + "the names it uses without importing the namespace that declares them, each with the namespaces "
+                + "that declare a type of that name. A candidate is proven when adding its namespace makes the "
+                + "compiler stop reporting the name, and resolves says which candidates are proven; the rest are "
+                + "names that merely match. The declared directives come from the syntax of the file and the rest "
+                + "from the compiler, so call session_load first." + SessionHelp,
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,

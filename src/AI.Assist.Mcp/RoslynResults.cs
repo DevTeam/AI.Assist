@@ -311,3 +311,91 @@ public sealed class DataFlowResult : IAnswered
     /// <summary>True when the region can leave by an exception of its own.</summary>
     public bool Throws { get; set; }
 }
+
+/// <summary>One using directive of a file.</summary>
+public sealed class UsingEntry
+{
+    /// <summary>The namespace, the type of a static import, or the alias target.</summary>
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>The alias the directive introduces, or an empty string for a plain import.</summary>
+    public string Alias { get; set; } = string.Empty;
+
+    /// <summary>True for <c>using static</c>.</summary>
+    public bool IsStatic { get; set; }
+
+    /// <summary>True when the directive carries <c>global</c>.</summary>
+    public bool IsGlobal { get; set; }
+
+    /// <summary>1-based <c>line:column-line:column</c> of the directive.</summary>
+    public string Span { get; set; } = string.Empty;
+}
+
+/// <summary>A namespace that declares a type of the name an unresolved reference wanted.</summary>
+public sealed class UsingCandidate
+{
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>The type that would make the name bind, as the map spells a signature.</summary>
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>
+    /// True when the compiler accepted the name once this namespace was imported: the tool proved the
+    /// suggestion instead of guessing it from a name that merely matches.
+    /// </summary>
+    public bool Resolves { get; set; }
+}
+
+/// <summary>A name the compiler could not bind, with the namespaces that declare it.</summary>
+public sealed class UnresolvedName
+{
+    /// <summary>The name written in the file.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The rule that reported it, <c>CS0246</c> or <c>CS0103</c>.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>1-based <c>line:column-line:column</c> of the name, or an empty string.</summary>
+    public string Span { get; set; } = string.Empty;
+
+    /// <summary>The text of the line, trimmed.</summary>
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The namespaces that declare a type of this name, those the compiler accepted first. An empty list
+    /// means the name is declared nowhere the compilation references, so a using cannot fix it.
+    /// </summary>
+    public UsingCandidate[] Candidates { get; set; } = Array.Empty<UsingCandidate>();
+}
+
+/// <summary>
+/// The using directives of one file: those it declares, those it does not need, and the names it uses
+/// without importing the namespace that declares them.
+/// </summary>
+/// <remarks>
+/// The list of a file is syntax and answers nothing about the rest of the project; the two other parts
+/// are compiler diagnostics and a search of the referenced assemblies. A suggestion of a namespace is
+/// either proven — the compiler stops reporting the name once the import is added — or reported without
+/// the proof, and <see cref="UsingCandidate.Resolves"/> says which of the two it is.
+/// </remarks>
+public sealed class UsingsResult : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string File { get; set; } = string.Empty;
+
+    public UsingEntry[] Declared { get; set; } = Array.Empty<UsingEntry>();
+
+    /// <summary>The directives the compiler reports as unnecessary, with their spans.</summary>
+    public UsingEntry[] Unnecessary { get; set; } = Array.Empty<UsingEntry>();
+
+    public UnresolvedName[] Unresolved { get; set; } = Array.Empty<UnresolvedName>();
+}

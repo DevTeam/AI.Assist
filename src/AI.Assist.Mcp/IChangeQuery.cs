@@ -90,6 +90,13 @@ public interface IChangeQuery
     /// <summary>A normalization of the whitespace of one file.</summary>
     ChangePreview Format(string file);
 
+    /// <summary>
+    /// A plan that adds one using directive to a file. A namespace the file already imports is reported
+    /// as no change rather than added twice, and the plan is an ordinary one: it is applied by the same
+    /// call and checked the same way.
+    /// </summary>
+    ChangePreview AddUsing(string file, string @namespace);
+
     /// <summary>Applies a plan by its identifier, verifying the text it replaces.</summary>
     ChangeApplied Apply(string planId);
 
