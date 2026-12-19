@@ -84,12 +84,12 @@ one into the other.
 | `sessions_list` | — | the directories this server serves, their ids, whether each may be changed, and which sessions are open |
 | `session_status` | `session` | the directory, the maps of `obj/ai/`, the snapshot of `.ai/`, the tier and why it is not higher |
 | `session_load` | `project`, `session` | compiles one project, or every project when the name is absent; the expensive call |
-| `find_symbol` | `query`, `limit`, `cursor`, `session` | declarations whose name, id or signature contains the query |
+| `find_symbol` | `query`, `limit`, `cursor`, `inDocumentation`, `session` | declarations whose name, id or signature contains the query, and with `inDocumentation` the ones whose comment does |
 | `get_symbol` | `id`, `session` | kind, signature, accessibility, file, span, every span of a `partial` type and the description of its comment |
-| `symbol_at` | `file`, `line`, `column`, `session` | the member at a 1-based position and the member that contains it |
-| `outline` | `file`, `limit`, `cursor`, `session` | the declarations of one file in the order they are written, with how deeply each nests and the type that contains it |
+| `symbol_at` | `file`, `line`, `column`, `session` | the member at a 1-based position and the member that contains it, each with the description of its comment |
+| `outline` | `file`, `limit`, `cursor`, `session` | the declarations of one file in the order they are written, with how deeply each nests, the type that contains it and the first sentence of its comment |
 | `find_references` | `id`, `limit`, `cursor`, `session` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
-| `type_hierarchy` | `id`, `limit`, `cursor`, `session` | the chain of base types, the interfaces, and the types that extend or implement it |
+| `type_hierarchy` | `id`, `limit`, `cursor`, `session` | the chain of base types, the interfaces, and the types that extend or implement it, each with the first sentence of its comment when this repository declares it |
 | `diagnostics` | `project`, `limit`, `cursor`, `session` | the errors, warnings and infos of the compiler, errors first |
 | `impact` | `id`, `limit`, `cursor`, `session` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
 | `rename_preview` | `id`, `newName`, `session` | every written form of a name with its span; returns a `planId` and writes nothing |
