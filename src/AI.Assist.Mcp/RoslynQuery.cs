@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
@@ -36,6 +37,23 @@ public interface IRoslynQuery
     /// compilation the session holds.
     /// </summary>
     CheckResult Check(string file, string? text);
+
+    /// <summary>
+    /// The type of the expression at a 1-based position and the conversion its context applies: what
+    /// <c>var</c> stands for, what a lambda became, which implicit conversion an argument went through.
+    /// </summary>
+    TypeResult Type(string file, int line, int column);
+
+    /// <summary>
+    /// The members a type declares, across every file of a partial type, in the shape of the map.
+    /// </summary>
+    MembersResult Members(string id, int limit, string? cursor = null);
+
+    /// <summary>
+    /// What the statements of a range read, write and capture, and how the range leaves the flow of the
+    /// method that holds it.
+    /// </summary>
+    DataFlowResult DataFlow(string file, int startLine, int endLine);
 }
 
 /// <summary>The semantic questions of one session, asked of the compilations it holds.</summary>
@@ -44,12 +62,14 @@ public sealed class RoslynQuery : IRoslynQuery
     private readonly IServices _services;
     private readonly IWorkspaceSession _session;
     private readonly ISymbolQuery _symbols;
+    private readonly IResponseBudget _budget;
 
-    public RoslynQuery(IServices services, IWorkspaceSession session, ISymbolQuery symbols)
+    public RoslynQuery(IServices services, IWorkspaceSession session, ISymbolQuery symbols, IResponseBudget? budget = null)
     {
         _services = services;
         _session = session;
         _symbols = symbols;
+        _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
     }
 
     public ResolveResult Resolve(string file, int line, int column)
@@ -209,6 +229,610 @@ public sealed class RoslynQuery : IRoslynQuery
             + "file belongs to: load its project, or name the path as the session spells it.",
             projects);
     }
+
+    public TypeResult Type(string file, int line, int column)
+    {
+        var result = new TypeResult
+        {
+            Root = _session.Root,
+            File = file ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<TypeResult>(
+                result,
+                "No project of this session is loaded, so no type can be inferred: a type of an expression exists "
+                + "only in a compilation. Call session_load first.",
+                projects);
+        }
+
+        if (line <= 0 || column <= 0)
+        {
+            throw new ArgumentException("A line and a column of a position are 1-based and positive.");
+        }
+
+        if (!Locate(result.File, line, column, projects, out var project, out var model, out var node))
+        {
+            return Explain<TypeResult>(
+                result,
+                "No loaded project compiles a file named '" + result.File + "', or the position lies past its "
+                + "last line. The answer names no type rather than guessing one from a similar place.",
+                projects);
+        }
+
+        var text = model.SyntaxTree.GetText();
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        result.File = _services.Paths.Relative(baseDirectory, model.SyntaxTree.FilePath);
+        result.At = line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture);
+        result.Text = text.Lines[line - 1].ToString().Trim();
+
+        // A caret on the name of a method asks about the call: the name alone is a method group, which has
+        // no type of its own, while the call has the type a reader is after.
+        var expression = Value(node);
+        if (expression == null)
+        {
+            result.Expression = node.ToString();
+            result.Reason = "The position holds no expression with a type: a statement, a directive or a name in a "
+                            + "declaration has none. Ask about an expression instead.";
+            return Mark(projects, result);
+        }
+
+        result.Expression = expression.ToString();
+        var info = model.GetTypeInfo(expression);
+        var type = info.Type ?? info.ConvertedType;
+        if (type == null)
+        {
+            result.Reason = "The position holds no expression with a type: a statement, a directive or a name in a "
+                            + "declaration has none. Ask about an expression instead.";
+            return Mark(projects, result);
+        }
+
+        result.Type = _services.SymbolFormat.Compact(type);
+        result.TypeId = DocumentationCommentId.CreateDeclarationId(type.OriginalDefinition) ?? string.Empty;
+        result.TypeKind = Describe(type);
+        result.IsTuple = type.IsTupleType;
+        result.ConvertedType = info.ConvertedType == null ? string.Empty : _services.SymbolFormat.Compact(info.ConvertedType);
+        result.Conversion = model.GetConversion(expression).ToString();
+        result.Converted = info.ConvertedType != null
+                           && info.Type != null
+                           && !SymbolEqualityComparer.Default.Equals(info.Type, info.ConvertedType);
+
+        var location = type.OriginalDefinition.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        if (location != null)
+        {
+            result.DeclaredIn = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+            result.DeclaredAt = ToSpan(location.GetLineSpan());
+        }
+
+        return Mark(projects, result);
+    }
+
+    public MembersResult Members(string id, int limit, string? cursor = null)
+    {
+        var result = new MembersResult
+        {
+            Root = _session.Root,
+            Id = id ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<MembersResult>(
+                result,
+                "No project of this session is loaded, so the members of " + result.Id + " are unknown. Call "
+                + "session_load first.",
+                projects);
+        }
+
+        var type = ResolveType(result.Id, projects);
+        if (type == null)
+        {
+            return Explain<MembersResult>(
+                result,
+                "The declaration " + result.Id + " is not a type this session holds, so its members are unknown.",
+                projects);
+        }
+
+        var project = ProjectOf(type, projects);
+        if (project == null || project.Compilation == null)
+        {
+            return Explain<MembersResult>(
+                result,
+                "The type " + result.Id + " belongs to no project this session loaded.",
+                projects);
+        }
+
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        result.Signature = _services.SymbolFormat.Compact(type);
+        result.Kind = _services.SymbolFormat.KindOf(type);
+
+        var files = new List<string>();
+        var members = new List<MemberEntry>();
+        foreach (var member in type.GetMembers())
+        {
+            // A compiler-generated member is not something a reader of the source can open: it has no
+            // file, and naming it would fill the answer with accessors of the properties beside them.
+            if (member.IsImplicitlyDeclared)
+            {
+                continue;
+            }
+
+            var location = member.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+            if (location == null)
+            {
+                continue;
+            }
+
+            var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+            if (!files.Contains(file))
+            {
+                files.Add(file);
+            }
+
+            members.Add(new MemberEntry
+            {
+                Id = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
+                Name = member.Name,
+                Kind = _services.SymbolFormat.KindOf(member),
+                Signature = _services.SymbolFormat.Compact(member),
+                Accessibility = _services.SymbolFormat.AccessibilityOf(member.DeclaredAccessibility),
+                File = file,
+                Span = ToSpan(location.GetLineSpan()),
+                IsStatic = member.IsStatic,
+                IsAbstract = member.IsAbstract,
+                IsVirtual = member.IsVirtual,
+                IsOverride = member.IsOverride,
+                IsObsolete = HasObsolete(member),
+                Documentation = _services.XmlDocumentation.Sentence(
+                    _services.DocumentationReader.Read(member, project.Compilation, CancellationToken.None).Render())
+            });
+        }
+
+        // The order of the declaration, not the order of the compiler: a reader walks the type the way its
+        // source does, and two partial files are ordered by path so a second call lists them the same way.
+        members.Sort((left, right) =>
+        {
+            var byFile = string.CompareOrdinal(left.File, right.File);
+            return byFile != 0 ? byFile : CompareSpans(left.Span, right.Span);
+        });
+
+        files.Sort(StringComparer.Ordinal);
+        result.Files = files.ToArray();
+        result.Count = members.Count;
+
+        return Page(
+            projects,
+            result,
+            members.Select(member => (member.Id + "|" + member.Span, Info: (object)member)).ToList(),
+            limit,
+            cursor,
+            (answer, page) => answer.Members = page.Cast<MemberEntry>().ToArray());
+    }
+
+    public DataFlowResult DataFlow(string file, int startLine, int endLine)
+    {
+        var result = new DataFlowResult
+        {
+            Root = _session.Root,
+            File = file ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<DataFlowResult>(
+                result,
+                "No project of this session is loaded, so no flow can be analyzed: the analysis reads a bound "
+                + "method body. Call session_load first.",
+                projects);
+        }
+
+        if (startLine <= 0 || endLine < startLine)
+        {
+            throw new ArgumentException("A range names two 1-based lines, and its last line is not before its first.");
+        }
+
+        if (!Locate(result.File, startLine, 1, projects, out var project, out var model, out _))
+        {
+            return Explain<DataFlowResult>(
+                result,
+                "No loaded project compiles a file named '" + result.File + "', or the range starts past its last "
+                + "line. The answer names no flow rather than guessing one from a similar place.",
+                projects);
+        }
+
+        var text = model.SyntaxTree.GetText();
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        result.File = _services.Paths.Relative(baseDirectory, model.SyntaxTree.FilePath);
+        if (endLine > text.Lines.Count)
+        {
+            endLine = text.Lines.Count;
+        }
+
+        // The range is widened to the statements that hold it: a data-flow analysis is defined over a
+        // statement, and a caller that names half of one means the whole of it. The smallest statement
+        // that contains the whole range is the one analyzed, so a range of three lines is one block and
+        // not the first statement of it.
+        var span = TextSpan.FromBounds(text.Lines[startLine - 1].Start, text.Lines[endLine - 1].End);
+        var root = model.SyntaxTree.GetRoot();
+        var region = Smallest(root, span);
+        if (region == null)
+        {
+            result.Region = SpanOf(text.Lines[startLine - 1], text.Lines[endLine - 1]);
+            result.Reason = "The range holds no statement of a method body, so it has no flow to report. Name the "
+                            + "lines of a statement.";
+            return Mark(projects, result);
+        }
+
+        result.Region = ToSpan(region.GetLocation().GetLineSpan());
+        var member = region.FirstAncestorOrSelf<MemberDeclarationSyntax>();
+        if (member != null)
+        {
+            var symbol = model.GetDeclaredSymbol(member);
+            if (symbol != null)
+            {
+                result.Member = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty;
+                result.MemberSignature = _services.SymbolFormat.Compact(symbol);
+            }
+        }
+
+        var flow = model.AnalyzeDataFlow(region);
+        if (flow == null || !flow.Succeeded)
+        {
+            result.Reason = "The compiler could not analyze the flow of this region, which happens when the code "
+                            + "around it is incomplete. Fix the errors of the file and ask again.";
+            return Mark(projects, result);
+        }
+
+        var variables = new List<VariableEntry>();
+        var written = new HashSet<ISymbol>(flow.WrittenInside, SymbolEqualityComparer.Default);
+        var read = new HashSet<ISymbol>(flow.ReadInside, SymbolEqualityComparer.Default);
+        foreach (var symbol in Distinct(flow.ReadInside, flow.WrittenInside))
+        {
+            var isRead = read.Contains(symbol);
+            var isWritten = written.Contains(symbol);
+            variables.Add(new VariableEntry
+            {
+                Name = symbol.Name,
+                Type = TypeOf(symbol),
+                Use = isRead && isWritten ? "readWrite" : isRead ? "read" : "write",
+                AlwaysWritten = flow.AlwaysAssigned.Contains(symbol, SymbolEqualityComparer.Default),
+                ReadBeforeWrite = isRead && isWritten && flow.DataFlowsIn.Contains(symbol, SymbolEqualityComparer.Default)
+            });
+        }
+
+        variables.Sort((left, right) => string.CompareOrdinal(left.Name, right.Name));
+        result.Variables = variables.ToArray();
+        result.Captured = Names(flow.Captured);
+        result.Returns = ReturnTypes(region, model);
+
+        // Reachability is a property of the control flow and not of the data flow, so it is asked of the
+        // analysis that owns it instead of inferred from the returned values.
+        var control = model.AnalyzeControlFlow(region);
+        result.ReturnsOnAllPaths = control is { Succeeded: true, EndPointIsReachable: false };
+        result.Unreachable = control is { Succeeded: true, StartPointIsReachable: false };
+        result.Throws = region.DescendantNodes().OfType<ThrowStatementSyntax>().Any();
+
+        return Mark(projects, result);
+    }
+
+    /// <summary>
+    /// The smallest statement of a tree that contains the whole range, or the first statement that
+    /// intersects it when none contains it whole. A range of one line inside a body therefore answers
+    /// with that line, and a range of several lines answers with the block that holds them.
+    /// </summary>
+    private static StatementSyntax? Smallest(SyntaxNode root, TextSpan range)
+    {
+        StatementSyntax? inside = null;
+        StatementSyntax? overlapping = null;
+        foreach (var node in root.DescendantNodes())
+        {
+            if (node is not StatementSyntax statement)
+            {
+                continue;
+            }
+
+            if (statement.SpanStart <= range.Start && statement.Span.End >= range.End
+                && (inside == null || statement.Span.Length < inside.Span.Length))
+            {
+                inside = statement;
+            }
+
+            if (overlapping == null && statement.Span.IntersectsWith(range))
+            {
+                overlapping = statement;
+            }
+        }
+
+        return inside ?? overlapping;
+    }
+
+    /// <summary>
+    /// The types the statements of a region return, as the compiler spells them. A return without an
+    /// expression is the <c>void</c> of the method and names no type of its own.
+    /// </summary>
+    private string[] ReturnTypes(SyntaxNode region, SemanticModel model)
+    {
+        var types = new List<string>();
+        foreach (var statement in region.DescendantNodes().OfType<ReturnStatementSyntax>())
+        {
+            if (statement.Expression == null)
+            {
+                continue;
+            }
+
+            var type = model.GetTypeInfo(statement.Expression).Type;
+            if (type == null)
+            {
+                continue;
+            }
+
+            var text = _services.SymbolFormat.Compact(type);
+            if (text.Length > 0 && !types.Contains(text))
+            {
+                types.Add(text);
+            }
+        }
+
+        types.Sort(StringComparer.Ordinal);
+        return types.ToArray();
+    }
+
+    /// <summary>A span of the map built from the first and the last line of a range of a text.</summary>
+    private static string SpanOf(TextLine first, TextLine last) =>
+        (first.LineNumber + 1).ToString(CultureInfo.InvariantCulture)
+        + ":1-" + (last.LineNumber + 1).ToString(CultureInfo.InvariantCulture)
+        + ":" + (last.Span.Length + 1).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The type a declaration of a variable carries: a local, a parameter, a field or a property. A
+    /// range variable has no type of its own in the answer, and an empty string says so.
+    /// </summary>
+    private string TypeOf(ISymbol symbol) => symbol switch
+    {
+        ILocalSymbol local => _services.SymbolFormat.Compact(local.Type),
+        IParameterSymbol parameter => _services.SymbolFormat.Compact(parameter.Type),
+        IFieldSymbol field => _services.SymbolFormat.Compact(field.Type),
+        IPropertySymbol property => _services.SymbolFormat.Compact(property.Type),
+        _ => string.Empty
+    };
+
+    /// <summary>
+    /// The expression whose type answers a question about a position: the call itself when the position
+    /// holds the name of a method, and the expression the position resolved at otherwise. A position in a
+    /// declaration holds no expression, and <c>null</c> says so instead of casting a statement to one.
+    /// </summary>
+    private static ExpressionSyntax? Value(SyntaxNode node)
+    {
+        if (node is SimpleNameSyntax
+            && node.Parent is InvocationExpressionSyntax invocation
+            && invocation.Expression == node)
+        {
+            return invocation;
+        }
+
+        return node as ExpressionSyntax;
+    }
+
+    /// <summary>A kind of a type in the words of the answer, from the kinds the map already names.</summary>
+    private static string Describe(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol => "array",
+        IPointerTypeSymbol => "pointer",
+        ITypeParameterSymbol => "typeparameter",
+        IDynamicTypeSymbol => "dynamic",
+        INamedTypeSymbol named => named.TypeKind switch
+        {
+            TypeKind.Class => named.IsRecord ? "record" : "class",
+            TypeKind.Struct => named.IsRecord ? "recordstruct" : "struct",
+            TypeKind.Interface => "interface",
+            TypeKind.Enum => "enum",
+            TypeKind.Delegate => "delegate",
+            _ => named.TypeKind.ToString().ToLowerInvariant()
+        },
+        _ => type.TypeKind.ToString().ToLowerInvariant()
+    };
+
+    /// <summary>The type a documentation id names, among the projects this session holds.</summary>
+    private static INamedTypeSymbol? ResolveType(string id, IReadOnlyList<LoadedProject> projects)
+    {
+        if (id.Length == 0)
+        {
+            return null;
+        }
+
+        foreach (var project in projects)
+        {
+            if (project.Compilation == null)
+            {
+                continue;
+            }
+
+            var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
+            if (symbol is INamedTypeSymbol named)
+            {
+                return named.OriginalDefinition;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The project whose compilation declares the type, or <c>null</c> when none does.</summary>
+    private static LoadedProject? ProjectOf(ISymbol symbol, IReadOnlyList<LoadedProject> projects)
+    {
+        var assembly = symbol.ContainingAssembly?.Name ?? string.Empty;
+        foreach (var project in projects)
+        {
+            if (string.Equals(project.AssemblyName, assembly, StringComparison.OrdinalIgnoreCase))
+            {
+                return project;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>True when a declaration carries <c>[Obsolete]</c>, which the map records as <c>isObsolete</c>.</summary>
+    private static bool HasObsolete(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The declarations a region touches, once each: a variable read in one statement and written in
+    /// another is one variable with two uses, not two entries of an answer.
+    /// </summary>
+    private static List<ISymbol> Distinct(
+        System.Collections.Immutable.ImmutableArray<ISymbol> read,
+        System.Collections.Immutable.ImmutableArray<ISymbol> written)
+    {
+        var found = new List<ISymbol>();
+        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var symbol in read)
+        {
+            if (seen.Add(symbol))
+            {
+                found.Add(symbol);
+            }
+        }
+
+        foreach (var symbol in written)
+        {
+            if (seen.Add(symbol))
+            {
+                found.Add(symbol);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The names of a set of declarations, in ordinal order and without a duplicate.</summary>
+    private static string[] Names(System.Collections.Immutable.ImmutableArray<ISymbol> symbols)
+    {
+        var names = new List<string>();
+        foreach (var symbol in symbols)
+        {
+            if (!names.Contains(symbol.Name))
+            {
+                names.Add(symbol.Name);
+            }
+        }
+
+        names.Sort(StringComparer.Ordinal);
+        return names.ToArray();
+    }
+
+    /// <summary>The types of a set of them, spelled as the map spells a type, in ordinal order.</summary>
+    private string[] Types(System.Collections.Immutable.ImmutableArray<ITypeSymbol> types)
+    {
+        var spelled = new List<string>();
+        foreach (var type in types)
+        {
+            var text = _services.SymbolFormat.Compact(type);
+            if (text.Length > 0 && !spelled.Contains(text))
+            {
+                spelled.Add(text);
+            }
+        }
+
+        spelled.Sort(StringComparer.Ordinal);
+        return spelled.ToArray();
+    }
+
+    /// <summary>
+    /// One page of a list answer, cut by the count a caller asked for and by the budget of characters of
+    /// the run. It pages the same way the tools of the map do, so one cursor continues both.
+    /// </summary>
+    private T Page<T>(
+        IReadOnlyList<LoadedProject> projects,
+        T result,
+        List<(string Key, object Info)> records,
+        int limit,
+        string? cursor,
+        Action<T, List<object>> assign)
+        where T : IPagedResult, IAnswered
+    {
+        var start = 0;
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            for (var i = 0; i < records.Count; i++)
+            {
+                if (string.Equals(records[i].Key, cursor, StringComparison.Ordinal))
+                {
+                    start = i + 1;
+                    break;
+                }
+            }
+        }
+
+        var page = new List<object>();
+        var keys = new List<string>();
+        var used = 0;
+        var cutByBudget = false;
+        for (var i = start; i < records.Count && page.Count < limit; i++)
+        {
+            var cost = System.Text.Json.JsonSerializer.Serialize(records[i].Info).Length;
+            if (used + cost > _budget.Characters && page.Count > 0)
+            {
+                cutByBudget = true;
+                break;
+            }
+
+            used += cost;
+            page.Add(records[i].Info);
+            keys.Add(records[i].Key);
+        }
+
+        assign(result, page);
+
+        var truncated = start + page.Count < records.Count;
+        result.Truncated = truncated;
+        result.CutBy = !truncated ? string.Empty : cutByBudget ? "budget" : "count";
+        result.NextCursor = truncated && page.Count > 0 ? keys[keys.Count - 1] : null;
+
+        return Mark(projects, result);
+    }
+
+    /// <summary>The order of two spans of the map, which is the order of their first line and column.</summary>
+    private static int CompareSpans(string left, string right)
+    {
+        var leftStart = left.Split('-')[0].Split(':');
+        var rightStart = right.Split('-')[0].Split(':');
+        if (leftStart.Length != 2 || rightStart.Length != 2)
+        {
+            return string.CompareOrdinal(left, right);
+        }
+
+        var byLine = int.Parse(leftStart[0], CultureInfo.InvariantCulture)
+            .CompareTo(int.Parse(rightStart[0], CultureInfo.InvariantCulture));
+        return byLine != 0
+            ? byLine
+            : int.Parse(leftStart[1], CultureInfo.InvariantCulture)
+                .CompareTo(int.Parse(rightStart[1], CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A span in the one shape the map and every answer of a session use.</summary>
+    private static string ToSpan(FileLinePositionSpan span) =>
+        (span.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)
+        + ":" + (span.StartLinePosition.Character + 1).ToString(CultureInfo.InvariantCulture)
+        + "-" + (span.EndLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)
+        + ":" + (span.EndLinePosition.Character + 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The project, model and node a 1-based position points into. A node is the token at the position

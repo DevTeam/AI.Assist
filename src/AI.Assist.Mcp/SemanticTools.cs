@@ -26,6 +26,14 @@ public sealed class SemanticTools
         " The parameter session names the directory to ask about: pass the id sessions_list reports, or omit "
         + "it when the server serves one directory.";
 
+    /// <summary>
+    /// How many records one answer of a list tool carries. The bound and its meaning are the ones the tools
+    /// of the map use, so a caller reads one rule for the whole server.
+    /// </summary>
+    private const int DefaultLimit = 50;
+
+    private const int MaxLimit = 200;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -38,7 +46,7 @@ public sealed class SemanticTools
         _sessions = sessions;
     }
 
-    public McpServerTool[] Create() => [ResolveTool(), CheckTool()];
+    public McpServerTool[] Create() => [ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool()];
 
     /// <summary>What the compiler bound at a position of a file.</summary>
     public CallToolResult Resolve(string file, int line, int column, string? session = null) =>
@@ -47,6 +55,18 @@ public sealed class SemanticTools
     /// <summary>The problems of a file, over caller-supplied text when it is given.</summary>
     public CallToolResult Check(string file, string? text = null, string? session = null) =>
         Answer(() => _sessions.Get(session).Semantic.Check(file ?? string.Empty, text));
+
+    /// <summary>The type of the expression at a position and the conversion its context applies.</summary>
+    public CallToolResult Type(string file, int line, int column, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.Type(file ?? string.Empty, line, column));
+
+    /// <summary>The members a type declares, across every file of a partial type.</summary>
+    public CallToolResult Members(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.Members(id ?? string.Empty, Limit(limit), cursor));
+
+    /// <summary>What a range of statements reads, writes and captures.</summary>
+    public CallToolResult DataFlow(string file, int startLine, int endLine, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.DataFlow(file ?? string.Empty, startLine, endLine));
 
     private McpServerTool ResolveTool() => McpServerTool.Create(
         Resolve,
@@ -88,6 +108,69 @@ public sealed class SemanticTools
             OpenWorld = false,
             UseStructuredContent = true
         });
+
+    private McpServerTool TypeTool() => McpServerTool.Create(
+        Type,
+        new McpServerToolCreateOptions
+        {
+            Name = "infer_type",
+            Title = "Infer the type of an expression",
+            Description =
+                "Report the type the compiler computed for the expression at a file, line and column, all "
+                + "1-based, together with the type the context converts it to and the conversion applied: what "
+                + "var stands for, what a lambda became, which implicit conversion an argument went through. A "
+                + "signature of a declaration spells a declared type and never an inferred one, so this is the "
+                + "question a map and a text search leave open. It needs the compilation of the project, so call "
+                + "session_load first." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool MembersTool() => McpServerTool.Create(
+        Members,
+        new McpServerToolCreateOptions
+        {
+            Name = "members",
+            Title = "Members of a type",
+            Description =
+                "List the members a type declares, by its documentation id: each with its kind, signature, "
+                + "accessibility, the file and span it is written at, whether it is static, abstract, virtual or "
+                + "an override, and the first sentence of its comment. Every file of a partial type is covered "
+                + "and named in files, which outline cannot do because it lists one file. Compiler-generated and "
+                + "implicitly declared members are left out: a reader opens the source and would not find them. "
+                + "The list is paginated; pass nextCursor back as cursor to continue." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool DataFlowTool() => McpServerTool.Create(
+        DataFlow,
+        new McpServerToolCreateOptions
+        {
+            Name = "data_flow",
+            Title = "What a region reads and writes",
+            Description =
+                "Report what the statements of a line range read, write and capture, and how the region leaves "
+                + "the flow of its method: each variable with its type and whether the region reads it, writes it "
+                + "or both, which variables are captured from outside, the types the region returns, whether every "
+                + "path returns, whether it is unreachable and whether it can throw. The range is widened to the "
+                + "statements that hold it, because a data-flow analysis is defined over a statement. A question "
+                + "about what a method changes is neither an edge nor a span, so no map and no text search answer "
+                + "it. It needs the compilation of the project, so call session_load first." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
 
     private static CallToolResult Answer<T>(Func<T> answer)
     {

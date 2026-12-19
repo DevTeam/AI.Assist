@@ -236,6 +236,238 @@ public class SemanticQueryTests : IDisposable
         result.Diagnostics.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void ShouldInferTheTypeOfAVarAndTheConversionOfItsContext()
+    {
+        var (_, semantic, _) = Loaded(
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed class Box\n"
+            + "    {\n"
+            + "        public string Text() => \"hi\";\n"
+            + "\n"
+            + "        public int Count()\n"
+            + "        {\n"
+            + "            var text = Text();\n"
+            + "            return text.Length;\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n");
+
+        // Line 9 is `var text = Text();` and column 13 is its name: the declared type is spelled `var`
+        // in the source and the compiler knows a string, which is the whole point of the question.
+        var declared = semantic.Type("Hello.cs", 9, 13);
+        declared.Type.ShouldBe("string");
+        declared.TypeKind.ShouldBe("class");
+        declared.TypeId.ShouldBe("T:System.String");
+
+        // Line 10 holds `return text.Length;` and column 20 is the name text inside the member access.
+        var used = semantic.Type("Hello.cs", 10, 20);
+        used.Type.ShouldBe("string");
+        used.Converted.ShouldBeFalse(string.IsNullOrEmpty(used.ConvertedType) ? null : used.ConvertedType);
+    }
+
+    [Fact]
+    public void ShouldNameTheTypeOfATupleAndWhereATypeOfTheRepositoryIsDeclared()
+    {
+        var (_, semantic, _) = Loaded(
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed class Holder\n"
+            + "    {\n"
+            + "        public (int Count, string Name) Pair() => (1, \"one\");\n"
+            + "\n"
+            + "        public void Use()\n"
+            + "        {\n"
+            + "            var pair = Pair();\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n");
+
+        // Line 9 is `var pair = Pair();` and column 24 is the name Pair inside the call: the type of the
+        // call is a tuple that carries the element names of the return type, which the source never spells.
+        var result = semantic.Type("Hello.cs", 9, 24);
+
+        result.IsTuple.ShouldBeTrue();
+        result.Type.ShouldContain("Count");
+        result.Type.ShouldContain("Name");
+    }
+
+    [Fact]
+    public void ShouldSayThatAPositionWithNoExpressionHasNoType()
+    {
+        var (_, semantic, _) = Loaded(Source);
+
+        // A namespace line declares nothing and holds no expression, so the answer names that instead of
+        // reporting the type of a neighbour.
+        var result = semantic.Type("Hello.cs", 1, 1);
+
+        result.Type.ShouldBeEmpty();
+        result.Reason.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldListEveryMemberOfAPartialTypeWithItsFile()
+    {
+        var (_, semantic, root) = Loaded(Source);
+
+        // The second part of the type is a file of its own, and an answer about the members of the type
+        // has to name both files: outline lists one file and cannot answer this question.
+        File.WriteAllText(
+            Path.Combine(root, "Extra.cs"),
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed partial class Adder\n"
+            + "    {\n"
+            + "        public int Doubled(int value) => value * 2;\n"
+            + "    }\n"
+            + "}\n");
+
+        var service = Reopen(root);
+        var result = service.Semantic.Members("T:Fresh.Adder", 200);
+
+        result.Tier.ShouldBe(SessionTiers.Compilation, result.Reason);
+        result.Kind.ShouldBe("class");
+        result.Members.Any(member => member.Signature == "public int Add(int left, int right)").ShouldBeTrue();
+        result.Members.Any(member => member.Signature == "public double Doubled(int value)").ShouldBeFalse();
+        result.Members.Any(member => member.Name == "Doubled").ShouldBeTrue();
+        result.Files.ShouldContain("Extra.cs");
+        result.Files.ShouldContain("Hello.cs");
+    }
+
+    [Fact]
+    public void ShouldNameTheModifiersAndTheCommentOfAMember()
+    {
+        var (_, semantic, _) = Loaded(
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed class Shape\n"
+            + "    {\n"
+            + "        /// <summary>The area of the shape.</summary>\n"
+            + "        public virtual int Area() => 0;\n"
+            + "\n"
+            + "        [System.Obsolete(\"Use Area.\")]\n"
+            + "        public static int Legacy() => 0;\n"
+            + "    }\n"
+            + "}\n");
+
+        var result = semantic.Members("T:Fresh.Shape", 200);
+
+        var area = result.Members.Single(member => member.Name == "Area");
+        area.IsVirtual.ShouldBeTrue();
+        area.Documentation.ShouldBe("The area of the shape.");
+
+        var legacy = result.Members.Single(member => member.Name == "Legacy");
+        legacy.IsStatic.ShouldBeTrue();
+        legacy.IsObsolete.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ShouldPageTheMembersOfAType()
+    {
+        var (_, semantic, _) = Loaded(Source);
+        var all = semantic.Members("T:Fresh.Adder", 200);
+
+        var first = semantic.Members("T:Fresh.Adder", 1);
+        var second = semantic.Members("T:Fresh.Adder", 1, first.NextCursor);
+
+        first.Members.Length.ShouldBe(1);
+        first.Count.ShouldBe(all.Count);
+        first.Truncated.ShouldBe(all.Count > 1);
+        second.Members[0].Id.ShouldBe(all.Members[1].Id);
+    }
+
+    [Fact]
+    public void ShouldSayThatNoMembersAreKnownWithoutALoadedProject()
+    {
+        var root = Directory(Source);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new FailingQuery());
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        var semantic = new RoslynQuery(services, session, symbols);
+
+        var result = semantic.Members("T:Fresh.Adder", 50);
+
+        result.Tier.ShouldBe(SessionTiers.Map);
+        result.Reason.ShouldContain("session_load");
+        result.Members.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldReportWhatARegionReadsWritesAndReturns()
+    {
+        var (_, semantic, _) = Loaded(
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed class Counter\n"
+            + "    {\n"
+            + "        public int Add(int value)\n"
+            + "        {\n"
+            + "            var total = value;\n"
+            + "            total = total + 1;\n"
+            + "            return total;\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n");
+
+        // Lines 7 to 9 are the three statements of the body, and the answer is about the block that holds
+        // them: the local is read and written, the parameter is only read, and the value returned is an int.
+        var result = semantic.DataFlow("Hello.cs", 7, 9);
+
+        result.Tier.ShouldBe(SessionTiers.Compilation, result.Reason);
+        result.Member.ShouldBe("M:Fresh.Counter.Add(System.Int32)~System.Int32");
+        result.Variables.Any(variable => variable.Name == "total" && variable.Use == "readWrite").ShouldBeTrue();
+        result.Variables.Any(variable => variable.Name == "value" && variable.Use == "read").ShouldBeTrue();
+        result.Returns.ShouldContain("int");
+        result.ReturnsOnAllPaths.ShouldBeTrue();
+        result.Unreachable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ShouldNameTheVariablesAClosureCaptures()
+    {
+        var (_, semantic, _) = Loaded(
+            "namespace Fresh\n"
+            + "{\n"
+            + "    public sealed class Closures\n"
+            + "    {\n"
+            + "        public System.Func<int> Make()\n"
+            + "        {\n"
+            + "            var seed = 42;\n"
+            + "            return () => seed;\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n");
+
+        // Line 8 returns the lambda: the local it uses is captured, which is the fact a reader of the
+        // source cannot see and a map does not hold.
+        var result = semantic.DataFlow("Hello.cs", 8, 8);
+
+        result.Captured.ShouldContain("seed");
+        result.Member.ShouldBe("M:Fresh.Closures.Make~System.Func{System.Int32}");
+    }
+
+    [Fact]
+    public void ShouldSayThatARangeWithoutAStatementHasNoFlow()
+    {
+        var (_, semantic, _) = Loaded(Source);
+
+        // The first line is a namespace and belongs to no body.
+        var result = semantic.DataFlow("Hello.cs", 1, 1);
+
+        result.Reason.ShouldContain("statement");
+        result.Variables.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShouldRefuseARangeWhoseEndComesBeforeItsStart()
+    {
+        var (_, semantic, _) = Loaded(Source);
+
+        Should.Throw<ArgumentException>(() => semantic.DataFlow("Hello.cs", 5, 2));
+        Should.Throw<ArgumentException>(() => semantic.DataFlow("Hello.cs", 0, 2));
+    }
+
     private (IWorkspaceSession Session, IRoslynQuery Semantic, string Root) Loaded(string source)
     {
         var root = Directory(source);
@@ -246,6 +478,18 @@ public class SemanticQueryTests : IDisposable
 
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
         return (session, new RoslynQuery(services, session, symbols), root);
+    }
+
+    /// <summary>A fresh session over a directory whose files changed after the first one was loaded.</summary>
+    private static (IWorkspaceSession Session, IRoslynQuery Semantic) Reopen(string root)
+    {
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        var loaded = session.Load("Fresh", CancellationToken.None);
+        loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
+
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        return (session, new RoslynQuery(services, session, symbols));
     }
 
     /// <summary>One project of one source file, removed when the test class is done with it.</summary>

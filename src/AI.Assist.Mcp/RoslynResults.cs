@@ -69,8 +69,7 @@ public sealed class ResolveResult : IAnswered
 /// <summary>
 /// The problems the compiler finds in one file, counted over the text a caller supplied rather than
 /// over the text on disk.
-/// </summary>
-/// <remarks>
+/// </summary>/// <remarks>
 /// A caller checks an edit it has not written yet: the text arrives as a parameter, the session
 /// substitutes it into the tree it holds and reports what the compiler says about it. Nothing is
 /// written, and the answer carries the same diagnostic shape as <c>diagnostics</c>, so a caller
@@ -104,4 +103,211 @@ public sealed class CheckResult : IAnswered
 
     /// <summary>The number of them that are errors; a file with none compiles.</summary>
     public int Errors { get; set; }
+}
+
+/// <summary>
+/// The type of an expression and the conversion the compiler applies to it: what <c>var</c> stands
+/// for, what a lambda became and which implicit conversion an argument went through.
+/// </summary>
+/// <remarks>
+/// A signature spells a declared type and never an inferred one. A caller that reads
+/// <c>var result = service.Load();</c> cannot tell from the text what it holds, and the map has no
+/// body to consult, so the question is answered from the semantic model of the compilation.
+/// </remarks>
+public sealed class TypeResult : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string File { get; set; } = string.Empty;
+
+    /// <summary>1-based <c>line:column</c> of the position, or an empty string.</summary>
+    public string At { get; set; } = string.Empty;
+
+    /// <summary>The text of the line, trimmed.</summary>
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>The syntax of the expression the answer describes.</summary>
+    public string Expression { get; set; } = string.Empty;
+
+    /// <summary>The type of the expression as the compiler computed it, or an empty string.</summary>
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>The documentation id of the type, or an empty string for a type that has no declaration.</summary>
+    public string TypeId { get; set; } = string.Empty;
+
+    /// <summary>class, struct, interface, enum, delegate, array or typeparameter, in lower case.</summary>
+    public string TypeKind { get; set; } = string.Empty;
+
+    /// <summary>The type the context converts the expression to, or an empty string.</summary>
+    public string ConvertedType { get; set; } = string.Empty;
+
+    /// <summary>The conversion the compiler applies, such as <c>Identity</c> or <c>ImplicitReference</c>.</summary>
+    public string Conversion { get; set; } = string.Empty;
+
+    /// <summary>True when the context converts the expression to a type of its own.</summary>
+    public bool Converted { get; set; }
+
+    /// <summary>True when the type is a tuple, which a reader has to know to spell its members.</summary>
+    public bool IsTuple { get; set; }
+
+    /// <summary>
+    /// The file that declares the type when this repository declares it, relative to the root of the
+    /// session, so a caller goes from an expression to the source of its type in one call.
+    /// </summary>
+    public string DeclaredIn { get; set; } = string.Empty;
+
+    /// <summary>The span of the declaration of the type, or an empty string for a type outside the repository.</summary>
+    public string DeclaredAt { get; set; } = string.Empty;
+}
+
+/// <summary>One member of a type, in the shape of the map and across every file of a partial type.</summary>
+public sealed class MemberEntry
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>method, constructor, property, field, event, class or another kind of the map.</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string Accessibility { get; set; } = string.Empty;
+
+    /// <summary>The file of this declaration, relative to the root of the session.</summary>
+    public string File { get; set; } = string.Empty;
+
+    /// <summary>1-based <c>line:column-line:column</c> of the declaration.</summary>
+    public string Span { get; set; } = string.Empty;
+
+    public bool IsStatic { get; set; }
+
+    public bool IsAbstract { get; set; }
+
+    public bool IsVirtual { get; set; }
+
+    public bool IsOverride { get; set; }
+
+    public bool IsObsolete { get; set; }
+
+    /// <summary>The first sentence of the comment, or an empty string.</summary>
+    public string Documentation { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The members a type declares, over every file of a partial type and every part of a generic one.
+/// </summary>
+/// <remarks>
+/// <c>outline</c> lists one file, so a type spread over three files has no single answer there. This
+/// answer is about the type: a reader that asks "what does this class have" gets the members of the
+/// whole declaration, with the file of each.
+/// </remarks>
+public sealed class MembersResult : IPagedResult, IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    /// <summary>The declaration the answer is about.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Every file that holds a part of the type, relative to the root of the session.</summary>
+    public string[] Files { get; set; } = Array.Empty<string>();
+
+    public MemberEntry[] Members { get; set; } = Array.Empty<MemberEntry>();
+
+    /// <summary>The number of members of the whole type, which may exceed the ones the answer holds.</summary>
+    public int Count { get; set; }
+
+    public bool Truncated { get; set; }
+
+    /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>
+    public string CutBy { get; set; } = string.Empty;
+
+    public string? NextCursor { get; set; }
+}
+
+/// <summary>One variable of a region of code, as the analysis of the compiler reports it.</summary>
+public sealed class VariableEntry
+{
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The type of the variable, as the compiler spells it.</summary>
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>Which way the region moves the value: <c>read</c>, <c>write</c>, both or <c>none</c>.</summary>
+    public string Use { get; set; } = string.Empty;
+
+    /// <summary>True when the region writes the variable on every path through it.</summary>
+    public bool AlwaysWritten { get; set; }
+
+    /// <summary>True when the region reads the variable before it writes it, so the old value matters.</summary>
+    public bool ReadBeforeWrite { get; set; }
+}
+
+/// <summary>
+/// What a region of one method reads, writes and captures, and how it leaves the flow.
+/// </summary>
+/// <remarks>
+/// The question "what does this method change" is not an edge between declarations and not a span:
+/// the map holds neither, and no text search separates a read from a write. The answer comes from the
+/// data-flow analysis of the compiler, over the statements a caller names.
+/// </remarks>
+public sealed class DataFlowResult : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string File { get; set; } = string.Empty;
+
+    /// <summary>1-based <c>line:column-line:column</c> of the region that was analyzed.</summary>
+    public string Region { get; set; } = string.Empty;
+
+    /// <summary>The member the region sits in, by documentation id, or an empty string.</summary>
+    public string Member { get; set; } = string.Empty;
+
+    public string MemberSignature { get; set; } = string.Empty;
+
+    /// <summary>The variables the region reads, writes or both.</summary>
+    public VariableEntry[] Variables { get; set; } = Array.Empty<VariableEntry>();
+
+    /// <summary>The declarations of fields and variables the region captures from outside itself.</summary>
+    public string[] Captured { get; set; } = Array.Empty<string>();
+
+    /// <summary>The values the region returns, as the compiler spells their types.</summary>
+    public string[] Returns { get; set; } = Array.Empty<string>();
+
+    /// <summary>True when every path through the region returns.</summary>
+    public bool ReturnsOnAllPaths { get; set; }
+
+    /// <summary>True when the region cannot be reached after the preceding code.</summary>
+    public bool Unreachable { get; set; }
+
+    /// <summary>True when the region can leave by an exception of its own.</summary>
+    public bool Throws { get; set; }
 }
