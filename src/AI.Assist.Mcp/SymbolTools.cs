@@ -57,8 +57,10 @@ public sealed class SymbolTools
                 "Find declarations by name, by documentation id or by a fragment of a signature, across the "
                 + "projects this session has loaded. Returns an id, a one-line signature, the file and the span "
                 + "of each match, in ordinal order of the id, and says when the answer was cut. When it was cut, "
-                + "pass nextCursor back as cursor to continue after the last record you received. It loads no "
-                + "project: call session_load first." + SessionHelp,
+                + "pass nextCursor back as cursor to continue after the last record you received. Set "
+                + "inDocumentation to search the comments of the declarations as well, which is how a type is "
+                + "found by what it is for rather than by its name. It loads no project: call session_load first."
+                + SessionHelp,
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,
@@ -144,8 +146,13 @@ public sealed class SymbolTools
         });
 
     /// <summary>Declarations matching a query.</summary>
-    public CallToolResult Find(string query, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Find(query ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult Find(
+        string query,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        bool inDocumentation = false) =>
+        Answer(() => _sessions.Get(session).Symbols.Find(query ?? string.Empty, Limit(limit), cursor, inDocumentation));
 
     private McpServerTool HierarchyTool() => McpServerTool.Create(
         Hierarchy,

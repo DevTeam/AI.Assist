@@ -43,7 +43,7 @@ public sealed class SymbolQuery : ISymbolQuery
         _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
     }
 
-    public SymbolSearchResult Find(string query, int limit, string? cursor = null)
+    public SymbolSearchResult Find(string query, int limit, string? cursor = null, bool inDocumentation = false)
     {
         var result = new SymbolSearchResult
         {
@@ -54,7 +54,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return FindInMap(query, limit, cursor);
+            return FindInMap(query, limit, cursor, inDocumentation);
         }
 
         var found = new List<SymbolEntry>();
@@ -70,7 +70,7 @@ public sealed class SymbolQuery : ISymbolQuery
             searched.Add(project.Project);
             foreach (var symbol in index.Symbols)
             {
-                if (Matches(symbol, query))
+                if (Matches(symbol, query, inDocumentation))
                 {
                     found.Add(symbol);
                 }
@@ -1564,7 +1564,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// The answer of the level below a compilation: the declarations a build wrote down. It costs a
     /// file read, and it says what the caller would gain by loading a project.
     /// </summary>
-    private SymbolSearchResult FindInMap(string query, int limit, string? cursor)
+    private SymbolSearchResult FindInMap(string query, int limit, string? cursor, bool inDocumentation)
     {
         var result = new SymbolSearchResult
         {
@@ -1578,7 +1578,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var found = new List<SymbolEntry>();
         foreach (var symbol in _map.Symbols)
         {
-            if (Matches(symbol, query))
+            if (Matches(symbol, query, inDocumentation))
             {
                 found.Add(symbol);
             }
@@ -1598,12 +1598,16 @@ public sealed class SymbolQuery : ISymbolQuery
 
     /// <summary>
     /// True when a declaration answers a search. A query is matched against the name, and against the
-    /// qualified id as well, so a caller may paste the id of a declaration it saw in the map.
+    /// qualified id as well, so a caller may paste the id of a declaration it saw in the map. The comment
+    /// of a declaration is searched only when the caller asked for it: a name match is what a search is
+    /// for by default, and a word of a description would push the declarations named that word out of the
+    /// page.
     /// </summary>
-    private static bool Matches(SymbolEntry entry, string query)
+    private static bool Matches(SymbolEntry entry, string query, bool inDocumentation)
     {
         return entry.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                || entry.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-               || entry.Signature.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+               || entry.Signature.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+               || (inDocumentation && entry.Documentation.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
     }
 }

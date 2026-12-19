@@ -232,6 +232,21 @@ public class SymbolQueryTests : IDisposable
         first.References[0].At.ShouldNotBe(second.References[0].At);
     }
 
+    [Fact]
+    public void ShouldSearchTheCommentOfADeclarationOnlyWhenAsked()
+    {
+        var (session, symbols) = Loaded();
+
+        // The word is in the comment of Hello and in no name, so the default search does not find it:
+        // a search by name is what a caller gets unless it says otherwise.
+        symbols.Find("greeting", 50).Symbols.ShouldBeEmpty();
+
+        var documented = symbols.Find("greeting", 50, null, inDocumentation: true);
+
+        documented.Symbols.Select(symbol => symbol.Id).ShouldBe(["T:Fresh.Hello"]);
+        documented.Symbols[0].Documentation.ShouldBe("One greeting.");
+    }
+
     private (IWorkspaceSession Session, ISymbolQuery Symbols) Loaded()
     {
         var directory = new FreshDirectory("Fresh", Source);

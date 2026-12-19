@@ -157,9 +157,11 @@ public interface ISymbolQuery
 {
     /// <summary>
     /// Declarations whose name contains <paramref name="query"/>, ordered by documentation id. The
-    /// search is over the projects the session already loaded and never loads one itself.
+    /// search is over the projects the session already loaded and never loads one itself. With
+    /// <paramref name="inDocumentation"/> the comment of a declaration is searched as well, which answers
+    /// "which type is about this" rather than "which declaration is named this".
     /// </summary>
-    SymbolSearchResult Find(string query, int limit, string? cursor = null);
+    SymbolSearchResult Find(string query, int limit, string? cursor = null, bool inDocumentation = false);
 
     /// <summary>The card of one declaration by documentation id.</summary>
     SymbolCardResult Get(string id);
