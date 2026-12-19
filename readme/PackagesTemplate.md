@@ -23,3 +23,4 @@ they reach a feed.
 The two libraries that are not in the table, `AI.Assist.Core` and `AI.Assist.Mcp`, add nothing to a
 consumer's project. A new package is a name in `Directory.Build.props`, a project of `src/` and one
 entry in the pack step, and this table follows them all.
+

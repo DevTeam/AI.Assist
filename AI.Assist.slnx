@@ -23,9 +23,13 @@
     <File Path="readme/HeaderTemplate.md" />
     <File Path="readme/IntroductionTemplate.md" />
     <File Path="readme/QuickStartTemplate.md" />
+    <File Path="readme/WaysTemplate.md" />
+    <File Path="readme/PackagesTemplate.md" />
+    <File Path="readme/TaskTemplate.md" />
+    <File Path="readme/GeneratorTemplate.md" />
+    <File Path="readme/CliTemplate.md" />
+    <File Path="readme/McpTemplate.md" />
     <File Path="readme/BuildOutputTemplate.md" />
-    <File Path="readme/IdeTemplate.md" />
-    <File Path="readme/CommandsTemplate.md" />
     <File Path="readme/PropertiesTemplate.md" />
     <File Path="readme/FactsTemplate.md" />
     <File Path="readme/DemoTemplate.md" />

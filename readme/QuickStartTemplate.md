@@ -16,3 +16,6 @@ package brings the MSBuild task, its targets and the source generator.
 Nothing changes for a project that does not install the package: `obj/ai/` is not created for it,
 and the generator stays quiet because the MSBuild properties it reads are absent.
 
+This is the shortest path through all four ways at once. Each one can also be used on its own, and
+the next section says which is which and what each costs.
+

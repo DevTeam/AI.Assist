@@ -47,19 +47,10 @@ better (10 → 9). It earns its place by teaching *how* to read the map rather t
 an agent with it stops parsing whole symbol files (97 000 lines parsed in bulk without it, none with
 it) and filters them by `file` instead.
 
-## When to use it
+### What the numbers do not cover
 
-Turn the map on when the answers you need are references or counts — *where is this declared, who
-calls it, what breaks if I change this signature, how is the solution laid out* — and when the
-questions come in a series, so the build is paid once for many answers.
-
-Skip it when the answers are meanings. An agent asked what a method does reads the source either way
-and only adds a lookup in front of it. A single short question is the other case to think about: in
-this series the ten of them took 2.7 calls each against 1.7 for a question of the longer set, because
-the lookup and the source read are both paid for one fact.
-
-Two limits: the numbers come from one library, one model and 67 questions, so the direction of the
-difference is solid and the percentages are not; and the solution had no container, so the
-*Facts of a container generator* section — which implementation serves a contract, with which
-lifetime and tag — was never exercised here and adds to this.
+The numbers come from one library, one model and 67 questions, so the direction of the difference is
+solid and the percentages are not. The solution had no container, so the section that answers "which
+implementation serves a contract, with which lifetime and tag" — the facts of a container generator —
+was never exercised here and adds to the result above.
 

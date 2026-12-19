@@ -1,4 +1,14 @@
-## What a build produces
+## What the map holds
+
+The map holds declarations, not bodies: an entry says where a member is, what its comment says it
+does and what it touches, so the reader opens exactly one file at exactly one line.
+
+An XML comment is not copied into the map as markup. Its summary, parameters, result, exceptions and
+remarks become one description, `<inheritdoc/>` is resolved to the member it inherits from, and a
+`<see cref="..."/>` becomes an edge to the declaration it names — a link, not prose a model has to
+resolve by search.
+
+### What a build writes
 
 | Path | Written by | Role |
 |---|---|---|
@@ -7,14 +17,19 @@
 | `obj/ai/<Project>/manifest.json` | build | the fingerprint of the inputs that produced the map |
 | `obj/ai/<Project>/di.ndjson` | a container generator | the compositions it reported, copied here from the build |
 
-A project built for several frameworks writes one directory per framework below `<Project>`, and
-`publish` writes one symbol file per framework: each framework compiles its own set of declarations.
+### What a snapshot writes
+
+| Path | Written by | Role |
+|---|---|---|
 | `.ai/MAP.md` | `publish` | the short overview an agent reads first (bounded budget) |
 | `.ai/symbols/<Project>.ndjson` | `publish` | one file per project, the whole set of declarations |
 | `.ai/files.ndjson` | `publish` | the cards of every project in one file |
 | `.ai/di/<Project>.ndjson` | `publish` | the same facts, published with the snapshot |
 | `.ai/MANIFEST.json` | `publish` | schema version, generator version, revision, fingerprints, counters |
 | `.ai/AGENTS.block.md` | `publish` | the instruction block, for a repository that reads it from the snapshot |
+
+A project built for several frameworks writes one directory per framework below `<Project>`, and
+`publish` writes one symbol file per framework: each framework compiles its own set of declarations.
 
 `obj/ai/` is build output and never committed. `.ai/` is a snapshot that a person publishes, so a
 build never touches tracked files. `obj/ai/` describes the code as of the last build or design-time
