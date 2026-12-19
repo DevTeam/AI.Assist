@@ -25,6 +25,29 @@ public class SymbolAtTests : IDisposable
         + "    }\n"
         + "}\n";
 
+    private const string Documented =
+        "using System;\n"
+        + "namespace Fresh\n"
+        + "{\n"
+        + "    /// <summary>A formatter of orders.</summary>\n"
+        + "    public interface IFormatter\n"
+        + "    {\n"
+        + "        /// <summary>Formats an order.</summary>\n"
+        + "        /// <param name=\"order\">The order to print.</param>\n"
+        + "        string Format(string order);\n"
+        + "    }\n"
+        + "\n"
+        + "    /// <summary>A text formatter.</summary>\n"
+        + "    public sealed class TextFormatter : IFormatter\n"
+        + "    {\n"
+        + "        /// <inheritdoc/>\n"
+        + "        public string Format(string order) => order;\n"
+        + "\n"
+        + "        [Obsolete(\"Use Format.\")]\n"
+        + "        public string Print(string order) => order;\n"
+        + "    }\n"
+        + "}\n";
+
     private readonly System.Collections.Generic.List<string> _roots = new();
 
     [Fact]
@@ -181,9 +204,44 @@ public class SymbolAtTests : IDisposable
         answer.Generation.ShouldBeGreaterThan(1);
     }
 
-    private (IWorkspaceSession Session, ISymbolQuery Symbols, string Root) Loaded()
+    [Fact]
+    public void ShouldDescribeTheDeclarationAtAPositionWithItsComment()
     {
-        var root = Directory("Fresh", Source);
+        var (_, symbols, _) = Loaded(Documented);
+
+        // Line 16 is the name of Format in TextFormatter, and an <inheritdoc/> there is resolved to the
+        // interface member: a card that carried an empty description would hide the comment that exists.
+        var result = symbols.At("Hello.cs", 16, 23);
+
+        result.Symbol.ShouldNotBeNull();
+        result.Symbol!.Documentation.ShouldStartWith("Formats an order.");
+        result.Symbol.Documentation.ShouldContain("Params: order — The order to print.");
+
+        // The member that contains the position is the type, and its own comment travels with it.
+        result.Enclosing.ShouldNotBeNull();
+        result.Enclosing!.Documentation.ShouldBe("A text formatter.");
+    }
+
+    [Fact]
+    public void ShouldReportAnObsoleteDeclarationAsOne()
+    {
+        var (_, symbols, _) = Loaded(Documented);
+
+        // Line 19 is the name of Print, which carries [Obsolete]. The map records this as `isObsolete`,
+        // and a card that always said false would disagree with a line of the same declaration.
+        var result = symbols.At("Hello.cs", 19, 23);
+
+        result.Symbol.ShouldNotBeNull();
+        result.Symbol!.Name.ShouldBe("Print");
+        result.Symbol.IsObsolete.ShouldBeTrue();
+
+        var current = symbols.At("Hello.cs", 16, 23);
+        current.Symbol!.IsObsolete.ShouldBeFalse();
+    }
+
+    private (IWorkspaceSession Session, ISymbolQuery Symbols, string Root) Loaded(string? source = null)
+    {
+        var root = Directory("Fresh", source ?? Source);
         var services = new TestServices();
         var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
         var loaded = session.Load("Fresh", CancellationToken.None);

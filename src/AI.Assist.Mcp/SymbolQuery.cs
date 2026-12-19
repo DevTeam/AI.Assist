@@ -634,7 +634,8 @@ public sealed class SymbolQuery : ISymbolQuery
             Signature = _services.SymbolFormat.Compact(symbol),
             Accessibility = _services.SymbolFormat.AccessibilityOf(symbol.DeclaredAccessibility),
             Project = project.Project,
-            IsObsolete = false
+            Documentation = Describe(symbol, project.Compilation),
+            IsObsolete = IsObsolete(symbol)
         };
 
         var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
@@ -658,6 +659,35 @@ public sealed class SymbolQuery : ISymbolQuery
 
         info.Spans = spans.ToArray();
         return info;
+    }
+
+    /// <summary>
+    /// The comment of a declaration as one description, read from the compilation the session holds and
+    /// not from the map: the card answers a question about the code as it is now, and an
+    /// <c>inheritdoc</c> of an override is resolved exactly as the map resolves it.
+    /// </summary>
+    private string Describe(ISymbol symbol, Compilation? compilation) =>
+        compilation == null
+            ? string.Empty
+            : _services.DocumentationReader.Read(symbol, compilation, CancellationToken.None).Render();
+
+    /// <summary>
+    /// True when a declaration carries <c>[Obsolete]</c>: the same fact the map records as
+    /// <c>isObsolete</c>. A caller that reads a card and then a line of the map must not be told two
+    /// different things about one declaration.
+    /// </summary>
+    private static bool IsObsolete(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            var attributeClass = attribute.AttributeClass;
+            if (attributeClass != null && attributeClass.ToDisplayString() == "System.ObsoleteAttribute")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
