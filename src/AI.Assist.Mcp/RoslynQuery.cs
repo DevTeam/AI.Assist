@@ -80,13 +80,20 @@ public sealed class RoslynQuery : IRoslynQuery
     private readonly IWorkspaceSession _session;
     private readonly ISymbolQuery _symbols;
     private readonly IResponseBudget _budget;
+    private readonly ISemanticModels _models;
 
-    public RoslynQuery(IServices services, IWorkspaceSession session, ISymbolQuery symbols, IResponseBudget? budget = null)
+    public RoslynQuery(
+        IServices services,
+        IWorkspaceSession session,
+        ISymbolQuery symbols,
+        IResponseBudget? budget = null,
+        ISemanticModels? models = null)
     {
         _services = services;
         _session = session;
         _symbols = symbols;
         _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
+        _models = models ?? new SemanticModels();
     }
 
     public ResolveResult Resolve(string file, int line, int column, CancellationToken cancellationToken = default)
@@ -902,7 +909,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
         // The compiler reports both what a file misses and what it imports without using. A hidden
         // diagnostic is kept here on purpose: CS8019 is the one an answer about usings is made of.
-        var model = compilation.GetSemanticModel(tree);
+        var model = _models.Get(compilation, tree);
         var unnecessary = new List<UsingEntry>();
         var unresolved = new List<UnresolvedName>();
         foreach (var diagnostic in model.GetDiagnostics(cancellationToken: cancellationToken))
@@ -1311,7 +1318,7 @@ public sealed class RoslynQuery : IRoslynQuery
             {
                 var tree = reference.SyntaxTree;
                 var node = reference.GetSyntax();
-                var model = compilation.GetSemanticModel(tree);
+                var model = _models.Get(compilation, tree);
                 var body = Body(node);
                 if (body == null)
                 {
@@ -1394,11 +1401,11 @@ public sealed class RoslynQuery : IRoslynQuery
     }
 
     /// <summary>Every type a project declares, including the nested ones.</summary>
-    private static IEnumerable<INamedTypeSymbol> TypesOf(LoadedProject project)
+    private IEnumerable<INamedTypeSymbol> TypesOf(LoadedProject project)
     {
         foreach (var tree in project.Compilation!.SyntaxTrees)
         {
-            var model = project.Compilation.GetSemanticModel(tree);
+            var model = _models.Get(project.Compilation!, tree);
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
             {
                 if (model.GetDeclaredSymbol(declaration) is INamedTypeSymbol type)

@@ -26,17 +26,24 @@ public sealed class SymbolQuery : ISymbolQuery
     private readonly IWorkspaceSession _session;
     private readonly IMapIndex _map;
     private readonly IResponseBudget _budget;
+    private readonly ISemanticModels _models;
     private readonly object _gate = new();
     private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The shape a record is measured in: the same one the tool serializes the answer with.</summary>
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public SymbolQuery(IServices services, IWorkspaceSession session, IMapIndex map, IResponseBudget? budget = null)
+    public SymbolQuery(
+        IServices services,
+        IWorkspaceSession session,
+        IMapIndex map,
+        IResponseBudget? budget = null,
+        ISemanticModels? models = null)
     {
         _services = services;
         _session = session;
         _map = map;
+        _models = models ?? new SemanticModels();
 
         // A caller that does not care about the budget still gets one: an answer that could grow without
         // a bound is the defect this parameter exists to remove.
@@ -310,7 +317,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 }
 
                 var position = text.Lines[line - 1].Start + Math.Min(column - 1, text.Lines[line - 1].Span.Length);
-                var model = compilation.GetSemanticModel(tree);
+                var model = _models.Get(compilation, tree);
                 var token = tree.GetRoot().FindToken(position);
                 var node = token.Parent;
                 if (node == null)
@@ -377,7 +384,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
                 result.File = _services.Paths.Relative(baseDirectory, tree.FilePath);
                 result.Project = project.Project;
-                var model = compilation.GetSemanticModel(tree);
+                var model = _models.Get(compilation, tree);
                 var entries = new List<OutlineEntry>();
                 var root = tree.GetRoot();
                 if (root is CompilationUnitSyntax unit)
@@ -818,7 +825,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
             foreach (var tree in project.Compilation.SyntaxTrees)
             {
-                var model = project.Compilation.GetSemanticModel(tree);
+                var model = _models.Get(project.Compilation, tree);
                 var file = _services.Paths.Relative(baseDirectory, tree.FilePath);
 
                 foreach (var node in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())

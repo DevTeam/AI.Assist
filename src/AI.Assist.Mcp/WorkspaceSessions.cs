@@ -310,8 +310,13 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
         // not be applied by the tool of another, even when both were started by the same command.
         var plans = new ChangePlans();
         var map = new MapIndex(root.Root, _services);
-        var symbols = new SymbolQuery(_services, session, map, _budget);
-        var semantic = new RoslynQuery(_services, session, symbols);
+
+        // One cache of semantic models for both queries of the session: an outline and the symbol_at that
+        // follows it ask about the same tree, and a binding of it is the cost a second call must not pay
+        // again. A reload builds new compilations, which is what makes the key of an entry unreachable.
+        var models = new SemanticModels();
+        var symbols = new SymbolQuery(_services, session, map, _budget, models);
+        var semantic = new RoslynQuery(_services, session, symbols, _budget, models);
         var changes = new ChangeQuery(_services, session, symbols, plans);
 
         _stdErr.Write("AI.Assist: opened the session " + root.Id + " for " + root.Root + ".");
