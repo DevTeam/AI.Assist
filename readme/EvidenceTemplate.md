@@ -22,6 +22,23 @@ Both arms read the sources to explain what a method does. The map removes the se
 reading: finding the callers of one method took two calls with it — read the `usedBy` edge, confirm
 in the source at its `span` — and three without it.
 
+### What it saves
+
+The same 57 questions, counted from the tool calls of both arms:
+
+| | Without `.ai/` | With `.ai/` |
+|---|---|---|
+| tool calls | 117 | **94 (−20 %)** |
+| lines of tool output that entered the context | 3306 | **2443 (−26 %)** |
+| searches over the sources | 39 | **14** |
+| distinct paths and patterns looked up | 103 | **76** |
+
+The saving is in what reaches the model, not in what is touched on disk. With the map an agent
+parses the symbol files inside a script and passes one compact answer back — 106 000 lines were read
+that way in this arm and never became context — where without it every lookup returns a block of
+source text that stays in the conversation for the rest of the session. That is why the same work
+costs a quarter less context: the fetched text is not re-sent with every later step.
+
 ### The skill on top of the data
 
 `dotnet ai-assist init` also installs a skill. On the same map it changed one answer out of 57
@@ -37,8 +54,9 @@ calls it, what breaks if I change this signature, how is the solution laid out* 
 questions come in a series, so the build is paid once for many answers.
 
 Skip it when the answers are meanings. An agent asked what a method does reads the source either way
-and only adds a lookup in front of it. Skip it for a single short question too: with a map the agent
-consults it first and then opens the source anyway, which cost 33 % more calls per code question.
+and only adds a lookup in front of it. A single short question is the other case to think about: in
+this series the ten of them took 2.7 calls each against 1.7 for a question of the longer set, because
+the lookup and the source read are both paid for one fact.
 
 Two limits: the numbers come from one library, one model and 67 questions, so the direction of the
 difference is solid and the percentages are not; and the solution had no container, so the
