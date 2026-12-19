@@ -27,3 +27,9 @@ sealed record ReadmeProperty(string Name, string Default, string Description);
 
 /// <summary>One tool the MCP server publishes: the name a client calls and the sentence it reads.</summary>
 sealed record ReadmeTool(string Name, string Title);
+
+/// <summary>
+/// One package this repository publishes: the id a consumer installs, the framework it targets, the
+/// command that installs it and the sentence that says what it is for.
+/// </summary>
+sealed record ReadmePackage(string Id, string Framework, string Install, string Description);

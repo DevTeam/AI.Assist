@@ -42,6 +42,7 @@ class ReadmeTarget(
     private static readonly string[] Sections =
     [
         "QuickStart",
+        "Packages",
         "BuildOutput",
         "Ide",
         "Commands",
@@ -105,6 +106,7 @@ class ReadmeTarget(
         var tables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["commands"] = CommandsTable(ReadCommands()),
+            ["packages"] = PackagesTable(ReadPackages()),
             ["tools"] = ToolsTable(ReadTools()),
             ["properties"] = PropertiesTable(ReadProperties()),
             ["build-steps"] = BuildStepsBlock(ReadBuildSteps())
@@ -331,6 +333,173 @@ class ReadmeTarget(
         {
             text.Append("| `dotnet ai-assist ").Append(command.Name).Append("` | ")
                 .Append(Escape(command.Description)).Append(" |\n");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The packages this repository publishes, read from the step that packs them: the list of projects
+    /// of <c>PackTarget</c> decides what a consumer can install, and the project file of each one supplies
+    /// the id, the target framework, the way it is installed and the sentence that describes it.
+    /// </summary>
+    /// <remarks>
+    /// A project that the step packs but that names no <c>PackageId</c>, no <c>TargetFramework</c> or no
+    /// <c>Description</c> stops the target: a package with an empty cell in the README is exactly the row
+    /// a reader trusts and a release gets wrong.
+    /// </remarks>
+    private IReadOnlyList<ReadmePackage> ReadPackages()
+    {
+        var solutionDirectory = env.GetPath(PathType.SolutionDirectory);
+        var properties = ReadBuildProperties(solutionDirectory);
+
+        var packages = new List<ReadmePackage>();
+        foreach (var project in ReadPackedProjects(solutionDirectory))
+        {
+            var path = Path.Combine(solutionDirectory, project);
+            var document = XDocument.Parse(File.ReadAllText(path));
+
+            var id = Value(document, "PackageId", properties, path);
+            var framework = Value(document, "TargetFramework", properties, path);
+            var description = Value(document, "Description", properties, path);
+            var tool = string.Equals(OptionalValue(document, "PackAsTool"), "true", StringComparison.OrdinalIgnoreCase);
+
+            packages.Add(new ReadmePackage(
+                id,
+                framework,
+                (tool ? "dotnet tool install -g " : "dotnet add package ") + id,
+                description));
+        }
+
+        if (packages.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "The pack step of build/Core/Targets/BuildTargets.cs names no project, so the README can list "
+                + "no package. Every package a consumer installs is one entry of its Packages field.");
+        }
+
+        return packages;
+    }
+
+    /// <summary>
+    /// The projects the pack step passes to <c>dotnet pack</c>, in the order it packs them. The field is
+    /// read as text: this build must not construct the target to ask it, and the list is the one decision
+    /// the step owns.
+    /// </summary>
+    private static IReadOnlyList<string> ReadPackedProjects(string solutionDirectory)
+    {
+        var path = Path.Combine(solutionDirectory, "build", "Core", "Targets", "BuildTargets.cs");
+        var source = File.ReadAllText(path);
+
+        const string start = "private readonly string[] Packages =";
+        var index = source.IndexOf(start, StringComparison.Ordinal);
+        if (index < 0)
+        {
+            throw new InvalidOperationException(
+                "The pack step in " + path + " has no Packages field, so the README cannot list the packages "
+                + "it creates. Keep one field that names every packed project.");
+        }
+
+        var end = source.IndexOf("};", index, StringComparison.Ordinal);
+        var block = end < 0 ? source.Substring(index) : source.Substring(index, end - index);
+
+        var projects = new List<string>();
+        foreach (Match match in Regex.Matches(block, "\"(?<path>[^\"]+\\.csproj)\""))
+        {
+            projects.Add(match.Groups["path"].Value.Replace('\\', '/'));
+        }
+
+        return projects;
+    }
+
+    /// <summary>
+    /// The properties a project file refers to and does not declare: the root file of the repository and
+    /// the one of <c>src/</c>. They are read in that order, which is the order an import applies.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> ReadBuildProperties(string solutionDirectory)
+    {
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in new[] { "Directory.Build.props", "src/Directory.Build.props" })
+        {
+            var path = Path.Combine(solutionDirectory, file.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            foreach (var element in XDocument.Parse(File.ReadAllText(path)).Descendants()
+                         .Where(element => element.Parent?.Name.LocalName == "PropertyGroup" && !element.HasElements))
+            {
+                properties[element.Name.LocalName] = element.Value.Trim();
+            }
+        }
+
+        return properties;
+    }
+
+    /// <summary>
+    /// The value of a property of a project file with the references to the repository properties resolved.
+    /// A value that names nothing stop the target rather than shipping a package described by an empty cell.
+    /// </summary>
+    private static string Value(XDocument project, string name, IReadOnlyDictionary<string, string> properties, string path)
+    {
+        var value = OptionalValue(project, name);
+        value = Resolve(value, properties);
+        if (value.Length == 0)
+        {
+            throw new InvalidOperationException(
+                path + " declares no " + name + ", so the README cannot describe the package it produces.");
+        }
+
+        return value;
+    }
+
+    /// <summary>The value of a property of a project file, or an empty string when it declares none.</summary>
+    private static string OptionalValue(XDocument project, string name)
+    {
+        var element = project.Descendants().FirstOrDefault(candidate => candidate.Name.LocalName == name);
+        return element == null ? string.Empty : element.Value.Trim();
+    }
+
+    /// <summary>
+    /// Substitutes the references of a property value until it names none. A reference that no file of the
+    /// repository declares is left as it is, so a mistake shows in the README instead of disappearing.
+    /// </summary>
+    private static string Resolve(string value, IReadOnlyDictionary<string, string> properties)
+    {
+        var result = value;
+        for (var pass = 0; pass < 8; pass++)
+        {
+            var changed = false;
+            foreach (Match match in Regex.Matches(result, @"\$\((?<name>[A-Za-z_][A-Za-z0-9_]*)\)"))
+            {
+                string replacement;
+                if (!properties.TryGetValue(match.Groups["name"].Value, out replacement!))
+                {
+                    continue;
+                }
+
+                result = result.Replace(match.Value, replacement, StringComparison.Ordinal);
+                changed = true;
+            }
+
+            if (!changed)
+            {
+                break;
+            }
+        }
+
+        return result.Trim();
+    }
+
+    private static string PackagesTable(IReadOnlyList<ReadmePackage> packages)
+    {
+        var text = new StringBuilder();
+        text.Append("| Package | Targets | Install | What it is |\n|---|---|---|---|\n");
+        foreach (var package in packages)
+        {
+            text.Append("| `").Append(package.Id).Append("` | `").Append(package.Framework).Append("` | `")
+                .Append(package.Install).Append("` | ").Append(Escape(package.Description)).Append(" |\n");
         }
 
         return text.ToString();
