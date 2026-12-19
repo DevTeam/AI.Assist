@@ -23,6 +23,7 @@ public sealed class SessionLease
         WorkspaceSession session,
         MapIndex map,
         SymbolQuery symbols,
+        RoslynQuery semantic,
         ChangeQuery changes,
         ChangePlans plans)
     {
@@ -32,6 +33,7 @@ public sealed class SessionLease
         Session = session;
         Map = map;
         Symbols = symbols;
+        Semantic = semantic;
         Changes = changes;
         _plans = plans;
     }
@@ -50,6 +52,9 @@ public sealed class SessionLease
     public IMapIndex Map { get; }
 
     public ISymbolQuery Symbols { get; }
+
+    /// <summary>The questions only a bound compilation answers: a binding, a type, a check of unwritten text.</summary>
+    public IRoslynQuery Semantic { get; }
 
     public IChangeQuery Changes { get; }
 
@@ -306,11 +311,12 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
         var plans = new ChangePlans();
         var map = new MapIndex(root.Root, _services);
         var symbols = new SymbolQuery(_services, session, map, _budget);
+        var semantic = new RoslynQuery(_services, session, symbols);
         var changes = new ChangeQuery(_services, session, symbols, plans);
 
         _stdErr.Write("AI.Assist: opened the session " + root.Id + " for " + root.Root + ".");
 
-        return new SessionLease(root, session, map, symbols, changes, plans);
+        return new SessionLease(root, session, map, symbols, semantic, changes, plans);
     }
 
     /// <summary>

@@ -39,6 +39,11 @@ public sealed class McpHost : IMcpHost
             tools.Add(tool);
         }
 
+        foreach (var tool in new SemanticTools(sessions).Create())
+        {
+            tools.Add(tool);
+        }
+
         foreach (var tool in new ChangeTools(sessions).Create())
         {
             tools.Add(tool);

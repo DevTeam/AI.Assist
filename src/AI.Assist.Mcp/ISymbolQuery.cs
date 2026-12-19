@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AI.Assist.Core;
+using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Mcp;
 
@@ -208,4 +209,18 @@ public interface ISymbolQuery
     /// syntax the session compiled, not from a search for the text.
     /// </summary>
     IReadOnlyList<NameOccurrence> Names(string id);
+
+    /// <summary>
+    /// One symbol of a compilation as a card, in the shape of the map. It is public because every answer
+    /// of this server that names a declaration spells it here: a tool that answered with a card of its
+    /// own would be a second idea of what a signature and a span are, and a caller could no longer
+    /// compare two answers.
+    /// </summary>
+    SymbolInfo ToCard(ISymbol symbol, LoadedProject project);
+
+    /// <summary>
+    /// One problem of a compilation as the answer spells it: the same rule id, severity, span and line
+    /// as the answer of <c>diagnostics</c>, whichever tool produced it.
+    /// </summary>
+    DiagnosticItem ToItem(LoadedProject project, Diagnostic diagnostic);
 }

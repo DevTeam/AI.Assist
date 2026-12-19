@@ -320,8 +320,8 @@ public sealed class SymbolQuery : ISymbolQuery
 
                 var member = Declaration(node, model);
                 var enclosing = member == null ? null : Enclosing(member, model);
-                result.Symbol = member == null ? null : Card(member, project);
-                result.Enclosing = enclosing == null ? null : Card(enclosing, project);
+                result.Symbol = member == null ? null : ToCard(member, project);
+                result.Enclosing = enclosing == null ? null : ToCard(enclosing, project);
 
                 if (member == null)
                 {
@@ -625,7 +625,7 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>One declaration as a card, in the shape of the map.</summary>
-    private SymbolInfo Card(ISymbol symbol, LoadedProject project)
+    public SymbolInfo ToCard(ISymbol symbol, LoadedProject project)
     {
         var info = new SymbolInfo
         {
@@ -1209,7 +1209,7 @@ public sealed class SymbolQuery : ISymbolQuery
                     continue;
                 }
 
-                found.Add(Item(loaded, diagnostic));
+                found.Add(ToItem(loaded, diagnostic));
             }
         }
 
@@ -1458,7 +1458,7 @@ public sealed class SymbolQuery : ISymbolQuery
     private static string Key(DiagnosticItem item) => item.File + "|" + item.Span + "|" + item.Id + "|" + item.Message;
 
     /// <summary>One problem of one project, as a reader of the answer sees it.</summary>
-    private DiagnosticItem Item(LoadedProject project, Diagnostic diagnostic)
+    public DiagnosticItem ToItem(LoadedProject project, Diagnostic diagnostic)
     {
         var item = new DiagnosticItem
         {
