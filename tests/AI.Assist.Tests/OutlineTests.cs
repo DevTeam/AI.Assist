@@ -46,6 +46,19 @@ public class OutlineTests : IDisposable
         + "    }\n"
         + "}\n";
 
+    private const string Documented =
+        "namespace Fresh\n"
+        + "{\n"
+        + "    /// <summary>An order and its lines. It is a comment of two sentences.</summary>\n"
+        + "    /// <remarks>A remark that a reader of the source would have to open the file for.</remarks>\n"
+        + "    public sealed class Order\n"
+        + "    {\n"
+        + "        /// <summary>Sum of the lines.</summary>\n"
+        + "        /// <returns>The total, in the currency of the order.</returns>\n"
+        + "        public decimal Total() => 0;\n"
+        + "    }\n"
+        + "}\n";
+
     private readonly System.Collections.Generic.List<string> _roots = new();
 
     [Fact]
@@ -168,6 +181,40 @@ public class OutlineTests : IDisposable
 
         result.Entries.ShouldBeEmpty();
         result.Reason.ShouldContain("Elsewhere.cs");
+    }
+
+    [Fact]
+    public void ShouldCarryTheFirstSentenceOfAComment()
+    {
+        var root = Directory(Documented, Other);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        var loaded = session.Load("Fresh", CancellationToken.None);
+        loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+
+        var result = symbols.Outline("Hello.cs", 50);
+
+        // One sentence and not the whole description: an outline is a list, and a member is one line of
+        // it. The rest of the comment is one get_symbol call away.
+        var order = result.Entries.Single(entry => entry.Name == "Order");
+        order.Documentation.ShouldBe("An order and its lines.");
+
+        var total = result.Entries.Single(entry => entry.Name == "Total");
+        total.Documentation.ShouldBe("Sum of the lines.");
+        total.Documentation.ShouldNotContain("Returns:");
+    }
+
+    [Fact]
+    public void ShouldLeaveTheCommentOfAnUndocumentedDeclarationEmpty()
+    {
+        var (_, symbols, _) = Loaded();
+
+        var result = symbols.Outline("Hello.cs", 50);
+
+        // An empty description is a gap in the source and not a defect of the answer: the field says so
+        // instead of inventing a sentence.
+        result.Entries.Single(entry => entry.Name == "Text").Documentation.ShouldBeEmpty();
     }
 
     private (IWorkspaceSession Session, ISymbolQuery Symbols, string Root) Loaded()

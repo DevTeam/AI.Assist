@@ -29,6 +29,13 @@ public sealed class OutlineEntry
     /// that no type contains. It lets a reader ask for the container without deriving an id from a span.
     /// </summary>
     public string Container { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The first sentence of the comment of the declaration, or an empty string when it is undocumented.
+    /// One sentence and not the whole description: an outline is a list, and a description of every
+    /// member of a file would cost the budget of an answer several times over.
+    /// </summary>
+    public string Documentation { get; set; } = string.Empty;
 }
 
 /// <summary>

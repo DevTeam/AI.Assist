@@ -32,6 +32,12 @@ public sealed class DocumentationInfo
     /// <summary>Upper bound of a rendered description, so one long comment cannot swamp the map.</summary>
     public const int MaxLength = 500;
 
+    /// <summary>
+    /// Upper bound of the first sentence of a description, which is what a listing shows: a map line and
+    /// a record of an outline are one line each, and a full description would cost a page of them.
+    /// </summary>
+    public const int MaxSentence = 200;
+
     /// <summary>The text of <c>&lt;summary&gt;</c>: the one sentence that answers "what is this".</summary>
     public string Summary { get; set; } = string.Empty;
 
@@ -214,6 +220,13 @@ public interface IXmlDocumentation
 
     /// <summary>The name a cref shows in prose: the simple name without generic arity or a parameter list.</summary>
     string DisplayName(string? id);
+
+    /// <summary>
+    /// The first sentence of a rendered description, cut at <see cref="DocumentationInfo.MaxSentence"/>
+    /// and marked with <c>...</c> when it was cut. A listing shows this rather than the whole description:
+    /// one sentence answers "what is this" and keeps one declaration on one line.
+    /// </summary>
+    string Sentence(string documentation);
 }
 
 /// <summary>The documentation parser of the map, shared by every consumer of a map.</summary>
@@ -251,6 +264,20 @@ public sealed class XmlDocumentation : IXmlDocumentation
         var name = _symbolEdges.SimpleNameOf(id!);
         var tick = name.IndexOf('`');
         return tick > 0 ? name.Substring(0, tick) : name;
+    }
+
+    public string Sentence(string documentation)
+    {
+        if (string.IsNullOrEmpty(documentation))
+        {
+            return string.Empty;
+        }
+
+        var end = documentation.IndexOf(". ", StringComparison.Ordinal);
+        var sentence = end > 0 ? documentation.Substring(0, end + 1) : documentation;
+        return sentence.Length <= DocumentationInfo.MaxSentence
+            ? sentence
+            : sentence.Substring(0, DocumentationInfo.MaxSentence - 3) + "...";
     }
 
     private sealed class Reader

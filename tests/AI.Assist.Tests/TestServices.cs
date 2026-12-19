@@ -42,7 +42,7 @@ public sealed class TestServices : IServices
             DiFacts);
         ProjectIndexer = new ProjectIndexer(Compiler, CompilationIndexer);
         MapWriter = new MapWriter(NdJson, Paths, Hashing);
-        Renderer = new MapRenderer(Paths);
+        Renderer = new MapRenderer(Paths, XmlDocumentation);
         Aggregator = new SolutionAggregator(Hashing);
         SnapshotWriter = new SnapshotWriter(NdJson, Paths, Renderer, MapWriter);
         Consistency = new SnapshotConsistency();

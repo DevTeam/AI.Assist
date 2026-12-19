@@ -19,10 +19,12 @@ public sealed class MapRenderer : IMapRenderer
     private const int Reserve = 1200;
 
     private readonly IMapPaths _paths;
+    private readonly IXmlDocumentation _xmlDocumentation;
 
-    public MapRenderer(IMapPaths paths)
+    public MapRenderer(IMapPaths paths, IXmlDocumentation xmlDocumentation)
     {
         _paths = paths;
+        _xmlDocumentation = xmlDocumentation;
     }
 
     public RenderResult Render(SolutionMap map, int budget)
@@ -376,12 +378,7 @@ public sealed class MapRenderer : IMapRenderer
         accessibility == "public" || accessibility == "protected" || accessibility == "protected internal";
 
     /// <summary>The first sentence of a description, so one type keeps one line of the map.</summary>
-    private string Trim(string documentation)
-    {
-        var end = documentation.IndexOf(". ", StringComparison.Ordinal);
-        var sentence = end > 0 ? documentation.Substring(0, end + 1) : documentation;
-        return sentence.Length <= 200 ? sentence : sentence.Substring(0, 197) + "...";
-    }
+    private string Trim(string documentation) => _xmlDocumentation.Sentence(documentation);
 
     /// <summary>
     /// Lists the compositions a container generator reported, project by project: the roots a consumer

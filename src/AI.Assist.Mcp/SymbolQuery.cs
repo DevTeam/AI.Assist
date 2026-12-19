@@ -520,7 +520,8 @@ public sealed class SymbolQuery : ISymbolQuery
             Signature = _services.SymbolFormat.Compact(symbol),
             Span = ToSpan(span),
             Depth = depth,
-            Container = container
+            Container = container,
+            Documentation = DescribeInOneSentence(symbol, model.Compilation)
         });
 
         return id;
@@ -553,7 +554,8 @@ public sealed class SymbolQuery : ISymbolQuery
                 Kind = symbol.Kind,
                 Signature = symbol.Signature,
                 Span = symbol.Span,
-                Depth = 0
+                Depth = 0,
+                Documentation = _services.XmlDocumentation.Sentence(symbol.Documentation)
             });
 
             if (result.Project.Length == 0)
@@ -670,6 +672,13 @@ public sealed class SymbolQuery : ISymbolQuery
         compilation == null
             ? string.Empty
             : _services.DocumentationReader.Read(symbol, compilation, CancellationToken.None).Render();
+
+    /// <summary>
+    /// The first sentence of the comment of a declaration, for an answer that is a list: one sentence
+    /// keeps a declaration on one line, and the whole description is one <c>get_symbol</c> call away.
+    /// </summary>
+    private string DescribeInOneSentence(ISymbol symbol, Compilation compilation) =>
+        _services.XmlDocumentation.Sentence(Describe(symbol, compilation));
 
     /// <summary>
     /// True when a declaration carries <c>[Obsolete]</c>: the same fact the map records as
