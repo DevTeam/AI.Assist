@@ -33,14 +33,21 @@ public sealed class WorkspaceSession : IWorkspaceSession
 
     private int _generation;
 
-    public WorkspaceSession(string root, IServices services, IProjectQuery query)
+    public WorkspaceSession(string root, IServices services, IProjectQuery query, bool mapFallback = true)
     {
         _services = services;
         _query = query;
+        MapFallback = mapFallback;
         Root = _services.Paths.Canonicalize(root);
     }
 
     public string Root { get; }
+
+    /// <summary>
+    /// True when a question the loaded compilations cannot answer may be answered from the map of the last
+    /// build. The server decides it once, on the command line, and every answer of this session obeys it.
+    /// </summary>
+    public bool MapFallback { get; }
 
     /// <summary>
     /// The number of the generation of this session. A load changes what the session holds, so it goes

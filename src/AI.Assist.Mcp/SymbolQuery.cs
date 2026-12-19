@@ -66,7 +66,9 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return FindInMap(query, limit, cursor, inDocumentation);
+            return _session.MapFallback
+                ? FindInMap(query, limit, cursor, inDocumentation)
+                : Refuse(result, "No project of this session is loaded, so no declaration is held. Call session_load first.");
         }
 
         var found = new List<SymbolEntry>();
@@ -129,17 +131,30 @@ public sealed class SymbolQuery : ISymbolQuery
         }
 
         // Not held by a compilation: the map of the last build may still describe it, and a caller
-        // that gets the card should be told which level it came from.
-        foreach (var symbol in _map.Symbols)
+        // that gets the card should be told which level it came from. A server that may not fall back
+        // refuses instead, because a card of older code reads like a card of the code in front of the
+        // reader.
+        if (_session.MapFallback)
         {
-            if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
+            foreach (var symbol in _map.Symbols)
             {
-                result.Symbol = ToInfo(symbol);
-                result.Tier = SessionTiers.Map;
-                result.Reason = "Answered from the map of the last build: the code as it is now is not compiled, so a "
-                                + "signature or a span may have changed. Call session_load to describe the current code.";
-                return Mark(Array.Empty<LoadedProject>(), result);
+                if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
+                {
+                    result.Symbol = ToInfo(symbol);
+                    result.Tier = SessionTiers.Map;
+                    result.Reason = "Answered from the map of the last build: the code as it is now is not compiled, so a "
+                                    + "signature or a span may have changed. Call session_load to describe the current code.";
+                    return Mark(Array.Empty<LoadedProject>(), result);
+                }
             }
+        }
+
+        if (!_session.MapFallback)
+        {
+            return Refuse(
+                result,
+                "No loaded project declares " + id + ", so this session holds no card for it. Search with "
+                + "find_symbol after loading its project.");
         }
 
         result.Tier = SessionTiers.Map;
@@ -160,7 +175,12 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return ReferencesFromMap(id, limit, cursor);
+            return _session.MapFallback
+                ? ReferencesFromMap(id, limit, cursor)
+                : Refuse(
+                    result,
+                    "No project of this session is loaded, so nothing is known about the uses of " + id
+                    + ". Call session_load first.");
         }
 
         var target = Resolve(id, projects);
@@ -287,6 +307,14 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
+            if (!_session.MapFallback)
+            {
+                return Refuse(
+                    result,
+                    "No project of this session is loaded, so no position can be resolved: a binding exists only "
+                    + "in a compilation. Call session_load first.");
+            }
+
             result.Tier = SessionTiers.Map;
             result.Reason = "No project of this session is loaded, so no position can be resolved. A map holds "
                             + "spans and not the syntax they point into: call session_load first.";
@@ -367,7 +395,12 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return OutlineFromMap(result, limit, cursor);
+            return _session.MapFallback
+                ? OutlineFromMap(result, limit, cursor)
+                : Refuse(
+                    result,
+                    "No project of this session is loaded, so no declaration of the file is held. Call "
+                    + "session_load first.");
         }
 
         foreach (var project in projects)
@@ -728,8 +761,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// </summary>
     private T Mark<T>(IReadOnlyList<LoadedProject> projects, T answer)
         where T : IAnswered
-    {
-        answer.Generation = _session.Generation;
+    {        answer.Generation = _session.Generation;
         foreach (var project in projects)
         {
             if (project.IsStale())
@@ -747,6 +779,39 @@ public sealed class SymbolQuery : ISymbolQuery
         }
 
         return answer;
+    }
+
+    /// <summary>
+    /// The sentence a refusal adds to its reason when the server was started without a fallback to the
+    /// map. It names the flag, so a caller that wants the older answer knows how to ask for it again.
+    /// </summary>
+    private const string NoFallback =
+        " This server was started with --no-map-fallback, so it refuses instead of describing the map of "
+        + "the last build, whose code may have changed since.";
+
+    /// <summary>
+    /// An answer that describes nothing, for a question the loaded compilations cannot answer on a server
+    /// that may not fall back to the map. A refusal is a distinct tier and not an empty result: a caller
+    /// that saw no records with no reason would read them as a statement that the code holds none.
+    /// </summary>
+    private T Refuse<T>(T answer, string reason)
+        where T : IAnswered
+    {
+        answer.Tier = SessionTiers.Refused;
+        answer.Reason = reason + NoFallback;
+        return Mark(Array.Empty<LoadedProject>(), answer);
+    }
+
+    /// <summary>
+    /// An answer that names no record and says why, at the level the session could reach. It is not a
+    /// refusal: nothing was described, and the reason says which call would describe it.
+    /// </summary>
+    private T NotFound<T>(T answer, string reason)
+        where T : IAnswered
+    {
+        answer.Tier = SessionTiers.Map;
+        answer.Reason = reason;
+        return Mark(_session.LoadedProjects, answer);
     }
 
     /// <summary>
@@ -1100,18 +1165,19 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No project of this session is loaded, so the family of " + id
-                            + " is unknown. Call session_load first.";
-            return result;
+            return _session.MapFallback
+                ? NotFound(result, "No project of this session is loaded, so the family of " + id
+                                   + " is unknown. Call session_load first.")
+                : Refuse(result, "No project of this session is loaded, so the family of " + id
+                                 + " is unknown. Call session_load first.");
         }
 
         var target = Resolve(id, projects) as INamedTypeSymbol;
         if (target == null)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "The declaration " + id + " is not a type this session holds, so its family is unknown.";
-            return result;
+            return _session.MapFallback
+                ? NotFound(result, "The declaration " + id + " is not a type this session holds, so its family is unknown.")
+                : Refuse(result, "The declaration " + id + " is not a type this session holds, so its family is unknown.");
         }
 
         result.Signature = _services.SymbolFormat.Compact(target);
@@ -1202,10 +1268,11 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No project of this session is loaded, so no diagnostic is known. A map holds "
-                            + "declarations and not their errors: call session_load first.";
-            return result;
+            return _session.MapFallback
+                ? NotFound(result, "No project of this session is loaded, so no diagnostic is known. A map holds "
+                                   + "declarations and not their errors: call session_load first.")
+                : Refuse(result, "No project of this session is loaded, so no diagnostic is known. A map holds "
+                                 + "declarations and not their errors: call session_load first.");
         }
 
         var selected = new List<LoadedProject>();
@@ -1318,19 +1385,21 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No project of this session is loaded, so the impact of " + id
-                            + " is unknown. Call session_load first.";
-            return result;
+            return _session.MapFallback
+                ? NotFound(result, "No project of this session is loaded, so the impact of " + id
+                                   + " is unknown. Call session_load first.")
+                : Refuse(result, "No project of this session is loaded, so the impact of " + id
+                                 + " is unknown. Call session_load first.");
         }
 
         var target = Resolve(id, projects);
         if (target == null)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "The declaration " + id + " belongs to no project this session loaded, so a change to it "
-                            + "reaches nothing this session can see.";
-            return result;
+            return _session.MapFallback
+                ? NotFound(result, "The declaration " + id + " belongs to no project this session loaded, so a change "
+                                   + "to it reaches nothing this session can see.")
+                : Refuse(result, "The declaration " + id + " belongs to no project this session loaded, so a change "
+                                 + "to it reaches nothing this session can see.");
         }
 
         result.Signature = _services.SymbolFormat.Compact(target);

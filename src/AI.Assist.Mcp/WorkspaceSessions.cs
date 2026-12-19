@@ -72,6 +72,13 @@ public sealed class SessionsResult
     public int MaxSessions { get; set; }
 
     /// <summary>
+    /// True when a question the loaded compilations cannot answer may be answered from the map of the last
+    /// build. A server started with <c>--no-map-fallback</c> reports <c>false</c> here, so a caller learns
+    /// the mode from the tool that answers what it may ask about.
+    /// </summary>
+    public bool MapFallback { get; set; }
+
+    /// <summary>
     /// The session a request that names none gets, or an empty string when the server serves several and
     /// a caller has to say which.
     /// </summary>
@@ -193,6 +200,7 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
         var result = new SessionsResult
         {
             MaxSessions = Plan.MaxSessions,
+            MapFallback = Plan.MapFallback,
             DefaultSession = Plan.DefaultId ?? string.Empty
         };
 
@@ -304,7 +312,7 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
     /// </summary>
     private SessionLease Open(SessionRoot root)
     {
-        var session = new WorkspaceSession(root.Root, _services, _query);
+        var session = new WorkspaceSession(root.Root, _services, _query, Plan.MapFallback);
 
         // The plans of changes belong to one directory: a plan made from the code of one session must
         // not be applied by the tool of another, even when both were started by the same command.

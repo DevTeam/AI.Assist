@@ -51,7 +51,7 @@ public sealed class SessionPlan
     /// </summary>
     public const int DefaultMaxSessions = 32;
 
-    public SessionPlan(IReadOnlyList<SessionRoot> roots, int maxSessions)
+    public SessionPlan(IReadOnlyList<SessionRoot> roots, int maxSessions, bool mapFallback = true)
     {
         if (roots.Count == 0)
         {
@@ -60,6 +60,7 @@ public sealed class SessionPlan
 
         Roots = roots;
         MaxSessions = maxSessions < 1 ? DefaultMaxSessions : maxSessions;
+        MapFallback = mapFallback;
     }
 
     public IReadOnlyList<SessionRoot> Roots { get; }
@@ -68,21 +69,28 @@ public sealed class SessionPlan
     public int MaxSessions { get; }
 
     /// <summary>
+    /// True when a question that the loaded compilations cannot answer may be answered from the map the
+    /// last build wrote. A person who started the server with <c>--no-map-fallback</c> turns it off, and
+    /// then an answer says that it is refused instead of describing older code as if it were current.
+    /// </summary>
+    public bool MapFallback { get; }
+
+    /// <summary>
     /// The session of a request that names none: the only one, or nothing when the server serves several
     /// and a caller has to say which.
     /// </summary>
     public string? DefaultId => Roots.Count == 1 ? Roots[0].Id : null;
 
     /// <summary>A plan of one directory, which is what a server started for one repository used to be.</summary>
-    public static SessionPlan Single(string root, bool mayWrite) =>
-        new([new SessionRoot(Name(root), root, mayWrite)], DefaultMaxSessions);
+    public static SessionPlan Single(string root, bool mayWrite, bool mapFallback = true) =>
+        new([new SessionRoot(Name(root), root, mayWrite)], DefaultMaxSessions, mapFallback);
 
     /// <summary>
     /// The plan of the directories a command line named. The order is the order they were given in, the
     /// id of a directory is its own name, and a repeated directory is one entry whose permission is the
     /// wider of the two: naming a directory twice cannot deny it a right it was given.
     /// </summary>
-    public static SessionPlan Of(IReadOnlyList<(string Root, bool MayWrite)> roots, int maxSessions)
+    public static SessionPlan Of(IReadOnlyList<(string Root, bool MayWrite)> roots, int maxSessions, bool mapFallback = true)
     {
         var ordered = new List<SessionRoot>();
         foreach (var (root, mayWrite) in roots)
@@ -110,7 +118,7 @@ public sealed class SessionPlan
             ordered.Add(new SessionRoot(Unique(ordered, Name(root)), root, mayWrite));
         }
 
-        return new SessionPlan(ordered, maxSessions);
+        return new SessionPlan(ordered, maxSessions, mapFallback);
     }
 
     /// <summary>The name of a directory, which is the id a caller passes and reads in an answer.</summary>

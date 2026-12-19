@@ -57,7 +57,7 @@ public sealed class ChangeQuery : IChangeQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            preview.Tier = SessionTiers.Map;
+            preview.Tier = _session.MapFallback ? SessionTiers.Map : SessionTiers.Refused;
             preview.Reason = "No project of this session is loaded, so the names of " + preview.Id + " are unknown. "
                              + "A rename needs the bound code: call session_load first.";
             return Finish(preview, projects);
@@ -66,7 +66,7 @@ public sealed class ChangeQuery : IChangeQuery
         var card = _symbols.Get(preview.Id);
         if (card.Symbol == null)
         {
-            preview.Tier = SessionTiers.Map;
+            preview.Tier = _session.MapFallback ? SessionTiers.Map : SessionTiers.Refused;
             preview.Reason = card.Reason.Length > 0
                 ? card.Reason
                 : "No declaration with the id " + preview.Id + " is held by this session.";

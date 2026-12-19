@@ -1724,12 +1724,19 @@ public sealed class RoslynQuery : IRoslynQuery
         _ => value.ToString() ?? string.Empty
     };
 
-    /// <summary>An answer that carries a reason and no record, stamped like every other answer.</summary>
+    /// <summary>
+    /// An answer that carries a reason and no record, stamped like every other answer. A server that may
+    /// not fall back to the map refuses such a question outright: the answer says that nothing was
+    /// described instead of naming the level below the compilation.
+    /// </summary>
     private T Explain<T>(T answer, string reason, IReadOnlyList<LoadedProject> projects)
         where T : IAnswered
     {
-        answer.Tier = SessionTiers.Map;
-        answer.Reason = reason;
+        answer.Tier = _session.MapFallback ? SessionTiers.Map : SessionTiers.Refused;
+        answer.Reason = _session.MapFallback
+            ? reason
+            : reason + " This server was started with --no-map-fallback, so it refuses instead of describing "
+                       + "the map of the last build.";
         return Mark(projects, answer);
     }
 

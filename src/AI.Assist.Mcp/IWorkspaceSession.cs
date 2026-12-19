@@ -18,6 +18,12 @@ public interface IWorkspaceSession
     string Root { get; }
 
     /// <summary>
+    /// True when a question the loaded compilations cannot answer may be answered from the map of the last
+    /// build. It is the decision of the person who started the server and never a setting of a request.
+    /// </summary>
+    bool MapFallback { get; }
+
+    /// <summary>
     /// Loads the compilation of one project, or of every project the directory holds when the name is
     /// empty, and reports how many declarations each of them binds.
     /// </summary>

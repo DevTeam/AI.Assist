@@ -79,6 +79,12 @@ A session answers with the same contract as the map: the same documentation id, 
 and the same span, so an answer and a line of `symbols.ndjson` can be compared without translating
 one into the other.
 
+By default a question the loaded compilations cannot answer is answered from the map of the last
+build, and the answer says `tier: map` together with the call that would compute it. Starting the
+server with `--no-map-fallback` turns that off: such a question is refused with `tier: refused` and a
+reason that names the flag, so a caller can tell a refusal from an empty result. `sessions_list`
+reports the mode as `mapFallback`.
+
 | Tool | Arguments | What it answers |
 |---|---|---|
 | `sessions_list` | — | the directories this server serves, their ids, whether each may be changed, and which sessions are open |
@@ -150,7 +156,8 @@ continue it with the cursor instead of asking for more records.
 
 - **A declaration outside the loaded projects.** `find_references` says its uses are unknown rather
   than reporting none, and `get_symbol` answers from the map with `tier: map` and a reason. Neither is
-  a statement that nothing uses the declaration.
+  a statement that nothing uses the declaration. A server started with `--no-map-fallback` refuses
+  instead, with `tier: refused`.
 - **A rule of an analyzer or a member of a source generator.** `diagnostics` runs the compiler alone, so
   a clean answer is not a project without warnings.
 - **A use found by reflection**, and a project that was not loaded: `impact` covers the loaded projects

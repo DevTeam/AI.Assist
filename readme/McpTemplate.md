@@ -44,6 +44,9 @@ dotnet ai-assist mcp --root C:\src\A --writable-root C:\src\B --max-sessions 8 -
   `--root` writable and is refused beside several, because it does not say which of them it is about.
 - `--max-sessions <count>` is how many sessions stay open at once, 32 by default; past that number the
   least recently used one is dropped and compiled again on its next call.
+- `--no-map-fallback` refuses a question the loaded compilations cannot answer instead of answering
+  it from the map of the last build. Such an answer carries `tier: refused` and a reason naming the
+  flag, so a caller can tell a refusal from an empty result.
 - `--budget <characters>` bounds the text of one answer, 12000 by default.
 
 Each directory becomes a session named after its repository, and `sessions_list` reports the ids to

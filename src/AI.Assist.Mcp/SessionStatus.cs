@@ -61,4 +61,11 @@ public static class SessionTiers
 
     /// <summary>Read from a compilation this process holds, so the answer describes unsaved code.</summary>
     public const string Compilation = "compilation";
+
+    /// <summary>
+    /// Nothing was answered. A server that was started without a fallback to the map reports this instead
+    /// of describing older code: the answer names what is missing and what would make it answer, and the
+    /// caller can tell a refusal from an empty result.
+    /// </summary>
+    public const string Refused = "refused";
 }
