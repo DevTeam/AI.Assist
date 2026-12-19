@@ -306,11 +306,27 @@ public sealed class MsBuild : IMsBuild
         // Both streams are read before the wait, because a full pipe blocks the process that writes it.
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(TimeoutMs))
+
+        // The wait is sliced so a request that a caller cancels stops the build instead of holding it for
+        // the whole timeout: a build of a solution can take minutes, and the answer of a cancelled call
+        // is that nobody is waiting for it any more.
+        var waited = 0;
+        while (!process.WaitForExit(WaitSliceMs))
         {
-            process.Kill(entireProcessTree: true);
-            error = "the build did not answer within " + (TimeoutMs / 1000).ToString(CultureInfo.InvariantCulture) + " s";
-            return 1;
+            waited += WaitSliceMs;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                process.Kill(entireProcessTree: true);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (waited >= TimeoutMs)
+            {
+                process.Kill(entireProcessTree: true);
+                error = "the build did not answer within "
+                        + (TimeoutMs / 1000).ToString(CultureInfo.InvariantCulture) + " s";
+                return 1;
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -359,6 +375,12 @@ public sealed class MsBuild : IMsBuild
             }
         }
     }
+
+    /// <summary>
+    /// How long one wait on the process lasts. The build is checked for a cancelled request between the
+    /// slices, so a caller that gave up is answered in this time and not after the whole timeout.
+    /// </summary>
+    private const int WaitSliceMs = 250;
 
     /// <summary>
     /// A design-time build of one project answers in seconds; a query that has not answered in two

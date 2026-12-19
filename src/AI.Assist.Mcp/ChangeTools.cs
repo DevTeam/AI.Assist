@@ -1,6 +1,7 @@
 using System;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -30,19 +31,29 @@ public sealed class ChangeTools
     public McpServerTool[] Create() => [RenameTool(), FormatTool(), AddUsingTool(), ApplyTool()];
 
     /// <summary>A preview of a rename, which writes nothing.</summary>
-    public CallToolResult Rename(string id, string newName, string? session = null) =>
-        Answer(() => _sessions.Get(session).Changes.Rename(id ?? string.Empty, newName ?? string.Empty));
+    public CallToolResult Rename(
+        string id,
+        string newName,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Changes.Rename(id ?? string.Empty, newName ?? string.Empty, cancellationToken));
 
     /// <summary>A preview of a format, which writes nothing.</summary>
-    public CallToolResult Format(string file, string? session = null) =>
-        Answer(() => _sessions.Get(session).Changes.Format(file ?? string.Empty));
+    public CallToolResult Format(string file, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Changes.Format(file ?? string.Empty, cancellationToken));
 
     /// <summary>A preview of a using directive, which writes nothing.</summary>
-    public CallToolResult AddUsing(string file, string @namespace, string? session = null) =>
-        Answer(() => _sessions.Get(session).Changes.AddUsing(file ?? string.Empty, @namespace ?? string.Empty));
+    public CallToolResult AddUsing(
+        string file,
+        string @namespace,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Changes.AddUsing(file ?? string.Empty, @namespace ?? string.Empty, cancellationToken));
 
     /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
-    public CallToolResult Apply(string planId, string? session = null) =>
+    public CallToolResult Apply(string planId, string? session = null, CancellationToken cancellationToken = default) =>
         Answer(() =>
         {
             var lease = _sessions.Get(session);

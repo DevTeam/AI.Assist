@@ -30,47 +30,47 @@ public interface IRoslynQuery
     /// What the compiler binds at a 1-based position of a file: the symbol, the candidates it refused,
     /// the alias of a name and the constant of an expression.
     /// </summary>
-    ResolveResult Resolve(string file, int line, int column);
+    ResolveResult Resolve(string file, int line, int column, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The problems of one file, over <paramref name="text"/> when a caller supplies it and over the
     /// file on disk otherwise. It writes nothing: the text is parsed and substituted into the
     /// compilation the session holds.
     /// </summary>
-    CheckResult Check(string file, string? text);
+    CheckResult Check(string file, string? text, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The type of the expression at a 1-based position and the conversion its context applies: what
     /// <c>var</c> stands for, what a lambda became, which implicit conversion an argument went through.
     /// </summary>
-    TypeResult Type(string file, int line, int column);
+    TypeResult Type(string file, int line, int column, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The members a type declares, across every file of a partial type, in the shape of the map.
     /// </summary>
-    MembersResult Members(string id, int limit, string? cursor = null);
+    MembersResult Members(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// What the statements of a range read, write and capture, and how the range leaves the flow of the
     /// method that holds it.
     /// </summary>
-    DataFlowResult DataFlow(string file, int startLine, int endLine);
+    DataFlowResult DataFlow(string file, int startLine, int endLine, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The using directives of a file, the names it uses without importing the namespace that declares
     /// them, and the namespaces that would make each of them bind.
     /// </summary>
-    UsingsResult Usings(string file);
+    UsingsResult Usings(string file, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The calls the body of one member makes, followed to <paramref name="depth"/> edges.
     /// </summary>
-    CallGraphResult CallGraph(string id, int depth);
+    CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// What implements and what overrides one declaration, from the symbol table of the compilation.
     /// </summary>
-    OverridesResult Overrides(string id);
+    OverridesResult Overrides(string id, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The semantic questions of one session, asked of the compilations it holds.</summary>
@@ -89,8 +89,9 @@ public sealed class RoslynQuery : IRoslynQuery
         _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
     }
 
-    public ResolveResult Resolve(string file, int line, int column)
+    public ResolveResult Resolve(string file, int line, int column, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new ResolveResult
         {
             Root = _session.Root,
@@ -167,8 +168,9 @@ public sealed class RoslynQuery : IRoslynQuery
         return Mark(projects, result);
     }
 
-    public CheckResult Check(string file, string? text)
+    public CheckResult Check(string file, string? text, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new CheckResult
         {
             Root = _session.Root,
@@ -213,7 +215,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 var model = checkedCompilation.GetSemanticModel(checkedTree);
                 var found = new List<DiagnosticItem>();
                 var errors = 0;
-                foreach (var diagnostic in model.GetDiagnostics(cancellationToken: CancellationToken.None))
+                foreach (var diagnostic in model.GetDiagnostics(cancellationToken: cancellationToken))
                 {
                     if (diagnostic.Severity == DiagnosticSeverity.Hidden)
                     {
@@ -247,8 +249,9 @@ public sealed class RoslynQuery : IRoslynQuery
             projects);
     }
 
-    public TypeResult Type(string file, int line, int column)
+    public TypeResult Type(string file, int line, int column, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new TypeResult
         {
             Root = _session.Root,
@@ -327,8 +330,9 @@ public sealed class RoslynQuery : IRoslynQuery
         return Mark(projects, result);
     }
 
-    public MembersResult Members(string id, int limit, string? cursor = null)
+    public MembersResult Members(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new MembersResult
         {
             Root = _session.Root,
@@ -406,7 +410,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 IsOverride = member.IsOverride,
                 IsObsolete = HasObsolete(member),
                 Documentation = _services.XmlDocumentation.Sentence(
-                    _services.DocumentationReader.Read(member, project.Compilation, CancellationToken.None).Render())
+                    _services.DocumentationReader.Read(member, project.Compilation, cancellationToken).Render())
             });
         }
 
@@ -431,8 +435,9 @@ public sealed class RoslynQuery : IRoslynQuery
             (answer, page) => answer.Members = page.Cast<MemberEntry>().ToArray());
     }
 
-    public DataFlowResult DataFlow(string file, int startLine, int endLine)
+    public DataFlowResult DataFlow(string file, int startLine, int endLine, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new DataFlowResult
         {
             Root = _session.Root,
@@ -851,8 +856,9 @@ public sealed class RoslynQuery : IRoslynQuery
         + "-" + (span.EndLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)
         + ":" + (span.EndLinePosition.Character + 1).ToString(CultureInfo.InvariantCulture);
 
-    public UsingsResult Usings(string file)
+    public UsingsResult Usings(string file, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new UsingsResult
         {
             Root = _session.Root,
@@ -899,7 +905,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var model = compilation.GetSemanticModel(tree);
         var unnecessary = new List<UsingEntry>();
         var unresolved = new List<UnresolvedName>();
-        foreach (var diagnostic in model.GetDiagnostics(cancellationToken: CancellationToken.None))
+        foreach (var diagnostic in model.GetDiagnostics(cancellationToken: cancellationToken))
         {
             var id = diagnostic.Id;
             if (id == "CS8019")
@@ -913,7 +919,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 continue;
             }
 
-            unresolved.Add(UnresolvedOf(diagnostic, compilation, tree, baseDirectory));
+            unresolved.Add(UnresolvedOf(diagnostic, compilation, tree, baseDirectory, cancellationToken));
         }
 
         result.Unnecessary = unnecessary.ToArray();
@@ -956,7 +962,8 @@ public sealed class RoslynQuery : IRoslynQuery
         Diagnostic diagnostic,
         CSharpCompilation compilation,
         SyntaxTree tree,
-        string baseDirectory)
+        string baseDirectory,
+        CancellationToken cancellationToken)
     {
         var name = Text(diagnostic, tree);
         var line = diagnostic.Location.GetLineSpan().StartLinePosition.Line;
@@ -976,7 +983,7 @@ public sealed class RoslynQuery : IRoslynQuery
             return result;
         }
 
-        var before = Unbound(compilation, tree, name);
+        var before = Unbound(compilation, tree, name, cancellationToken);
         foreach (var type in Types(compilation, name))
         {
             var space = _services.SymbolFormat.NamespaceOf(type);
@@ -989,7 +996,7 @@ public sealed class RoslynQuery : IRoslynQuery
             {
                 Namespace = space,
                 Type = _services.SymbolFormat.Compact(type),
-                Resolves = Proves(compilation, tree, space, name, before)
+                Resolves = Proves(compilation, tree, space, name, before, cancellationToken)
             });
 
             // A name of a common word lives in many namespaces, and proving every one of them recompiles
@@ -1015,7 +1022,13 @@ public sealed class RoslynQuery : IRoslynQuery
     /// True when importing a namespace makes the compiler stop reporting a name. The tree is rebuilt with
     /// the directive added, which is what a preview would write: the suggestion is proved and not guessed.
     /// </summary>
-    private static bool Proves(CSharpCompilation compilation, SyntaxTree tree, string space, string name, int before)
+    private static bool Proves(
+        CSharpCompilation compilation,
+        SyntaxTree tree,
+        string space,
+        string name,
+        int before,
+        CancellationToken cancellationToken)
     {
         if (tree.GetRoot() is not CompilationUnitSyntax unit)
         {
@@ -1025,15 +1038,15 @@ public sealed class RoslynQuery : IRoslynQuery
         var directive = SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(space));
         var updated = unit.AddUsings(directive);
         var replaced = compilation.ReplaceSyntaxTree(tree, updated.SyntaxTree);
-        return Unbound(replaced, updated.SyntaxTree, name) < before;
+        return Unbound(replaced, updated.SyntaxTree, name, cancellationToken) < before;
     }
 
     /// <summary>How many times the compiler reports a name as unbound in one tree.</summary>
-    private static int Unbound(Compilation compilation, SyntaxTree tree, string name)
+    private static int Unbound(Compilation compilation, SyntaxTree tree, string name, CancellationToken cancellationToken)
     {
         var count = 0;
         foreach (var diagnostic in compilation.GetSemanticModel(tree)
-                     .GetDiagnostics(cancellationToken: CancellationToken.None))
+                     .GetDiagnostics(cancellationToken: cancellationToken))
         {
             if (diagnostic.Id is "CS0246" or "CS0103"
                 && diagnostic.GetMessage(CultureInfo.InvariantCulture).Contains(name, StringComparison.Ordinal))
@@ -1119,8 +1132,9 @@ public sealed class RoslynQuery : IRoslynQuery
         return false;
     }
 
-    public CallGraphResult CallGraph(string id, int depth)
+    public CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new CallGraphResult
         {
             Root = _session.Root,
@@ -1203,8 +1217,9 @@ public sealed class RoslynQuery : IRoslynQuery
         return Mark(projects, result);
     }
 
-    public OverridesResult Overrides(string id)
+    public OverridesResult Overrides(string id, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new OverridesResult
         {
             Root = _session.Root,

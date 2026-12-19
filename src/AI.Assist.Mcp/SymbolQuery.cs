@@ -43,7 +43,12 @@ public sealed class SymbolQuery : ISymbolQuery
         _budget = budget ?? new ResponseBudget(ResponseBudget.Default);
     }
 
-    public SymbolSearchResult Find(string query, int limit, string? cursor = null, bool inDocumentation = false)
+    public SymbolSearchResult Find(
+        string query,
+        int limit,
+        string? cursor = null,
+        bool inDocumentation = false,
+        CancellationToken cancellationToken = default)
     {
         var result = new SymbolSearchResult
         {
@@ -61,7 +66,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var searched = new List<string>();
         foreach (var project in projects)
         {
-            var index = IndexOf(project);
+            var index = IndexOf(project, cancellationToken);
             if (index == null)
             {
                 continue;
@@ -89,7 +94,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 (answer, page) => answer.Symbols = page.Cast<SymbolInfo>().ToArray()));
     }
 
-    public SymbolCardResult Get(string id)
+    public SymbolCardResult Get(string id, CancellationToken cancellationToken = default)
     {
         var result = new SymbolCardResult
         {
@@ -100,7 +105,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         foreach (var project in projects)
         {
-            var index = IndexOf(project);
+            var index = IndexOf(project, cancellationToken);
             if (index == null)
             {
                 continue;
@@ -136,7 +141,7 @@ public sealed class SymbolQuery : ISymbolQuery
         return Mark(projects, result);
     }
 
-    public ReferenceResult References(string id, int limit, string? cursor = null)
+    public ReferenceResult References(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default)
     {
         var result = new ReferenceResult
         {
@@ -263,7 +268,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// member that contains it is reported beside it: a caller with a caret in a method body wants the
     /// method, and a caller on a call inside it wants the call.
     /// </summary>
-    public SymbolCardResult At(string file, int line, int column)
+    public SymbolCardResult At(string file, int line, int column, CancellationToken cancellationToken = default)
     {
         var result = new SymbolCardResult
         {
@@ -320,8 +325,8 @@ public sealed class SymbolQuery : ISymbolQuery
 
                 var member = Declaration(node, model);
                 var enclosing = member == null ? null : Enclosing(member, model);
-                result.Symbol = member == null ? null : ToCard(member, project);
-                result.Enclosing = enclosing == null ? null : ToCard(enclosing, project);
+                result.Symbol = member == null ? null : ToCard(member, project, cancellationToken);
+                result.Enclosing = enclosing == null ? null : ToCard(enclosing, project, cancellationToken);
 
                 if (member == null)
                 {
@@ -343,7 +348,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// compiled and not the map, so every part of a <c>partial</c> type is listed in the file that
     /// holds it, and the depth of a member is the shape of the file a reader is about to open.
     /// </summary>
-    public OutlineResult Outline(string file, int limit, string? cursor = null)
+    public OutlineResult Outline(string file, int limit, string? cursor = null, CancellationToken cancellationToken = default)
     {
         var result = new OutlineResult
         {
@@ -377,7 +382,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 var root = tree.GetRoot();
                 if (root is CompilationUnitSyntax unit)
                 {
-                    Members(unit.Members, model, baseDirectory, project, 0, string.Empty, entries);
+                    Members(unit.Members, model, baseDirectory, project, 0, string.Empty, entries, cancellationToken);
                 }
 
                 result.Count = entries.Count;
@@ -408,13 +413,14 @@ public sealed class SymbolQuery : ISymbolQuery
         LoadedProject project,
         int depth,
         string container,
-        List<OutlineEntry> entries)
+        List<OutlineEntry> entries,
+        CancellationToken cancellationToken)
     {
         foreach (var member in members)
         {
             if (member is BaseNamespaceDeclarationSyntax @namespace)
             {
-                Members(@namespace.Members, model, baseDirectory, project, depth, container, entries);
+                Members(@namespace.Members, model, baseDirectory, project, depth, container, entries, cancellationToken);
                 continue;
             }
 
@@ -424,7 +430,9 @@ public sealed class SymbolQuery : ISymbolQuery
             {
                 foreach (var variable in field.Declaration.Variables)
                 {
-                    Add(model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries);
+                    Add(
+                        model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries,
+                        cancellationToken);
                 }
 
                 continue;
@@ -434,24 +442,28 @@ public sealed class SymbolQuery : ISymbolQuery
             {
                 foreach (var variable in eventField.Declaration.Variables)
                 {
-                    Add(model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries);
+                    Add(
+                        model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries,
+                        cancellationToken);
                 }
 
                 continue;
             }
 
             var symbol = model.GetDeclaredSymbol(member);
-            var identity = Add(symbol, model, baseDirectory, project, depth, container, entries);
+            var identity = Add(symbol, model, baseDirectory, project, depth, container, entries, cancellationToken);
 
             if (member is TypeDeclarationSyntax type)
             {
-                Members(type.Members, model, baseDirectory, project, depth + 1, identity, entries);
+                Members(type.Members, model, baseDirectory, project, depth + 1, identity, entries, cancellationToken);
             }
             else if (member is EnumDeclarationSyntax @enum)
             {
                 foreach (var value in @enum.Members)
                 {
-                    Add(model.GetDeclaredSymbol(value), model, baseDirectory, project, depth + 1, identity, entries);
+                    Add(
+                        model.GetDeclaredSymbol(value), model, baseDirectory, project, depth + 1, identity, entries,
+                        cancellationToken);
                 }
             }
         }
@@ -469,7 +481,8 @@ public sealed class SymbolQuery : ISymbolQuery
         LoadedProject project,
         int depth,
         string container,
-        List<OutlineEntry> entries)
+        List<OutlineEntry> entries,
+        CancellationToken cancellationToken)
     {
         if (symbol == null)
         {
@@ -521,7 +534,7 @@ public sealed class SymbolQuery : ISymbolQuery
             Span = ToSpan(span),
             Depth = depth,
             Container = container,
-            Documentation = DescribeInOneSentence(symbol, model.Compilation)
+            Documentation = DescribeInOneSentence(symbol, model.Compilation, cancellationToken)
         });
 
         return id;
@@ -625,7 +638,7 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>One declaration as a card, in the shape of the map.</summary>
-    public SymbolInfo ToCard(ISymbol symbol, LoadedProject project)
+    public SymbolInfo ToCard(ISymbol symbol, LoadedProject project, CancellationToken cancellationToken = default)
     {
         var info = new SymbolInfo
         {
@@ -636,7 +649,7 @@ public sealed class SymbolQuery : ISymbolQuery
             Signature = _services.SymbolFormat.Compact(symbol),
             Accessibility = _services.SymbolFormat.AccessibilityOf(symbol.DeclaredAccessibility),
             Project = project.Project,
-            Documentation = Describe(symbol, project.Compilation),
+            Documentation = Describe(symbol, project.Compilation, cancellationToken),
             IsObsolete = IsObsolete(symbol)
         };
 
@@ -668,17 +681,19 @@ public sealed class SymbolQuery : ISymbolQuery
     /// not from the map: the card answers a question about the code as it is now, and an
     /// <c>inheritdoc</c> of an override is resolved exactly as the map resolves it.
     /// </summary>
-    private string Describe(ISymbol symbol, Compilation? compilation) =>
+    private string Describe(ISymbol symbol, Compilation? compilation, CancellationToken cancellationToken) =>
         compilation == null
             ? string.Empty
-            : _services.DocumentationReader.Read(symbol, compilation, CancellationToken.None).Render();
+            : _services.DocumentationReader.Read(symbol, compilation, cancellationToken).Render();
 
     /// <summary>
     /// The first sentence of the comment of a declaration, for an answer that is a list: one sentence
     /// keeps a declaration on one line, and the whole description is one <c>get_symbol</c> call away.
     /// </summary>
-    private string DescribeInOneSentence(ISymbol symbol, Compilation? compilation) =>
-        compilation == null ? string.Empty : _services.XmlDocumentation.Sentence(Describe(symbol, compilation));
+    private string DescribeInOneSentence(ISymbol symbol, Compilation? compilation, CancellationToken cancellationToken) =>
+        compilation == null
+            ? string.Empty
+            : _services.XmlDocumentation.Sentence(Describe(symbol, compilation, cancellationToken));
 
     /// <summary>
     /// True when a declaration carries <c>[Obsolete]</c>: the same fact the map records as
@@ -756,7 +771,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// compiled, so a rename built from them replaces the name and nothing that merely looks like it.
     /// One name is reported once even when several projects compile the same file.
     /// </summary>
-    public IReadOnlyList<NameOccurrence> Names(string id)
+    public IReadOnlyList<NameOccurrence> Names(string id, CancellationToken cancellationToken = default)
     {
         var found = new List<NameOccurrence>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -1031,7 +1046,7 @@ public sealed class SymbolQuery : ISymbolQuery
         return result;
     }
 
-    private IndexResult? IndexOf(LoadedProject project)
+    private IndexResult? IndexOf(LoadedProject project, CancellationToken cancellationToken)
     {
         if (project.Compilation == null || project.Request == null)
         {
@@ -1051,7 +1066,7 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
-        var index = _services.ProjectIndexer.Index(project.Compilation, project.Request, CancellationToken.None);
+        var index = _services.ProjectIndexer.Index(project.Compilation, project.Request, cancellationToken);
 
         lock (_gate)
         {
@@ -1066,7 +1081,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// gets what it would write as <c>Derived : Middle : Base</c>; derived types are searched in the
     /// compilations this session holds, because a type outside them is not something a session can see.
     /// </summary>
-    public HierarchyResult Hierarchy(string id, int limit, string? cursor = null)
+    public HierarchyResult Hierarchy(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default)
     {
         var result = new HierarchyResult
         {
@@ -1094,13 +1109,13 @@ public sealed class SymbolQuery : ISymbolQuery
 
         result.Signature = _services.SymbolFormat.Compact(target);
         result.Kind = _services.SymbolFormat.KindOf(target);
-        result.Documentation = DescribeInOneSentence(target, DeclaringCompilation(target, projects));
+        result.Documentation = DescribeInOneSentence(target, DeclaringCompilation(target, projects), cancellationToken);
 
         var bases = new List<HierarchyEntry>();
         var current = target.BaseType;
         while (current != null && current.SpecialType != SpecialType.System_Object)
         {
-            bases.Add(EntryOf(current, projects));
+            bases.Add(EntryOf(current, projects, cancellationToken));
             current = current.BaseType;
         }
 
@@ -1109,7 +1124,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var interfaces = new List<HierarchyEntry>();
         foreach (var @interface in target.AllInterfaces)
         {
-            interfaces.Add(EntryOf(@interface, projects));
+            interfaces.Add(EntryOf(@interface, projects, cancellationToken));
         }
 
         interfaces.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
@@ -1131,7 +1146,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
                     if (Extends(symbol, target))
                     {
-                        derived.Add(EntryOf(symbol, project.Compilation));
+                        derived.Add(EntryOf(symbol, project.Compilation, cancellationToken));
                     }
                 }
             }
@@ -1168,7 +1183,8 @@ public sealed class SymbolQuery : ISymbolQuery
         string? cursor = null,
         string? severity = null,
         string? id = null,
-        string? file = null)
+        string? file = null,
+        CancellationToken cancellationToken = default)
     {
         var result = new DiagnosticsResult
         {
@@ -1208,7 +1224,7 @@ public sealed class SymbolQuery : ISymbolQuery
         foreach (var loaded in selected)
         {
             names.Add(loaded.Project);
-            foreach (var diagnostic in loaded.Compilation!.GetDiagnostics())
+            foreach (var diagnostic in loaded.Compilation!.GetDiagnostics(cancellationToken))
             {
                 if (diagnostic.Severity == DiagnosticSeverity.Hidden)
                 {
@@ -1283,7 +1299,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// reference the build reported, so the answer follows the same graph the compiler follows; the
     /// uses inside each project are the places a caller would have to read before changing it.
     /// </summary>
-    public ImpactResult Impact(string id, int limit, string? cursor = null)
+    public ImpactResult Impact(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default)
     {
         var result = new ImpactResult
         {
@@ -1580,11 +1596,14 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>One type as an answer to a client describes it.</summary>
-    private HierarchyEntry EntryOf(INamedTypeSymbol symbol, IReadOnlyList<LoadedProject> projects) =>
-        EntryOf(symbol, DeclaringCompilation(symbol, projects));
+    private HierarchyEntry EntryOf(
+        INamedTypeSymbol symbol,
+        IReadOnlyList<LoadedProject> projects,
+        CancellationToken cancellationToken) =>
+        EntryOf(symbol, DeclaringCompilation(symbol, projects), cancellationToken);
 
     /// <summary>One type as an answer to a client describes it.</summary>
-    private HierarchyEntry EntryOf(INamedTypeSymbol symbol, Compilation? compilation)
+    private HierarchyEntry EntryOf(INamedTypeSymbol symbol, Compilation? compilation, CancellationToken cancellationToken)
     {
         var entry = new HierarchyEntry
         {
@@ -1593,7 +1612,7 @@ public sealed class SymbolQuery : ISymbolQuery
             Kind = _services.SymbolFormat.KindOf(symbol),
             Signature = _services.SymbolFormat.Compact(symbol),
             Project = symbol.ContainingAssembly?.Name ?? string.Empty,
-            Documentation = DescribeInOneSentence(symbol, compilation)
+            Documentation = DescribeInOneSentence(symbol, compilation, cancellationToken)
         };
 
         var location = symbol.Locations.FirstOrDefault(location => location.IsInSource);

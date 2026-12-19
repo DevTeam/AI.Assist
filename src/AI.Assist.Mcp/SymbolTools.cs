@@ -1,6 +1,7 @@
 using System;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -151,8 +152,11 @@ public sealed class SymbolTools
         int limit = DefaultLimit,
         string? cursor = null,
         string? session = null,
-        bool inDocumentation = false) =>
-        Answer(() => _sessions.Get(session).Symbols.Find(query ?? string.Empty, Limit(limit), cursor, inDocumentation));
+        bool inDocumentation = false,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Symbols.Find(query ?? string.Empty, Limit(limit), cursor, inDocumentation,
+                cancellationToken));
 
     private McpServerTool HierarchyTool() => McpServerTool.Create(
         Hierarchy,
@@ -182,22 +186,36 @@ public sealed class SymbolTools
         string? severity = null,
         string? id = null,
         string? file = null,
-        string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file));
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file,
+                cancellationToken));
 
     /// <summary>What a change to one declaration reaches.</summary>
-    public CallToolResult Impact(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Impact(id ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult Impact(
+        string id,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Symbols.Impact(id ?? string.Empty, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The declarations of one file, in the order they are written.</summary>
-    public CallToolResult Outline(string file, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Outline(file ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult Outline(
+        string file,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Symbols.Outline(file ?? string.Empty, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The card of one declaration, with the provenance of the answer.</summary>
-    public CallToolResult Get(string id, string? session = null) =>
+    public CallToolResult Get(string id, string? session = null, CancellationToken cancellationToken = default) =>
         Answer(() =>
         {
-            var card = _sessions.Get(session).Symbols.Get(id ?? string.Empty);
+            var card = _sessions.Get(session).Symbols.Get(id ?? string.Empty, cancellationToken);
             return card.Symbol != null
                 ? card
                 : throw new InvalidOperationException(
@@ -206,16 +224,33 @@ public sealed class SymbolTools
         });
 
     /// <summary>The declaration at a position of a file.</summary>
-    public CallToolResult At(string file, int line, int column, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.At(file ?? string.Empty, line, column));
+    public CallToolResult At(
+        string file,
+        int line,
+        int column,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Symbols.At(file ?? string.Empty, line, column, cancellationToken));
 
     /// <summary>The uses of one declaration.</summary>
-    public CallToolResult References(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.References(id ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult References(
+        string id,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Symbols.References(id ?? string.Empty, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The family of one type.</summary>
-    public CallToolResult Hierarchy(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Hierarchy(id ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult Hierarchy(
+        string id,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Symbols.Hierarchy(id ?? string.Empty, Limit(limit), cursor, cancellationToken));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
 

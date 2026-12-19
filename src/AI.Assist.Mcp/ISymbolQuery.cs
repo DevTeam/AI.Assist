@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 
@@ -162,19 +163,24 @@ public interface ISymbolQuery
     /// <paramref name="inDocumentation"/> the comment of a declaration is searched as well, which answers
     /// "which type is about this" rather than "which declaration is named this".
     /// </summary>
-    SymbolSearchResult Find(string query, int limit, string? cursor = null, bool inDocumentation = false);
+    SymbolSearchResult Find(
+        string query,
+        int limit,
+        string? cursor = null,
+        bool inDocumentation = false,
+        CancellationToken cancellationToken = default);
 
     /// <summary>The card of one declaration by documentation id.</summary>
-    SymbolCardResult Get(string id);
+    SymbolCardResult Get(string id, CancellationToken cancellationToken = default);
 
     /// <summary>The places a declaration is used, across the projects the session holds.</summary>
-    ReferenceResult References(string id, int limit, string? cursor = null);
+    ReferenceResult References(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The family of a type: the chain it extends, the interfaces it implements and the types that
     /// extend or implement it, across the projects the session holds.
     /// </summary>
-    HierarchyResult Hierarchy(string id, int limit, string? cursor = null);
+    HierarchyResult Hierarchy(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The problems the compiler reports about the code the session holds. Analyzers are not run: a
@@ -187,34 +193,35 @@ public interface ISymbolQuery
         string? cursor = null,
         string? severity = null,
         string? id = null,
-        string? file = null);
+        string? file = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// What a change to one declaration reaches: the projects that reference the one that declares it,
     /// at any depth, with their uses and whether they are test projects.
     /// </summary>
-    ImpactResult Impact(string id, int limit, string? cursor = null);
+    ImpactResult Impact(string id, int limit, string? cursor = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The declaration at a position: the member the file, line and column point at, and the member
     /// that contains it when the position is in a body. A caller that has a place in a file and no id
     /// is the case this answers.
     /// </summary>
-    SymbolCardResult At(string file, int line, int column);
+    SymbolCardResult At(string file, int line, int column, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The declarations of one file in the order they are written, with how deeply each of them nests
     /// and the type that contains it. It is the question a reader asks before opening a file: what is
     /// in it, and where.
     /// </summary>
-    OutlineResult Outline(string file, int limit, string? cursor = null);
+    OutlineResult Outline(string file, int limit, string? cursor = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Every written form of the name of a declaration, its declarations included, with the offset of
     /// each in its file. This is what a rename has to replace, and it is exact: the offsets come from the
     /// syntax the session compiled, not from a search for the text.
     /// </summary>
-    IReadOnlyList<NameOccurrence> Names(string id);
+    IReadOnlyList<NameOccurrence> Names(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One symbol of a compilation as a card, in the shape of the map. It is public because every answer
@@ -222,7 +229,7 @@ public interface ISymbolQuery
     /// own would be a second idea of what a signature and a span are, and a caller could no longer
     /// compare two answers.
     /// </summary>
-    SymbolInfo ToCard(ISymbol symbol, LoadedProject project);
+    SymbolInfo ToCard(ISymbol symbol, LoadedProject project, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One problem of a compilation as the answer spells it: the same rule id, severity, span and line

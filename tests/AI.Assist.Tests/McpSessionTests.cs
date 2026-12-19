@@ -103,6 +103,15 @@ public class McpSessionTests
 
             tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean().ShouldBeTrue(name);
         }
+
+        // A CancellationToken of a delegate is the cancellation of the request and not an argument of the
+        // tool: a client that saw it in the schema would be asked to send a value it cannot build, and the
+        // request could never be cancelled.
+        foreach (var tool in Tools(answer))
+        {
+            var schema = tool.GetProperty("inputSchema").GetRawText();
+            schema.ShouldNotContain("cancellationToken");
+        }
     }
 
     [Fact]

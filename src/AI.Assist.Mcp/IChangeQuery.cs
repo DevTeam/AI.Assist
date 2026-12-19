@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using AI.Assist.Core;
 
 namespace AI.Assist.Mcp;
@@ -85,20 +86,20 @@ public sealed class ChangeApplied : IAnswered
 public interface IChangeQuery
 {
     /// <summary>A rename of one declaration with an exact list of the names it replaces.</summary>
-    ChangePreview Rename(string id, string newName);
+    ChangePreview Rename(string id, string newName, CancellationToken cancellationToken = default);
 
     /// <summary>A normalization of the whitespace of one file.</summary>
-    ChangePreview Format(string file);
+    ChangePreview Format(string file, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// A plan that adds one using directive to a file. A namespace the file already imports is reported
     /// as no change rather than added twice, and the plan is an ordinary one: it is applied by the same
     /// call and checked the same way.
     /// </summary>
-    ChangePreview AddUsing(string file, string @namespace);
+    ChangePreview AddUsing(string file, string @namespace, CancellationToken cancellationToken = default);
 
     /// <summary>Applies a plan by its identifier, verifying the text it replaces.</summary>
-    ChangeApplied Apply(string planId);
+    ChangeApplied Apply(string planId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// An answer that applies nothing, with the reason and the provenance of every other answer. A tool

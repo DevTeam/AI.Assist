@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -36,7 +37,7 @@ public sealed class ChangeQuery : IChangeQuery
         _plans = plans;
     }
 
-    public ChangePreview Rename(string id, string newName)
+    public ChangePreview Rename(string id, string newName, CancellationToken cancellationToken = default)
     {
         var preview = new ChangePreview
         {
@@ -151,7 +152,7 @@ public sealed class ChangeQuery : IChangeQuery
         return Finish(preview, projects);
     }
 
-    public ChangePreview Format(string file)
+    public ChangePreview Format(string file, CancellationToken cancellationToken = default)
     {
         var preview = new ChangePreview
         {
@@ -209,7 +210,7 @@ public sealed class ChangeQuery : IChangeQuery
         return Finish(preview, _session.LoadedProjects);
     }
 
-    public ChangePreview AddUsing(string file, string @namespace)
+    public ChangePreview AddUsing(string file, string @namespace, CancellationToken cancellationToken = default)
     {
         var preview = new ChangePreview
         {
@@ -300,7 +301,7 @@ public sealed class ChangeQuery : IChangeQuery
         return Finish(preview, _session.LoadedProjects);
     }
 
-    public ChangeApplied Apply(string planId)
+    public ChangeApplied Apply(string planId, CancellationToken cancellationToken = default)
     {
         var applied = new ChangeApplied
         {
@@ -384,7 +385,7 @@ public sealed class ChangeQuery : IChangeQuery
         var reloaded = 0;
         try
         {
-            reloaded = _session.Refresh(Files(plan), System.Threading.CancellationToken.None)
+            reloaded = _session.Refresh(Files(plan), cancellationToken)
                 .Projects.Count(item => item.Loaded);
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)

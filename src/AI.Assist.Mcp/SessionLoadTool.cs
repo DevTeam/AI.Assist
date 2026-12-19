@@ -51,11 +51,14 @@ public sealed class SessionLoadTool
         });
 
     /// <summary>Loads one project by name or file name, or everything when <paramref name="project"/> is absent.</summary>
-    public CallToolResult Load(string? project = null, string? session = null)
+    public CallToolResult Load(
+        string? project = null,
+        string? session = null,
+        CancellationToken cancellationToken = default)
     {
         try
         {
-            var result = _sessions.Get(session).Session.Load(project, CancellationToken.None);
+            var result = _sessions.Get(session).Session.Load(project, cancellationToken);
             var structured = JsonSerializer.SerializeToElement(result, Json);
             return new CallToolResult
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -53,36 +54,65 @@ public sealed class SemanticTools
     ];
 
     /// <summary>The calls the body of one member makes, followed to a depth.</summary>
-    public CallToolResult CallGraph(string id, int depth = 2, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.CallGraph(id ?? string.Empty, depth));
+    public CallToolResult CallGraph(
+        string id,
+        int depth = 2,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.CallGraph(id ?? string.Empty, depth, cancellationToken));
 
     /// <summary>What implements and what overrides one declaration.</summary>
-    public CallToolResult Overrides(string id, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Overrides(id ?? string.Empty));
+    public CallToolResult Overrides(string id, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Overrides(id ?? string.Empty, cancellationToken));
 
     /// <summary>What the compiler bound at a position of a file.</summary>
-    public CallToolResult Resolve(string file, int line, int column, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Resolve(file ?? string.Empty, line, column));
+    public CallToolResult Resolve(
+        string file,
+        int line,
+        int column,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Resolve(file ?? string.Empty, line, column, cancellationToken));
 
     /// <summary>The problems of a file, over caller-supplied text when it is given.</summary>
-    public CallToolResult Check(string file, string? text = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Check(file ?? string.Empty, text));
+    public CallToolResult Check(
+        string file,
+        string? text = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Check(file ?? string.Empty, text, cancellationToken));
 
     /// <summary>The type of the expression at a position and the conversion its context applies.</summary>
-    public CallToolResult Type(string file, int line, int column, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Type(file ?? string.Empty, line, column));
+    public CallToolResult Type(
+        string file,
+        int line,
+        int column,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Type(file ?? string.Empty, line, column, cancellationToken));
 
     /// <summary>The members a type declares, across every file of a partial type.</summary>
-    public CallToolResult Members(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Members(id ?? string.Empty, Limit(limit), cursor));
+    public CallToolResult Members(
+        string id,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Members(id ?? string.Empty, Limit(limit), cursor, cancellationToken));
 
     /// <summary>What a range of statements reads, writes and captures.</summary>
-    public CallToolResult DataFlow(string file, int startLine, int endLine, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.DataFlow(file ?? string.Empty, startLine, endLine));
+    public CallToolResult DataFlow(
+        string file,
+        int startLine,
+        int endLine,
+        string? session = null,
+        CancellationToken cancellationToken = default) =>
+        Answer(() =>
+            _sessions.Get(session).Semantic.DataFlow(file ?? string.Empty, startLine, endLine, cancellationToken));
 
     /// <summary>The using directives of a file and the namespaces that would make its names bind.</summary>
-    public CallToolResult Usings(string file, string? session = null) =>
-        Answer(() => _sessions.Get(session).Semantic.Usings(file ?? string.Empty));
+    public CallToolResult Usings(string file, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.Get(session).Semantic.Usings(file ?? string.Empty, cancellationToken));
 
     private McpServerTool ResolveTool() => McpServerTool.Create(
         Resolve,
