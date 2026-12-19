@@ -8,6 +8,7 @@ using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace AI.Assist.Mcp;
@@ -60,6 +61,16 @@ public interface IRoslynQuery
     /// them, and the namespaces that would make each of them bind.
     /// </summary>
     UsingsResult Usings(string file);
+
+    /// <summary>
+    /// The calls the body of one member makes, followed to <paramref name="depth"/> edges.
+    /// </summary>
+    CallGraphResult CallGraph(string id, int depth);
+
+    /// <summary>
+    /// What implements and what overrides one declaration, from the symbol table of the compilation.
+    /// </summary>
+    OverridesResult Overrides(string id);
 }
 
 /// <summary>The semantic questions of one session, asked of the compilations it holds.</summary>
@@ -1106,6 +1117,497 @@ public sealed class RoslynQuery : IRoslynQuery
         project = null!;
         tree = null!;
         return false;
+    }
+
+    public CallGraphResult CallGraph(string id, int depth)
+    {
+        var result = new CallGraphResult
+        {
+            Root = _session.Root,
+            Id = id ?? string.Empty,
+            Depth = depth < 1 ? 1 : Math.Min(depth, MaximumDepth),
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<CallGraphResult>(
+                result,
+                "No project of this session is loaded, so no call can be followed: a call exists only in a bound "
+                + "body. Call session_load first.",
+                projects);
+        }
+
+        var target = Resolve(result.Id, projects);
+        if (target == null)
+        {
+            return Explain<CallGraphResult>(
+                result,
+                "The declaration " + result.Id + " belongs to no project this session loaded, so the calls it makes "
+                + "are unknown.",
+                projects);
+        }
+
+        result.Signature = _services.SymbolFormat.Compact(target);
+
+        var calls = new List<CallEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { result.Id };
+        var frontier = new List<ISymbol> { target };
+        for (var level = 1; level <= result.Depth && frontier.Count > 0; level++)
+        {
+            var next = new List<ISymbol>();
+            foreach (var member in frontier)
+            {
+                foreach (var call in CallsOf(member, projects))
+                {
+                    call.Entry.Depth = level;
+                    calls.Add(call.Entry);
+                    if (call.Symbol != null && seen.Add(call.Entry.Callee))
+                    {
+                        next.Add(call.Symbol);
+                    }
+                }
+            }
+
+            // The depth bound is a bound of the answer and not of the code: a member reached at the last
+            // level is not followed. The answer says that the walk stopped only when following it would
+            // have found something, so a call to a leaf at the last level is not called a truncation.
+            frontier = next;
+        }
+
+        if (frontier.Count > 0)
+        {
+            foreach (var member in frontier)
+            {
+                if (CallsOf(member, projects).Count > 0)
+                {
+                    result.Truncated = true;
+                    break;
+                }
+            }
+        }
+
+        calls.Sort((left, right) =>
+        {
+            var byDepth = left.Depth.CompareTo(right.Depth);
+            return byDepth != 0 ? byDepth : string.CompareOrdinal(left.Callee, right.Callee);
+        });
+
+        result.Calls = calls.ToArray();
+        result.Count = Distinct(calls);
+        result.Reason = "The calls come from the operation tree the compiler built for each body, so an overload "
+                        + "is the one that binds. A call whose target is not in this repository is reported and not "
+                        + "followed, and a call made by reflection is not one of them.";
+
+        return Mark(projects, result);
+    }
+
+    public OverridesResult Overrides(string id)
+    {
+        var result = new OverridesResult
+        {
+            Root = _session.Root,
+            Id = id ?? string.Empty,
+            Tier = SessionTiers.Compilation
+        };
+
+        var projects = _session.LoadedProjects;
+        if (projects.Count == 0)
+        {
+            return Explain<OverridesResult>(
+                result,
+                "No project of this session is loaded, so the implementations of " + result.Id + " are unknown. Call "
+                + "session_load first.",
+                projects);
+        }
+
+        var target = Resolve(result.Id, projects);
+        if (target == null)
+        {
+            return Explain<OverridesResult>(
+                result,
+                "The declaration " + result.Id + " belongs to no project this session loaded, so nothing is known "
+                + "about what implements it.",
+                projects);
+        }
+
+        result.Signature = _services.SymbolFormat.Compact(target);
+        result.Kind = _services.SymbolFormat.KindOf(target);
+        result.IsAbstractOrInterface = target.IsAbstract
+                                       || target.ContainingType?.TypeKind == TypeKind.Interface;
+
+        var entries = new List<OverrideEntry>();
+        var seen = new HashSet<(string Id, string Relation)>();
+        foreach (var project in projects)
+        {
+            foreach (var type in TypesOf(project))
+            {
+                if (target is INamedTypeSymbol)
+                {
+                    AddType(entries, seen, type, target, project);
+                }
+                else
+                {
+                    foreach (var member in type.GetMembers())
+                    {
+                        AddMember(entries, seen, member, target, project);
+                    }
+                }
+            }
+        }
+
+        // The other direction of the same relation: a member that overrides one is asked what it
+        // overrides, which is the same fact read from the other end.
+        foreach (var other in OverriddenBy(target))
+        {
+            AddOther(entries, seen, other, projects, target is INamedTypeSymbol ? "implemented" : "overridden");
+        }
+
+        entries.Sort((left, right) =>
+        {
+            var byRelation = string.CompareOrdinal(left.Relation, right.Relation);
+            return byRelation != 0 ? byRelation : string.CompareOrdinal(left.Id, right.Id);
+        });
+
+        result.Entries = entries.ToArray();
+        result.Reason = result.Entries.Length == 0
+            ? "No member of the loaded projects implements or overrides this declaration. A type from a package "
+              + "is implemented outside this repository, and that is not part of this answer."
+            : "The relations come from the symbol table of the compiler, so two overloads of one name are told "
+              + "apart. An implementation in a project this session did not load is not here.";
+
+        return Mark(projects, result);
+    }
+
+    /// <summary>
+    /// The calls one member makes, each with the symbol it reaches so the walk can continue from it. The
+    /// operation tree is used and not the syntax: it is the compiler's statement of what a call reaches,
+    /// so an overload is resolved and a call through a delegate is not invented as one.
+    /// </summary>
+    private List<(CallEntry Entry, ISymbol? Symbol)> CallsOf(ISymbol member, IReadOnlyList<LoadedProject> projects)
+    {
+        var calls = new List<(CallEntry, ISymbol?)>();
+        foreach (var project in projects)
+        {
+            var compilation = project.Compilation!;
+            var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+            foreach (var reference in member.DeclaringSyntaxReferences)
+            {
+                var tree = reference.SyntaxTree;
+                var node = reference.GetSyntax();
+                var model = compilation.GetSemanticModel(tree);
+                var body = Body(node);
+                if (body == null)
+                {
+                    continue;
+                }
+
+                var root = model.GetOperation(body);
+                if (root == null)
+                {
+                    continue;
+                }
+
+                foreach (var operation in Invocations(root))
+                {
+                    var callee = operation.TargetMethod;
+                    var entry = new CallEntry
+                    {
+                        Caller = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
+                        CallerSignature = _services.SymbolFormat.Compact(member),
+                        Callee = DocumentationCommentId.CreateDeclarationId(callee.OriginalDefinition) ?? string.Empty,
+                        CalleeSignature = _services.SymbolFormat.Compact(callee),
+                        IsLocal = callee.Locations.Any(location => location.IsInSource)
+                    };
+
+                    var location = operation.Syntax.GetLocation().GetLineSpan();
+                    entry.File = _services.Paths.Relative(baseDirectory, location.Path);
+                    entry.Span = ToSpan(location);
+                    calls.Add((entry, entry.IsLocal ? callee.OriginalDefinition : null));
+                }
+            }
+        }
+
+        return calls;
+    }
+
+    /// <summary>
+    /// Every call of an operation tree. The tree is walked by its own children, because the compiler
+    /// offers no enumeration of descendants for an operation and a call can sit in an argument of another
+    /// one.
+    /// </summary>
+    private static IEnumerable<IInvocationOperation> Invocations(IOperation operation)
+    {
+        if (operation is IInvocationOperation invocation)
+        {
+            yield return invocation;
+        }
+
+        foreach (var child in operation.ChildOperations)
+        {
+            foreach (var nested in Invocations(child))
+            {
+                yield return nested;
+            }
+        }
+    }
+
+    /// <summary>The body of a member: the token a block, an expression body or an accessor has, or none.</summary>
+    private static SyntaxNode? Body(SyntaxNode node) => node switch
+    {
+        BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody,
+        AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody,
+        PropertyDeclarationSyntax property => (SyntaxNode?)property.ExpressionBody ?? property.AccessorList,
+        ArrowExpressionClauseSyntax arrow => arrow.Expression,
+        _ => node.ChildNodes().FirstOrDefault(child => child is BlockSyntax)
+    };
+
+    /// <summary>How many edges one answer of a call graph follows at most.</summary>
+    private const int MaximumDepth = 5;
+
+    /// <summary>The distinct callees of an answer, which is what a caller has to check before a change.</summary>
+    private static int Distinct(IReadOnlyList<CallEntry> calls)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var call in calls)
+        {
+            ids.Add(call.Callee);
+        }
+
+        return ids.Count;
+    }
+
+    /// <summary>Every type a project declares, including the nested ones.</summary>
+    private static IEnumerable<INamedTypeSymbol> TypesOf(LoadedProject project)
+    {
+        foreach (var tree in project.Compilation!.SyntaxTrees)
+        {
+            var model = project.Compilation.GetSemanticModel(tree);
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(declaration) is INamedTypeSymbol type)
+                {
+                    yield return type;
+                }
+            }
+        }
+    }
+
+    /// <summary>True when two members are the same member of two compilations.</summary>
+    private static bool IsSameMember(ISymbol candidate, ISymbol target) =>
+        candidate.Name == target.Name
+        && candidate.Kind == target.Kind
+        && (candidate is not IMethodSymbol method || target is not IMethodSymbol other || method.Arity == other.Arity);
+
+    /// <summary>
+    /// Adds the members of a type that implement or override the target. The compiler answers both
+    /// questions: <c>FindImplementationForInterfaceMember</c> for an interface member and the overridden
+    /// member for a base one, so two overloads of one name are told apart.
+    /// </summary>
+    private void AddMember(
+        List<OverrideEntry> entries,
+        HashSet<(string Id, string Relation)> seen,
+        ISymbol member,
+        ISymbol target,
+        LoadedProject project)
+    {
+        if (!IsSameMember(member, target))
+        {
+            return;
+        }
+
+        var relation = string.Empty;
+        if (target.ContainingType is { TypeKind: TypeKind.Interface })
+        {
+            var implementation = member.ContainingType?.FindImplementationForInterfaceMember(target);
+            if (implementation != null && SymbolEqualityComparer.Default.Equals(implementation, member))
+            {
+                relation = ExplicitImplementations(member).Any(candidate =>
+                    SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, target.OriginalDefinition))
+                    ? "implements"
+                    : "implementsImplicitly";
+            }
+        }
+
+        if (relation.Length == 0 && Overridden(member) is { } overridden
+            && SymbolEqualityComparer.Default.Equals(overridden.OriginalDefinition, target.OriginalDefinition))
+        {
+            relation = "overrides";
+        }
+
+        if (relation.Length > 0)
+        {
+            Add(entries, seen, member, project, relation);
+        }
+    }
+
+    /// <summary>Adds a type that derives from or implements the target.</summary>
+    private void AddType(
+        List<OverrideEntry> entries,
+        HashSet<(string Id, string Relation)> seen,
+        INamedTypeSymbol type,
+        ISymbol target,
+        LoadedProject project)
+    {
+        if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, target.OriginalDefinition))
+        {
+            return;
+        }
+
+        if (target is INamedTypeSymbol { TypeKind: TypeKind.Interface }
+            && type.AllInterfaces.Any(@interface => SymbolEqualityComparer.Default.Equals(
+                @interface.OriginalDefinition, target.OriginalDefinition)))
+        {
+            Add(entries, seen, type, project, "implements");
+            return;
+        }
+
+        if (type.BaseType != null
+            && SymbolEqualityComparer.Default.Equals(type.BaseType.OriginalDefinition, target.OriginalDefinition))
+        {
+            Add(entries, seen, type, project, "derives");
+        }
+    }
+
+    /// <summary>
+    /// The interface members a declaration implements explicitly. The property belongs to the three kinds
+    /// of member that can have it and not to <c>ISymbol</c>, so the three are listed here once instead of
+    /// at every use.
+    /// </summary>
+    private static IEnumerable<ISymbol> ExplicitImplementations(ISymbol member) => member switch
+    {
+        IMethodSymbol method => method.ExplicitInterfaceImplementations,
+        IPropertySymbol property => property.ExplicitInterfaceImplementations,
+        IEventSymbol @event => @event.ExplicitInterfaceImplementations,
+        _ => Array.Empty<ISymbol>()
+    };
+
+    /// <summary>The member a declaration overrides, or <c>null</c> when it overrides nothing.</summary>
+    private static ISymbol? Overridden(ISymbol member) => member switch
+    {
+        IMethodSymbol method => method.OverriddenMethod,
+        IPropertySymbol property => property.OverriddenProperty,
+        IEventSymbol @event => @event.OverriddenEvent,
+        _ => null
+    };
+
+    /// <summary>
+    /// The declarations the target itself overrides or implements, which is the same relation read from
+    /// the other end: a caller that asks about an override usually wants what it overrides.
+    /// </summary>
+    private static IEnumerable<ISymbol> OverriddenBy(ISymbol target)
+    {
+        if (Overridden(target) is { } overridden)
+        {
+            yield return overridden.OriginalDefinition;
+        }
+
+        switch (target)
+        {
+            case IMethodSymbol:
+            case IPropertySymbol:
+            case IEventSymbol:
+                foreach (var implementation in ExplicitImplementations(target))
+                {
+                    yield return implementation.OriginalDefinition;
+                }
+
+                break;
+
+            case INamedTypeSymbol type:
+                if (type.BaseType != null)
+                {
+                    yield return type.BaseType.OriginalDefinition;
+                }
+
+                foreach (var implemented in type.Interfaces)
+                {
+                    yield return implemented.OriginalDefinition;
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Adds the entry of a member that implements or overrides the target, once.</summary>
+    private void Add(
+        List<OverrideEntry> entries,
+        HashSet<(string Id, string Relation)> seen,
+        ISymbol member,
+        LoadedProject project,
+        string relation)
+    {
+        var id = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty;
+        if (!seen.Add((id, relation)))
+        {
+            return;
+        }
+
+        var location = member.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        entries.Add(new OverrideEntry
+        {
+            Id = id,
+            Signature = _services.SymbolFormat.Compact(member),
+            Kind = _services.SymbolFormat.KindOf(member),
+            Relation = relation,
+            File = location == null ? string.Empty : _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path),
+            Span = location == null ? string.Empty : ToSpan(location.GetLineSpan())
+        });
+    }
+
+    /// <summary>Adds the entry of a declaration the target itself overrides or implements, once.</summary>
+    private void AddOther(
+        List<OverrideEntry> entries,
+        HashSet<(string Id, string Relation)> seen,
+        ISymbol other,
+        IReadOnlyList<LoadedProject> projects,
+        string relation)
+    {
+        var id = DocumentationCommentId.CreateDeclarationId(other.OriginalDefinition) ?? string.Empty;
+        if (!seen.Add((id, relation)))
+        {
+            return;
+        }
+
+        var project = ProjectOf(other, projects);
+        var location = other.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        var baseDirectory = project?.Request?.BaseDirectory ?? _session.Root;
+        entries.Add(new OverrideEntry
+        {
+            Id = id,
+            Signature = _services.SymbolFormat.Compact(other),
+            Kind = _services.SymbolFormat.KindOf(other),
+            Relation = relation,
+            File = location == null ? string.Empty : _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path),
+            Span = location == null ? string.Empty : ToSpan(location.GetLineSpan())
+        });
+    }
+
+    /// <summary>The declaration of an id among the compilations this session holds.</summary>
+    private static ISymbol? Resolve(string id, IReadOnlyList<LoadedProject> projects)
+    {
+        if (id.Length == 0)
+        {
+            return null;
+        }
+
+        foreach (var project in projects)
+        {
+            if (project.Compilation == null)
+            {
+                continue;
+            }
+
+            var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
+            if (symbol != null)
+            {
+                return symbol.OriginalDefinition;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

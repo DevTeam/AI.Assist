@@ -47,7 +47,18 @@ public sealed class SemanticTools
     }
 
     public McpServerTool[] Create() =>
-        [ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool(), UsingsTool()];
+    [
+        ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool(), UsingsTool(), CallGraphTool(),
+        OverridesTool()
+    ];
+
+    /// <summary>The calls the body of one member makes, followed to a depth.</summary>
+    public CallToolResult CallGraph(string id, int depth = 2, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.CallGraph(id ?? string.Empty, depth));
+
+    /// <summary>What implements and what overrides one declaration.</summary>
+    public CallToolResult Overrides(string id, string? session = null) =>
+        Answer(() => _sessions.Get(session).Semantic.Overrides(id ?? string.Empty));
 
     /// <summary>What the compiler bound at a position of a file.</summary>
     public CallToolResult Resolve(string file, int line, int column, string? session = null) =>
@@ -188,6 +199,50 @@ public sealed class SemanticTools
                 + "compiler stop reporting the name, and resolves says which candidates are proven; the rest are "
                 + "names that merely match. The declared directives come from the syntax of the file and the rest "
                 + "from the compiler, so call session_load first." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool CallGraphTool() => McpServerTool.Create(
+        CallGraph,
+        new McpServerToolCreateOptions
+        {
+            Name = "call_graph",
+            Title = "What a member calls",
+            Description =
+                "Report the calls the body of one member makes, by documentation id, followed to a depth of "
+                + "edges: each call carries the member it is written in, the member it reaches with its "
+                + "signature, the file and span of the call, the depth it was reached at and whether the target "
+                + "belongs to this repository. find_references answers who names a declaration and this answers "
+                + "what a declaration reaches: the two are different directions of one graph and neither is in a "
+                + "map, which holds no bodies. The calls come from the operation tree of the compiler, so an "
+                + "overload is the one that binds; a call into a package is reported and not followed, and a call "
+                + "made by reflection is not one of them. A depth over 5 is refused and the answer names 5. It "
+                + "needs the compilation, so call session_load first." + SessionHelp,
+            ReadOnly = true,
+            Destructive = false,
+            Idempotent = true,
+            OpenWorld = false,
+            UseStructuredContent = true
+        });
+
+    private McpServerTool OverridesTool() => McpServerTool.Create(
+        Overrides,
+        new McpServerToolCreateOptions
+        {
+            Name = "overrides",
+            Title = "What implements or overrides a declaration",
+            Description =
+                "Report what implements and what overrides one declaration by its documentation id, in both "
+                + "directions: for a member, the members that implement it as an interface contract or override "
+                + "it, and the one it implements or overrides itself; for a type, the types that derive from it "
+                + "or implement it. Each entry names the relation and the file and span of the declaration. The "
+                + "relations come from the symbol table of the compiler, so two overloads of one name are told "
+                + "apart and a member that merely matches a name is not reported. It needs the compilation, so "
+                + "call session_load first." + SessionHelp,
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,

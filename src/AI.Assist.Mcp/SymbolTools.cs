@@ -175,8 +175,15 @@ public sealed class SymbolTools
         });
 
     /// <summary>The problems the compiler reports.</summary>
-    public CallToolResult Diagnostics(string? project = null, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
-        Answer(() => _sessions.Get(session).Symbols.Diagnostics(project, Limit(limit), cursor));
+    public CallToolResult Diagnostics(
+        string? project = null,
+        int limit = DefaultLimit,
+        string? cursor = null,
+        string? severity = null,
+        string? id = null,
+        string? file = null,
+        string? session = null) =>
+        Answer(() => _sessions.Get(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file));
 
     /// <summary>What a change to one declaration reaches.</summary>
     public CallToolResult Impact(string id, int limit = DefaultLimit, string? cursor = null, string? session = null) =>
@@ -239,7 +246,9 @@ public sealed class SymbolTools
             Description =
                 "Report the errors, warnings and infos the compiler finds in the projects this session loaded, "
                 + "each with its rule id, its file, its span and the text of its line, errors first. Pass a "
-                + "project name or assembly name to narrow the answer. Only the compiler runs: analyzers and "
+                + "project name or assembly name to narrow the answer, or one of severity (error, warning, info), "
+                + "id (an exact rule such as CS0103) and file (a path or the end of one) to narrow it further. "
+                + "Only the compiler runs: analyzers and "
                 + "source generators of the project do not, so a rule or a generated member they would add is "
                 + "not part of this answer, and the reason says so." + SessionHelp,
             ReadOnly = true,

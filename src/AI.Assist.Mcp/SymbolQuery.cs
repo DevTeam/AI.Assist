@@ -1162,7 +1162,13 @@ public sealed class SymbolQuery : ISymbolQuery
     /// session compiles and never runs an analyzer, so the answer says that in its reason rather than
     /// letting an empty list read as a clean project.
     /// </summary>
-    public DiagnosticsResult Diagnostics(string? project, int limit, string? cursor = null)
+    public DiagnosticsResult Diagnostics(
+        string? project,
+        int limit,
+        string? cursor = null,
+        string? severity = null,
+        string? id = null,
+        string? file = null)
     {
         var result = new DiagnosticsResult
         {
@@ -1209,7 +1215,13 @@ public sealed class SymbolQuery : ISymbolQuery
                     continue;
                 }
 
-                found.Add(ToItem(loaded, diagnostic));
+                var item = ToItem(loaded, diagnostic);
+                if (!Selected(item, severity, id, file))
+                {
+                    continue;
+                }
+
+                found.Add(item);
             }
         }
 
@@ -1241,6 +1253,29 @@ public sealed class SymbolQuery : ISymbolQuery
             limit,
             cursor,
             (answer, page) => answer.Diagnostics = page.Cast<DiagnosticItem>().ToArray()));
+    }
+
+    /// <summary>
+    /// True when a problem of the answer passes the filters a caller gave. A filter that names nothing is
+    /// not a filter, and a rule id is matched exactly: <c>CS</c> would select every compiler problem and
+    /// is not what a caller writing <c>CS0103</c> means.
+    /// </summary>
+    private static bool Selected(DiagnosticItem item, string? severity, string? id, string? file)
+    {
+        if (!string.IsNullOrWhiteSpace(severity)
+            && !string.Equals(item.Severity, severity.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(id)
+            && !string.Equals(item.Id, id.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(file)
+               || item.File.EndsWith(file.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

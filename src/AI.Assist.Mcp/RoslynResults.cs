@@ -399,3 +399,124 @@ public sealed class UsingsResult : IAnswered
 
     public UnresolvedName[] Unresolved { get; set; } = Array.Empty<UnresolvedName>();
 }
+
+/// <summary>One call from the code of a member to another member.</summary>
+public sealed class CallEntry
+{
+    /// <summary>The member the call is written in, by documentation id.</summary>
+    public string Caller { get; set; } = string.Empty;
+
+    public string CallerSignature { get; set; } = string.Empty;
+
+    /// <summary>The member the call reaches, by documentation id.</summary>
+    public string Callee { get; set; } = string.Empty;
+
+    public string CalleeSignature { get; set; } = string.Empty;
+
+    /// <summary>The file of the call, relative to the root of the session, or an empty string.</summary>
+    public string File { get; set; } = string.Empty;
+
+    /// <summary>1-based <c>line:column-line:column</c> of the call syntax.</summary>
+    public string Span { get; set; } = string.Empty;
+
+    /// <summary>How many edges it takes to reach this call from the member the question named.</summary>
+    public int Depth { get; set; }
+
+    /// <summary>
+    /// True when the callee belongs to this repository. A call into a framework or a package is a real
+    /// call and is reported, but it is the end of what a session can follow.
+    /// </summary>
+    public bool IsLocal { get; set; }
+}
+
+/// <summary>
+/// The calls a member makes, followed to a depth a caller chooses.
+/// </summary>
+/// <remarks>
+/// <c>find_references</c> answers who names a declaration; this answers what a declaration reaches. The
+/// two are different directions of the same graph, and neither is derivable from the other without
+/// reading the bodies, which a map never holds.
+/// </remarks>
+public sealed class CallGraphResult : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string Id { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
+
+    /// <summary>The members reached, nearest first and then in ordinal order of their documentation id.</summary>
+    public CallEntry[] Calls { get; set; } = Array.Empty<CallEntry>();
+
+    /// <summary>The distinct callees, which is what a caller checks before changing one of them.</summary>
+    public int Count { get; set; }
+
+    /// <summary>The depth the answer was followed to, as the command line decided or the caller asked.</summary>
+    public int Depth { get; set; }
+
+    /// <summary>True when the walk stopped at the depth bound while more calls existed.</summary>
+    public bool Truncated { get; set; }
+}
+
+/// <summary>One declaration that implements or overrides another one.</summary>
+public sealed class OverrideEntry
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    public string File { get; set; } = string.Empty;
+
+    public string Span { get; set; } = string.Empty;
+
+    /// <summary>
+    /// How the two declarations relate: <c>implements</c> for a member of a type that implements an
+    /// interface, <c>overrides</c> for a member that overrides a base one, and <c>implementedBy</c> or
+    /// <c>overriddenBy</c> when the question named the other end of the same relation.
+    /// </summary>
+    public string Relation { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// What implements and what overrides one declaration, taken from the symbol table of the compilation.
+/// </summary>
+/// <remarks>
+/// <c>type_hierarchy</c> describes a family of types; this describes one member. The question "what do I
+/// have to implement" and its reverse "who implements this" are answered by the compiler's own mapping
+/// and not by a comparison of names, which cannot tell two overloads apart.
+/// </remarks>
+public sealed class OverridesResult : IAnswered
+{
+    public string Root { get; set; } = string.Empty;
+
+    public string Tier { get; set; } = SessionTiers.Compilation;
+
+    public string Reason { get; set; } = string.Empty;
+
+    public int Generation { get; set; }
+
+    public bool Stale { get; set; }
+
+    public string Id { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>True for an interface member, whose implementations are what a reader looks for.</summary>
+    public bool IsAbstractOrInterface { get; set; }
+
+    public OverrideEntry[] Entries { get; set; } = Array.Empty<OverrideEntry>();
+
+    public int Count => Entries.Length;
+}
