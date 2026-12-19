@@ -677,8 +677,8 @@ public sealed class SymbolQuery : ISymbolQuery
     /// The first sentence of the comment of a declaration, for an answer that is a list: one sentence
     /// keeps a declaration on one line, and the whole description is one <c>get_symbol</c> call away.
     /// </summary>
-    private string DescribeInOneSentence(ISymbol symbol, Compilation compilation) =>
-        _services.XmlDocumentation.Sentence(Describe(symbol, compilation));
+    private string DescribeInOneSentence(ISymbol symbol, Compilation? compilation) =>
+        compilation == null ? string.Empty : _services.XmlDocumentation.Sentence(Describe(symbol, compilation));
 
     /// <summary>
     /// True when a declaration carries <c>[Obsolete]</c>: the same fact the map records as
@@ -1094,12 +1094,13 @@ public sealed class SymbolQuery : ISymbolQuery
 
         result.Signature = _services.SymbolFormat.Compact(target);
         result.Kind = _services.SymbolFormat.KindOf(target);
+        result.Documentation = DescribeInOneSentence(target, DeclaringCompilation(target, projects));
 
         var bases = new List<HierarchyEntry>();
         var current = target.BaseType;
         while (current != null && current.SpecialType != SpecialType.System_Object)
         {
-            bases.Add(EntryOf(current));
+            bases.Add(EntryOf(current, projects));
             current = current.BaseType;
         }
 
@@ -1108,7 +1109,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var interfaces = new List<HierarchyEntry>();
         foreach (var @interface in target.AllInterfaces)
         {
-            interfaces.Add(EntryOf(@interface));
+            interfaces.Add(EntryOf(@interface, projects));
         }
 
         interfaces.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
@@ -1130,7 +1131,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
                     if (Extends(symbol, target))
                     {
-                        derived.Add(EntryOf(symbol));
+                        derived.Add(EntryOf(symbol, project.Compilation));
                     }
                 }
             }
@@ -1518,8 +1519,37 @@ public sealed class SymbolQuery : ISymbolQuery
         return false;
     }
 
+    /// <summary>
+    /// The compilation of the project that declares a type, or <c>null</c> for a type of another
+    /// assembly. A comment of a framework or package type is not part of a compilation this session
+    /// holds, so a reader is told that the type is not described here rather than that it has no
+    /// comment.
+    /// </summary>
+    private static Compilation? DeclaringCompilation(ISymbol symbol, IReadOnlyList<LoadedProject> projects)
+    {
+        var assembly = symbol.OriginalDefinition.ContainingAssembly?.Name;
+        if (string.IsNullOrEmpty(assembly))
+        {
+            return null;
+        }
+
+        foreach (var project in projects)
+        {
+            if (project.Compilation != null && string.Equals(project.AssemblyName, assembly, StringComparison.Ordinal))
+            {
+                return project.Compilation;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>One type as an answer to a client describes it.</summary>
-    private HierarchyEntry EntryOf(INamedTypeSymbol symbol)
+    private HierarchyEntry EntryOf(INamedTypeSymbol symbol, IReadOnlyList<LoadedProject> projects) =>
+        EntryOf(symbol, DeclaringCompilation(symbol, projects));
+
+    /// <summary>One type as an answer to a client describes it.</summary>
+    private HierarchyEntry EntryOf(INamedTypeSymbol symbol, Compilation? compilation)
     {
         var entry = new HierarchyEntry
         {
@@ -1527,7 +1557,8 @@ public sealed class SymbolQuery : ISymbolQuery
             Name = symbol.Name,
             Kind = _services.SymbolFormat.KindOf(symbol),
             Signature = _services.SymbolFormat.Compact(symbol),
-            Project = symbol.ContainingAssembly?.Name ?? string.Empty
+            Project = symbol.ContainingAssembly?.Name ?? string.Empty,
+            Documentation = DescribeInOneSentence(symbol, compilation)
         };
 
         var location = symbol.Locations.FirstOrDefault(location => location.IsInSource);

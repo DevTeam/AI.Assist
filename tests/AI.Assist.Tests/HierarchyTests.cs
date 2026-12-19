@@ -42,6 +42,28 @@ public class HierarchyTests : IDisposable
 
     private readonly System.Collections.Generic.List<TemporaryDirectory> _directories = new();
 
+    private const string Documented =
+        "namespace Fresh\n"
+        + "{\n"
+        + "    /// <summary>A shape with an area. The rest of the comment is not part of the sentence.</summary>\n"
+        + "    public interface IShape\n"
+        + "    {\n"
+        + "        double Area();\n"
+        + "    }\n"
+        + "\n"
+        + "    /// <summary>A base shape.</summary>\n"
+        + "    public abstract class Shape : IShape\n"
+        + "    {\n"
+        + "        public abstract double Area();\n"
+        + "    }\n"
+        + "\n"
+        + "    /// <summary>A circle. It has a radius of one by default.</summary>\n"
+        + "    public class Circle : Shape\n"
+        + "    {\n"
+        + "        public override double Area() => 3.14;\n"
+        + "    }\n"
+        + "}\n";
+
     [Fact]
     public void ShouldWalkTheChainOfBaseTypes()
     {
@@ -131,9 +153,47 @@ public class HierarchyTests : IDisposable
         result.Reason.ShouldContain("not a type");
     }
 
+    [Fact]
+    public void ShouldCarryTheFirstSentenceOfTheCommentOfAType()
+    {
+        var query = Loaded(Documented);
+
+        var result = query.Hierarchy("T:Fresh.Circle", 50);
+
+        // The type the question is about, its base and its interface each carry one sentence: the rest
+        // of a comment stays one get_symbol call away, and a list stays a list.
+        result.Documentation.ShouldBe("A circle.");
+        result.BaseTypes.Single().Documentation.ShouldBe("A base shape.");
+        result.Interfaces.Single().Documentation.ShouldBe("A shape with an area.");
+    }
+
+    [Fact]
+    public void ShouldTellATypeOfThisRepositoryFromOneThatIsNot()
+    {
+        var query = Loaded();
+
+        var result = query.Hierarchy("T:Fresh.Circle", 50);
+
+        // An undocumented type of this repository and a framework type are both empty here: a comment
+        // of another assembly is not in the compilation, so nothing is invented for it.
+        result.Documentation.ShouldBeEmpty();
+        result.DerivedTypes.Single().Documentation.ShouldBeEmpty();
+    }
+
     private ISymbolQuery Loaded()
     {
         var directory = new TemporaryDirectory("Shapes", Source, _directories);
+        var services = new TestServices();
+        var session = new WorkspaceSession(directory.Root, services, new ProjectQuery(new MsBuild()));
+        var loaded = session.Load("Shapes", CancellationToken.None);
+        loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
+
+        return new SymbolQuery(services, session, new MapIndex(directory.Root, services));
+    }
+
+    private ISymbolQuery Loaded(string source)
+    {
+        var directory = new TemporaryDirectory("Shapes", source, _directories);
         var services = new TestServices();
         var session = new WorkspaceSession(directory.Root, services, new ProjectQuery(new MsBuild()));
         var loaded = session.Load("Shapes", CancellationToken.None);

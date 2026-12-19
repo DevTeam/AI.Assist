@@ -163,8 +163,9 @@ public sealed class SymbolTools
             Description =
                 "Describe the family of a type by its documentation id: the chain of base types it extends, "
                 + "the interfaces it implements, and the types of the loaded projects that extend or implement "
-                + "it. Each entry carries an id and a signature, and a file and a span when the type belongs to "
-                + "this repository. The list of derived types is paginated: pass nextCursor back as cursor to "
+                + "it. Each entry carries an id, a signature and the first sentence of the comment when the type "
+                + "is declared in this repository, and a file and a span when it belongs to this repository. The "
+                + "list of derived types is paginated: pass nextCursor back as cursor to "
                 + "continue after the last record you received." + SessionHelp,
             ReadOnly = true,
             Destructive = false,
