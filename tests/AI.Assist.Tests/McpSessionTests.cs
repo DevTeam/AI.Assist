@@ -63,6 +63,49 @@ public class McpSessionTests
     }
 
     [Fact]
+    public void ShouldPublishEverySemanticToolItDocuments()
+    {
+        using var session = Start();
+        session.Request(InitializeId, "initialize", new
+        {
+            protocolVersion = "2025-06-18",
+            capabilities = new { },
+            clientInfo = new { name = "ai-assist-test", version = "1.0.0" }
+        });
+        session.Notify("notifications/initialized");
+
+        var answer = session.Request(ListToolsId, "tools/list", new { });
+        var names = Names(answer);
+
+        // A tool that exists in the code but not in this list is a tool no client can call, and nothing
+        // else would tell: these are the ones that answer from a compilation and are documented in the
+        // README and in the code map skill.
+        foreach (var name in new[]
+                 {
+                     "resolve_at", "check_code", "infer_type", "members", "data_flow", "usings", "call_graph",
+                     "overrides", "add_using_preview"
+                 })
+        {
+            names.ShouldContain(name);
+        }
+
+        // The semantic tools answer from a compilation and write nothing, so each one declares itself
+        // read-only: a client decides what to confirm with a person from these annotations and not from
+        // the description.
+        foreach (var tool in Tools(answer))
+        {
+            var name = tool.GetProperty("name").GetString()!;
+            if (name is not ("resolve_at" or "check_code" or "infer_type" or "members" or "data_flow" or "usings"
+                or "call_graph" or "overrides" or "add_using_preview"))
+            {
+                continue;
+            }
+
+            tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean().ShouldBeTrue(name);
+        }
+    }
+
+    [Fact]
     public void ShouldReportTheMapOfTheRepositoryItServes()
     {
         using var session = Start();

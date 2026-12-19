@@ -90,11 +90,30 @@ one into the other.
 | `outline` | `file`, `limit`, `cursor`, `session` | the declarations of one file in the order they are written, with how deeply each nests, the type that contains it and the first sentence of its comment |
 | `find_references` | `id`, `limit`, `cursor`, `session` | each use with its file, `line:column`, the declaration it sits in and the text of its line |
 | `type_hierarchy` | `id`, `limit`, `cursor`, `session` | the chain of base types, the interfaces, and the types that extend or implement it, each with the first sentence of its comment when this repository declares it |
-| `diagnostics` | `project`, `limit`, `cursor`, `session` | the errors, warnings and infos of the compiler, errors first |
+| `diagnostics` | `project`, `limit`, `cursor`, `severity`, `id`, `file`, `session` | the errors, warnings and infos of the compiler, errors first, narrowed by a severity, an exact rule id or the end of a path |
 | `impact` | `id`, `limit`, `cursor`, `session` | the projects a change reaches, with the chain of references that leads to each and whether it is a test project |
 | `rename_preview` | `id`, `newName`, `session` | every written form of a name with its span; returns a `planId` and writes nothing |
 | `format_preview` | `file`, `session` | the whitespace normalization of one file; returns a `planId` and writes nothing |
+| `add_using_preview` | `file`, `namespace`, `session` | one using directive inserted after the ones a file has or before its first member; returns a `planId` and writes nothing, and a namespace the file already imports is reported as no change |
 | `apply_change` | `planId`, `session` | writes the edits of a plan, and only in a directory declared writable; the answer names an `undoPlanId` |
+
+### Questions only a bound compilation answers
+
+These tools read the compilation of a loaded session and never the map: a binding, a type of an
+expression, the flow of a region and the relation between two declarations exist in the compiler and
+not in a file of the last build. Each needs `session_load` first and answers with a `reason` that says
+so when the session holds no project.
+
+| Tool | Arguments | What it answers |
+|---|---|---|
+| `resolve_at` | `file`, `line`, `column`, `session` | the symbol overload resolution chose at a 1-based position, the candidates it refused with the reason, the target of an alias and the constant an expression folds to |
+| `check_code` | `file`, `text`, `session` | the diagnostics of one file over the text a caller sends, substituted into the compilation, or over the file on disk; writes nothing |
+| `infer_type` | `file`, `line`, `column`, `session` | the type the compiler computed for an expression, the type its context converts it to and the conversion applied |
+| `members` | `id`, `limit`, `cursor`, `session` | the members a type declares across every file of a partial type, with their modifiers, spans and the first sentence of each comment |
+| `data_flow` | `file`, `startLine`, `endLine`, `session` | what the statements of a range read, write and capture, the types they return, and whether every path returns |
+| `usings` | `file`, `session` | the using directives a file declares, the ones it does not need, and the names it uses without importing the namespace that declares them, each with the namespaces that would make it bind |
+| `call_graph` | `id`, `depth`, `session` | the calls the body of one member makes, followed to `depth` edges, each with the member it reaches, its file and span, and whether the target is in this repository |
+| `overrides` | `id`, `session` | what implements or overrides a declaration and what it implements or overrides itself, in both directions and with two overloads of one name told apart |
 
 A file is named relative to the root of the session, as a path of the map is, and a position is
 1-based in both its line and its column.

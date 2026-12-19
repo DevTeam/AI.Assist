@@ -457,20 +457,29 @@ Every tool takes a `session` when the server serves several directories.
 
 | Tool | What it answers |
 |---|---|
+| `add_using_preview` | Preview a using directive |
 | `apply_change` | Apply a previewed change |
+| `call_graph` | What a member calls |
+| `check_code` | Check code before writing it |
+| `data_flow` | What a region reads and writes |
 | `diagnostics` | Diagnostics |
 | `find_references` | Find references |
 | `find_symbol` | Find symbols |
 | `format_preview` | Preview a format |
 | `get_symbol` | Describe a declaration |
 | `impact` | Impact of a change |
+| `infer_type` | Infer the type of an expression |
+| `members` | Members of a type |
 | `outline` | Outline of a file |
+| `overrides` | What implements or overrides a declaration |
 | `rename_preview` | Preview a rename |
+| `resolve_at` | Resolve a position |
 | `session_load` | Load a compilation |
 | `session_status` | Session status |
 | `sessions_list` | List sessions |
 | `symbol_at` | Declaration at a position |
 | `type_hierarchy` | Type hierarchy |
+| `usings` | Using directives of a file |
 
 ### What you gain
 
