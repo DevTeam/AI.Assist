@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
@@ -16,10 +17,22 @@ public interface IRepositoryLocator
     string FindRoot(string start);
 
     /// <summary>
-    /// <c>HEAD</c> and <c>-dirty</c> when the work tree has changes. Without git the revision is
-    /// <c>nogit</c>: a reader then knows that the map cannot be checked against a commit.
+    /// <c>HEAD</c> and <c>-dirty</c> when the work tree has changes outside the snapshot. The snapshot
+    /// directory is excluded: <c>publish</c> itself writes it, and a commit of that snapshot moves HEAD,
+    /// so counting it as a change left every published snapshot dirty and stale at the same time.
+    /// Without git the revision is <c>nogit</c>: a reader then knows that the map cannot be checked
+    /// against a commit.
     /// </summary>
     string Revision(string root);
+
+    /// <summary>
+    /// True when the snapshot of <paramref name="published"/> was only committed since: the published
+    /// commit is an ancestor of <paramref name="current"/>, the work tree has no changes outside the
+    /// snapshot and every path between the two commits lies under the snapshot directory. That is the
+    /// state a repository is in right after <c>publish</c> followed by a commit of <c>.ai/</c>, and the
+    /// snapshot is fresh there because the code has not changed.
+    /// </summary>
+    bool OnlySnapshotAhead(string root, string published, string current);
 
     /// <summary>Reads every project work directory of the repository, in ordinal order of the name.</summary>
     List<IndexResult> ReadWorkDirectories(string root);
@@ -46,7 +59,10 @@ public sealed class RepositoryLocator : IRepositoryLocator
             // for, and a worktree was not recognised as a repository at all.
             if (Directory.Exists(Path.Combine(current, ".git")) || File.Exists(Path.Combine(current, ".git")))
             {
-                return current;
+                // Path.GetDirectoryName below returns the separator of the platform, so the walk up
+                // returned a mixed path where the first step was canonical; every command prints and
+                // compares the root, so it is canonicalized on the way out.
+                return _services.Paths.Canonicalize(current);
             }
 
             // The caller names a directory it believes in, and a build may have removed it a moment
@@ -61,7 +77,7 @@ public sealed class RepositoryLocator : IRepositoryLocator
 
                 if (solutions.Length > 0)
                 {
-                    return current;
+                    return _services.Paths.Canonicalize(current);
                 }
             }
 
@@ -90,8 +106,62 @@ public sealed class RepositoryLocator : IRepositoryLocator
             return "nogit";
         }
 
-        var status = Run(root, "status --porcelain=v1 -uall");
+        var status = Run(root, "status --porcelain=v1 -uall -- . \":(exclude)" + IMapSchema.SnapshotDirectory + "\"");
+
+        // The exclude pathspec is understood since Git 1.9. An older Git fails the command, and there the
+        // plain status is the answer: a dirty revision is the safer of the two mistakes.
+        if (status == null)
+        {
+            status = Run(root, "status --porcelain=v1 -uall");
+        }
+
         return string.IsNullOrEmpty(status) ? head : head + "-dirty";
+    }
+
+    public bool OnlySnapshotAhead(string root, string published, string current)
+    {
+        if (string.IsNullOrEmpty(published) || string.IsNullOrEmpty(current) || current.EndsWith("-dirty", StringComparison.Ordinal))
+        {
+            // A change outside the snapshot directory is a change of the code since publish.
+            return false;
+        }
+
+        var from = CommitOf(published);
+        var to = CommitOf(current);
+        if (from == null || to == null || string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var ancestor = RunChecked(root, "merge-base --is-ancestor " + from + " " + to);
+        if (ancestor == null || ancestor.Value.ExitCode != 0)
+        {
+            return false;
+        }
+
+        // NUL-separated paths so a name with a space or a non-ASCII letter stays one path and never a
+        // quoted string a prefix check would misread.
+        var diff = RunChecked(root, "diff --name-only -z " + from + " " + to);
+        if (diff == null || diff.Value.ExitCode != 0)
+        {
+            return false;
+        }
+
+        var snapshots = IMapSchema.SnapshotDirectory + "/";
+        foreach (var path in diff.Value.Output.Split('\0'))
+        {
+            if (path.Length == 0)
+            {
+                continue;
+            }
+
+            if (!path.StartsWith(snapshots, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public List<IndexResult> ReadWorkDirectories(string root)
@@ -109,8 +179,37 @@ public sealed class RepositoryLocator : IRepositoryLocator
         return result;
     }
 
+    /// <summary>The commit of a revision, without the <c>-dirty</c> suffix; <c>null</c> when it is not a commit.</summary>
+    private static string? CommitOf(string revision)
+    {
+        var commit = revision.EndsWith("-dirty", StringComparison.Ordinal)
+            ? revision.Substring(0, revision.Length - "-dirty".Length)
+            : revision;
+        if (commit.Length != 40)
+        {
+            return null;
+        }
+
+        foreach (var symbol in commit)
+        {
+            if (!((symbol >= '0' && symbol <= '9') || (symbol >= 'a' && symbol <= 'f') || (symbol >= 'A' && symbol <= 'F')))
+            {
+                return null;
+            }
+        }
+
+        return commit;
+    }
+
     /// <summary>Runs git and returns its trimmed output, or <c>null</c> when git is absent or failed.</summary>
     private string? Run(string workingDirectory, string arguments)
+    {
+        var result = RunChecked(workingDirectory, arguments);
+        return result == null || result.Value.ExitCode != 0 ? null : result.Value.Output.Trim();
+    }
+
+    /// <summary>Runs git and returns its exit code and unmodified output, or <c>null</c> when git did not run.</summary>
+    private (int ExitCode, string Output)? RunChecked(string workingDirectory, string arguments)
     {
         try
         {
@@ -137,7 +236,7 @@ public sealed class RepositoryLocator : IRepositoryLocator
                     return null;
                 }
 
-                return process.ExitCode == 0 ? output.Trim() : null;
+                return (process.ExitCode, output);
             }
         }
         catch (Exception exception) when (exception is IOException
