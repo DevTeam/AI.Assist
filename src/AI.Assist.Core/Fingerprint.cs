@@ -93,8 +93,11 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
             }
             else
             {
+                // The hash is over the text without a byte order mark, exactly as the generator hashes
+                // the text of a syntax tree. Hashing the raw bytes instead made a file saved with a BOM
+                // look changed after every build, because the task and the generator disagreed.
                 var info = new FileInfo(file);
-                hash = info.Exists ? _hashing.Sha256(File.ReadAllBytes(file)) : "missing";
+                hash = info.Exists ? _hashing.Sha256(File.ReadAllText(file)) : "missing";
             }
 
             parts.Add("src=" + relative + ":" + hash);

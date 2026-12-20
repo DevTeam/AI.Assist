@@ -1,3 +1,4 @@
+using System.Text;
 using AI.Assist.Core;
 using AI.Assist.Tests.Integration;
 
@@ -26,6 +27,25 @@ public class IndexCacheTests
 
         _services.IndexCache.IsUpToDate(work, request, Version, out var manifest).ShouldBeTrue();
         manifest!.Fingerprint.ShouldBe(result.Fingerprint);
+    }
+
+    [Fact]
+    public void ShouldHashASourceWithABomAsTheGeneratorDoes()
+    {
+        using var repo = new TempRepo();
+        var request = Request(repo, "namespace Sample.Core; public class Order { }");
+        var file = request.SourceFiles[0];
+
+        // A file saved with a byte order mark: the task reads the file and the generator hashes the
+        // text of a syntax tree, which has no mark. Hashing the raw bytes made the task see a change
+        // after every build and rebuild a map that had not changed.
+        var text = File.ReadAllText(file);
+        var bytes = new System.Collections.Generic.List<byte>(new UTF8Encoding(true).GetPreamble());
+        bytes.AddRange(new UTF8Encoding(false).GetBytes(text));
+        File.WriteAllBytes(file, bytes.ToArray());
+
+        _services.FingerprintBuilder.Build(request)
+            .ShouldBe(_services.FingerprintBuilder.Build(request, _ => text));
     }
 
     [Fact]
