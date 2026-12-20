@@ -131,6 +131,14 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         System.Threading.CancellationToken cancellationToken)
     {
         var request = settings.ToRequest();
+
+        // A compiler that does not emit an XML documentation file hands every tree over with
+        // DocumentationMode.None, and GetDocumentationCommentXml of a symbol of such a tree is
+        // always empty. The map promises the same descriptions the task writes, and the task parses
+        // the same files with documentation enabled, so the trees that carry documentation comments
+        // are parsed again before anything is extracted from them.
+        compilation = WithDocumentationParsed(compilation, cancellationToken);
+
         foreach (var tree in compilation.SyntaxTrees)
         {
             // The task receives every @(Compile) item and hashes all of them, generated files under
@@ -267,6 +275,63 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         }
 
         request.ConfigurationFiles.Add(canonical);
+    }
+
+    /// <summary>
+    /// Returns a compilation whose syntax trees parse documentation comments. A tree keeps its
+    /// language version, preprocessor symbols and path; only the documentation mode changes, and only
+    /// for a tree that has a documentation comment and was parsed without one. A tree without such a
+    /// comment describes the same symbols in either mode and is left as it is.
+    /// </summary>
+    private Compilation WithDocumentationParsed(Compilation compilation, System.Threading.CancellationToken cancellationToken)
+    {
+        var originals = new List<SyntaxTree>();
+        var replacements = new List<SyntaxTree>();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var parseOptions = tree.Options as CSharpParseOptions;
+            if (parseOptions == null || parseOptions.DocumentationMode != DocumentationMode.None)
+            {
+                continue;
+            }
+
+            var text = tree.GetText(cancellationToken);
+            if (!HasDocumentationComment(text))
+            {
+                continue;
+            }
+
+            originals.Add(tree);
+            replacements.Add(CSharpSyntaxTree.ParseText(
+                text,
+                parseOptions.WithDocumentationMode(DocumentationMode.Parse),
+                tree.FilePath,
+                cancellationToken: cancellationToken));
+        }
+
+        if (originals.Count == 0)
+        {
+            return compilation;
+        }
+
+        var result = compilation;
+        for (var i = 0; i < originals.Count; i++)
+        {
+            result = result.ReplaceSyntaxTree(originals[i], replacements[i]);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Whether a text holds a documentation comment. A tree parsed in DocumentationMode.None keeps
+    /// the comment as ordinary trivia, so the check looks at the text and not at the trivia kind.
+    /// </summary>
+    private bool HasDocumentationComment(SourceText text)
+    {
+        var content = text.ToString();
+        return content.IndexOf("///", StringComparison.Ordinal) >= 0
+            || content.IndexOf("/**", StringComparison.Ordinal) >= 0;
     }
 
     private bool ContainsPath(List<string> paths, string path)

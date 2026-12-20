@@ -1,6 +1,7 @@
 using AI.Assist.Abstractions;
 using AI.Assist.Common;
 using AI.Assist.Core;
+using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Tests.Integration;
 
@@ -264,6 +265,60 @@ public class GeneratorIntegrationTests
         {
             _services.Paths.IsWithin(run.WorkDirectory, file).ShouldBeTrue();
         }
+    }
+
+    [Fact]
+    public void ShouldDescribeTheDocumentationWhenTheCompilerParsesWithoutDocumentation()
+    {
+        // A build with GenerateDocumentationFile unset gives the compiler syntax trees in
+        // DocumentationMode.None, so every GetDocumentationCommentXml of that compilation is empty.
+        // The task indexes the same files with documentation parsed, and the two maps may not differ.
+        using var run = _runs.Create(
+            new[] { (ProgramFile, ProgramSource), (OrderFile, OrderSource), (LineFile, LineSource) },
+            documentationMode: DocumentationMode.None);
+
+        var symbols = run.MapText(IMapSchema.SymbolsFileName);
+        symbols.ShouldContain("Sum of the lines.");
+        symbols.ShouldContain("One line of an order.");
+        symbols.ShouldContain("An order and its lines.");
+
+        var cards = run.MapText(IMapSchema.FilesFileName);
+        cards.ShouldContain("\"summary\":\"One line of an order.\"");
+        cards.ShouldContain("\"summary\":\"An order and its lines.\"");
+
+        var fromTask = run.TaskMap();
+        fromTask.Symbols.Single(symbol => symbol.Id == "T:Sample.Core.Line").Documentation.ShouldBe("One line of an order.");
+    }
+
+    [Fact]
+    public void ShouldWriteTheSameBytesAsTheTaskWhenTheCompilerParsesWithoutDocumentation()
+    {
+        using var run = _runs.Create(
+            new[] { (ProgramFile, ProgramSource), (OrderFile, OrderSource), (LineFile, LineSource) },
+            documentationMode: DocumentationMode.None);
+
+        var ordered = run.TaskMap().Symbols.OrderBy(symbol => symbol.Id, StringComparer.Ordinal).ToList();
+        var fromGenerator = _services.MapWriter.Read(run.WorkDirectory);
+        fromGenerator.Symbols.Select(symbol => symbol.Id).ShouldBe(ordered.Select(symbol => symbol.Id));
+        fromGenerator.Symbols.Select(symbol => symbol.Documentation).ShouldBe(ordered.Select(symbol => symbol.Documentation));
+        fromGenerator.Files.Select(card => card.Summary)
+            .ShouldBe(run.TaskMap().Files.OrderBy(card => card.Path, StringComparer.Ordinal).Select(card => card.Summary));
+    }
+
+    [Fact]
+    public void ShouldWriteTheSameBytesAsTheTaskWhenTheCompilerDoesNotGenerateDocumentationFile()
+    {
+        using var run = CreateRun();
+
+        // A build with GenerateDocumentationFile unset gives the compiler syntax trees in
+        // DocumentationMode.None, so every GetDocumentationCommentXml of that compilation is empty.
+        // The task indexes the same files with documentation parsed, and the two maps may not differ.
+        using var plain = _runs.Create(
+            new[] { (ProgramFile, ProgramSource), (OrderFile, OrderSource), (LineFile, LineSource) },
+            documentationMode: DocumentationMode.None);
+
+        plain.MapText(IMapSchema.SymbolsFileName).ShouldBe(run.MapText(IMapSchema.SymbolsFileName));
+        plain.MapText(IMapSchema.FilesFileName).ShouldBe(run.MapText(IMapSchema.FilesFileName));
     }
 
     private GeneratorRun CreateRun() =>

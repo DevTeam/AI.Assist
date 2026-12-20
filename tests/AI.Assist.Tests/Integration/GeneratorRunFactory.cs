@@ -27,7 +27,8 @@ internal sealed class GeneratorRunFactory
         string role = "src",
         string? projectPath = null,
         bool designTime = true,
-        IEnumerable<string>? extraProperties = null)
+        IEnumerable<string>? extraProperties = null,
+        DocumentationMode documentationMode = DocumentationMode.Parse)
     {
         var repo = new TempRepo();
         var project = projectPath ?? "src/Sample.Core/Sample.Core.csproj";
@@ -69,7 +70,7 @@ internal sealed class GeneratorRunFactory
         }
 
         var settings = _services.SettingsReader.TryRead(properties, repo.PathOf(project));
-        var compilation = CompilationOf(repo, compileItems, projectName);
+        var compilation = CompilationOf(repo, compileItems, projectName, documentationMode);
         var driver = DriverFor(properties).RunGenerators(compilation);
         return new GeneratorRun(_services, repo, settings, repo.PathOf("obj/ai/" + projectName), driver, compilation);
     }
@@ -101,9 +102,15 @@ internal sealed class GeneratorRunFactory
         return new GeneratorRun(_services, repo, null, repo.PathOf("obj/ai/Sample.Core"), driver, compilation);
     }
 
-    private Compilation CompilationOf(TempRepo repo, IEnumerable<string> files, string assemblyName)
+    private Compilation CompilationOf(
+        TempRepo repo,
+        IEnumerable<string> files,
+        string assemblyName,
+        DocumentationMode documentationMode = DocumentationMode.Parse)
     {
-        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        var parseOptions = CSharpParseOptions.Default
+            .WithLanguageVersion(LanguageVersion.Preview)
+            .WithDocumentationMode(documentationMode);
         return CSharpCompilation.Create(
             assemblyName,
             files.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(repo.PathOf(path)), parseOptions, repo.PathOf(path))),
