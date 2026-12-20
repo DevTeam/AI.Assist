@@ -15,4 +15,3 @@ _ReSharper.Caches/
 # Generated code maps of the sample projects are build output, not sources.
 /samples/**/.ai/
 /samples/**/obj/
-.ai
