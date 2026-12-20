@@ -162,9 +162,15 @@
     configuration files itself; here the same value is passed to the generator, which has no project
     directory to walk from.
     -->
+    <!--
+    Runs before GenerateMSBuildEditorConfigFileCore, the target that actually writes the editorconfig:
+    the outer GenerateMSBuildEditorConfigFile target depends on it, so hooking the outer target ran
+    this target too late and the values of AI_AssistConfigurationFiles and AI_AssistProjectReferences
+    reached the compiler empty.
+    -->
     <Target
         Name="AI_AssistPrepareGeneratorProperties"
-        BeforeTargets="GenerateMSBuildEditorConfigFile;CoreCompile"
+        BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
         Condition="'$(AI_AssistEnabled)' == 'true'">
 
         <ItemGroup>
@@ -204,9 +210,15 @@
     the task would never run and the map would keep the card of the deleted file. The task decides on
     its own, by a hash of the inputs, and that hash changes when a file is removed from the list.
     -->
+    <!--
+    CoreCompile is the target both a normal build and the design-time build of an SDK-style project
+    run; the compiler target still fires when the design-time build skips the compiler itself. A
+    CompileDesignTime target does not exist in the .NET SDK, and naming it only produced a warning on
+    every build.
+    -->
     <Target
         Name="AI_AssistIndex"
-        AfterTargets="CoreCompile;CompileDesignTime"
+        AfterTargets="CoreCompile"
         Condition="'$(AI_AssistEnabled)' == 'true'">
 
         <Error
