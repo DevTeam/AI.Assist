@@ -23,7 +23,7 @@ public interface IDiFactsSchema
     /// <summary>The directory of the snapshot that holds the facts of every project.</summary>
     public const string Directory = "di";
 
-    /// <summary>The generator this format was agreed with; a reader warns about another generator.</summary>
+    /// <summary>The generator this format was agreed with; a reader refuses a file that names another generator.</summary>
     public const string Generator = "Pure.DI";
 
     /// <summary>

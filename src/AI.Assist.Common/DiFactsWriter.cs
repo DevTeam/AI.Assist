@@ -112,6 +112,12 @@ public sealed class DiFactsWriter : IDiFactsWriter
                 + ", this reader reads " + _ndJson.ToInvariant(IDiFactsSchema.SchemaVersion));
         }
 
+        if (!string.Equals(meta.Generator, IDiFactsSchema.Generator, StringComparison.Ordinal))
+        {
+            return DiFactsReadResult.Refused(
+                "the facts file was written by generator \"" + meta.Generator + "\", this reader reads \"" + IDiFactsSchema.Generator + "\"");
+        }
+
         if (!string.IsNullOrEmpty(assemblyName)
             && !string.Equals(meta.Assembly, assemblyName, StringComparison.Ordinal))
         {

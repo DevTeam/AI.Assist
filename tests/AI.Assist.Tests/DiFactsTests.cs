@@ -214,6 +214,21 @@ public class DiFactsTests
     }
 
     [Fact]
+    public void ShouldRefuseTheFactsOfAnotherGenerator()
+    {
+        var text = Writer.Render(Example())
+            .Replace("\"generator\":\"Pure.DI\"", "\"generator\":\"OtherContainer\"", StringComparison.Ordinal);
+
+        var result = Writer.Parse(text, "Sample.App");
+
+        result.Found.ShouldBeTrue();
+        result.Accepted.ShouldBeFalse();
+        result.Reason.ShouldContain("OtherContainer");
+        result.Reason.ShouldContain(IDiFactsSchema.Generator);
+        result.Facts.IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
     public void ShouldRefuseAFileWithoutAMetaLine()
     {
         var result = Writer.Parse("{\"kind\":\"setup\",\"composition\":\"C\"}\n", "Sample.App");
