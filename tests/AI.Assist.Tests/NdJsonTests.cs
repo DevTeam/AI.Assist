@@ -122,6 +122,33 @@ public class NdJsonTests
     }
 
     [Fact]
+    public void ShouldLeaveAFileWithTheSameContentUntouched()
+    {
+        // Given
+        using var repo = new TempRepo();
+        var path = repo.PathOf("out/same.ndjson");
+        _services.NdJson.WriteText(path, "first\nsecond\n");
+        var bytes = File.ReadAllBytes(path);
+        var writtenAt = File.GetLastWriteTimeUtc(path);
+
+        // When
+        Thread.Sleep(1200);
+        _services.NdJson.WriteText(path, "first\r\nsecond\r\n");
+
+        // Then
+        // The line endings normalize to the same bytes, so there is nothing to write and the file keeps
+        // its modification time; a snapshot republished by every build must not churn tracked files.
+        File.GetLastWriteTimeUtc(path).ShouldBe(writtenAt);
+        File.ReadAllBytes(path).ShouldBe(bytes);
+
+        // When
+        _services.NdJson.WriteText(path, "changed\n");
+
+        // Then
+        File.ReadAllBytes(path).ShouldNotBe(bytes);
+    }
+
+    [Fact]
     public void ShouldReadMissingFileAsEmpty()
     {
         using var repo = new TempRepo();

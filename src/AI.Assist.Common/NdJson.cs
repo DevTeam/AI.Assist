@@ -128,6 +128,13 @@ public sealed class NdJson : INdJson
         var normalized = content.Replace("\r\n", "\n").Replace("\r", "\n");
         var bytes = new UTF8Encoding(false).GetBytes(normalized);
 
+        // A file whose bytes are already these bytes is left alone: a snapshot republished by every
+        // build must not move the modification time of a tracked file that did not change.
+        if (File.Exists(path) && SameBytes(path, bytes))
+        {
+            return;
+        }
+
         // A reader (an IDE, an agent, a second build) may open the file at any moment. Writing a
         // temporary file and replacing the target never exposes a half-written map.
         var temporary = path + ".tmp";
@@ -163,6 +170,40 @@ public sealed class NdJson : INdJson
     {
         var text = File.ReadAllText(path);
         return text.Replace("\r\n", "\n").Replace("\r", "\n");
+    }
+
+    /// <summary>
+    /// True when the file holds exactly these bytes. A file that is busy or missing answers false and
+    /// is written below, where the write retries and the caller decides how to report a failure.
+    /// </summary>
+    private static bool SameBytes(string path, byte[] bytes)
+    {
+        try
+        {
+            var existing = File.ReadAllBytes(path);
+            if (existing.Length != bytes.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                if (existing[i] != bytes[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public string ToInvariant(long value) =>

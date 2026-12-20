@@ -266,12 +266,16 @@
     <!--
     Optional: refresh the committed snapshot in .ai/ as part of a build, so an agent that works in
     the same directory as the IDE always reads the map of the code as it is now. Every project writes
-    the same snapshot; the content is sorted, so repeated writes do not churn the files.
+    the same snapshot; the content is sorted, so repeated writes do not churn the files. The target
+    runs on every build, up to date or not: the source generator of the package writes the map during
+    CoreCompile, so the task meets an up-to-date map on the first build of a consumer, and a publish
+    skipped on that answer would never refresh .ai/ in the project the option is meant for. An
+    unchanged snapshot is not rewritten, so its files keep their modification times.
     -->
     <Target
         Name="AI_AssistPublishSnapshot"
         AfterTargets="AI_AssistIndex"
-        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistPublishOnBuild)' == 'true' AND '$(AI_AssistUpToDate)' != 'true'">
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistPublishOnBuild)' == 'true'">
 
         <PublishTask
             RepositoryRoot="$(AI_AssistRepositoryRoot)"

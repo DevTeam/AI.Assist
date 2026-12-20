@@ -87,4 +87,21 @@ public class TaskTargetsTests
         task.Attribute("ProjectPath").ShouldBeNull();
         task.Attribute("ProjectFullPath")!.Value.ShouldBe("$(MSBuildProjectFullPath)");
     }
+
+    /// <summary>
+    /// The source generator of the package writes the map during CoreCompile, before AI_AssistIndex
+    /// runs, so the task reports the map up to date on the first build of a consumer. A publish target
+    /// that skipped an up-to-date map never refreshed .ai/ in a consumer of the package.
+    /// </summary>
+    [Fact]
+    public void ShouldPublishTheSnapshotEvenWhenTheMapIsAlreadyUpToDate()
+    {
+        var targets = XDocument.Load(_targetsPath);
+        var target = targets.Descendants("Target")
+            .Single(element => element.Attribute("Name")?.Value == "AI_AssistPublishSnapshot");
+        var condition = target.Attribute("Condition")?.Value ?? string.Empty;
+
+        condition.ShouldContain("AI_AssistPublishOnBuild");
+        condition.ShouldNotContain("AI_AssistUpToDate");
+    }
 }
