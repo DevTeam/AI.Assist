@@ -123,6 +123,7 @@ public sealed class IndexTask : Task
             {
                 UpToDate = true;
                 ManifestPath = new TaskItem(Path.Combine(WorkDirectory, IMapSchema.ProjectManifestFileName));
+                RemoveStaleMaps(services, request);
                 Log.LogMessage(
                     MessageImportance.Low,
                     "AI.Assist: map of {0} is up to date ({1} files, {2} symbols)",
@@ -134,6 +135,7 @@ public sealed class IndexTask : Task
 
             var result = services.ProjectIndexer.Index(request, CancellationToken.None);
             var manifest = services.MapWriter.Write(WorkDirectory, result, generatorVersion);
+            RemoveStaleMaps(services, request);
 
             var items = new List<ITaskItem>();
             foreach (var diagnostic in result.Diagnostics)
@@ -181,6 +183,86 @@ public sealed class IndexTask : Task
         {
             Log.LogError("AI.Assist: indexing {0} failed: {1}", ProjectName, exception.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Removes the map of this project written for another layout of frameworks: a project that
+    /// switches between one framework and several writes either <c>obj/ai/&lt;Project&gt;</c> or
+    /// <c>obj/ai/&lt;Project&gt;/&lt;framework&gt;</c>. The map of the other layout would stay on disk
+    /// and a reader of the work directories, <c>publish</c> among them, would report the same project
+    /// twice with declarations that no current build produced. Only the files of a map are removed:
+    /// a directory that holds anything else keeps it.
+    /// </summary>
+    private void RemoveStaleMaps(IServices services, IndexRequest request)
+    {
+        try
+        {
+            var work = services.Paths.Canonicalize(WorkDirectory);
+            var parent = services.Paths.DirectoryOf(work);
+            var nested = !string.IsNullOrEmpty(request.Framework);
+            var aiDirectory = nested ? services.Paths.DirectoryOf(parent) : parent;
+            var projectDirectory = nested ? parent : work;
+
+            // A work directory outside the documented obj/ai/<Project> layout is left alone: its
+            // neighbours and subdirectories belong to whoever placed the map there.
+            if (work.Length == 0
+                || parent.Length == 0
+                || aiDirectory.Length == 0
+                || !string.Equals(services.Paths.FileName(aiDirectory), "ai", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(services.Paths.FileName(projectDirectory), services.Paths.Sanitize(request.ProjectName), StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (!nested)
+            {
+                foreach (var directory in Directory.GetDirectories(work))
+                {
+                    RemoveMapFiles(directory);
+                }
+
+                return;
+            }
+
+            RemoveMapFiles(projectDirectory);
+        }
+        catch (IOException)
+        {
+            // Another build is writing the same directory; the next build removes the stale map.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A locked directory is skipped for the same reason: a stale map never fails a build.
+        }
+    }
+
+    private static void RemoveMapFiles(string directory)
+    {
+        var names = new[]
+        {
+            IMapSchema.SymbolsFileName,
+            IMapSchema.FilesFileName,
+            IMapSchema.ProjectManifestFileName,
+            DiFactsSchema.FileName
+        };
+
+        var removed = 0;
+        foreach (var name in names)
+        {
+            var path = Path.Combine(directory, name);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            File.Delete(path);
+            removed++;
+        }
+
+        if (removed > 0 && Directory.GetFileSystemEntries(directory).Length == 0)
+        {
+            Directory.Delete(directory);
         }
     }
 

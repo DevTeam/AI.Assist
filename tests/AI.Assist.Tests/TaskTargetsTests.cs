@@ -42,6 +42,39 @@ public class TaskTargetsTests
         root.Value.ShouldBe("$(MSBuildProjectDirectory)");
     }
 
+    /// <summary>
+    /// The editorconfig the compiler reads is written by GenerateMSBuildEditorConfigFileCore, and
+    /// GenerateMSBuildEditorConfigFile depends on it. Hooking only the outer target ran the
+    /// preparation after the file was written, so the compiler received an empty
+    /// AI_AssistConfigurationFiles and an empty AI_AssistProjectReferences for every project.
+    /// </summary>
+    [Fact]
+    public void ShouldPrepareTheGeneratorPropertiesBeforeTheEditorConfigIsWritten()
+    {
+        var targets = XDocument.Load(_targetsPath);
+        var target = targets.Descendants("Target")
+            .Single(element => element.Attribute("Name")?.Value == "AI_AssistPrepareGeneratorProperties");
+        var before = target.Attribute("BeforeTargets")?.Value ?? string.Empty;
+
+        before.Split(';').Select(value => value.Trim()).ShouldContain("GenerateMSBuildEditorConfigFileCore");
+    }
+
+    /// <summary>
+    /// The .NET SDK of an SDK-style project has no CompileDesignTime target, so naming it in
+    /// AfterTargets produced an MSBuild warning on every build and described a design-time hook that
+    /// never ran. CoreCompile is the target both a normal build and a design-time build run.
+    /// </summary>
+    [Fact]
+    public void ShouldIndexAfterCoreCompileOnly()
+    {
+        var targets = XDocument.Load(_targetsPath);
+        var target = targets.Descendants("Target")
+            .Single(element => element.Attribute("Name")?.Value == "AI_AssistIndex");
+        var after = target.Attribute("AfterTargets")?.Value ?? string.Empty;
+
+        after.Split(';').Select(value => value.Trim()).ShouldBe(new[] { "CoreCompile" });
+    }
+
     [Fact]
     public void ShouldPassThePathTheTaskDeclares()
     {
