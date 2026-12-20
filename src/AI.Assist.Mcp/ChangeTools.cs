@@ -62,8 +62,9 @@ public sealed class ChangeTools
                 return lease.Changes.Refused(
                     planId,
                     "This session may not write: the directory " + lease.Root + " was declared read-only when "
-                    + "the server started. The plan is held and nothing was changed. Declare the directory as a "
-                    + "writable root on the command line to apply it.");
+                    + "the server started. The plan is held and nothing was changed. Declare the directory with "
+                    + "--writable-root on the command line, or start the server with --allow-writes for a single "
+                    + "--root, to apply it.");
             }
 
             return lease.Changes.Apply(planId);

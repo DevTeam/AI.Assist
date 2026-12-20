@@ -238,6 +238,12 @@ public class ChangeTests : IDisposable
         var answer = new ChangeTools(sessions).Apply(preview.PlanId);
         answer.IsError.ShouldBe(false);
 
+        // The refusal names the option that would allow the write, so a caller can tell the person
+        // what to add to the command line instead of leaving them to guess.
+        var reason = answer.StructuredContent!.Value.GetProperty("reason").GetString()!;
+        reason.ShouldContain("--writable-root");
+        reason.ShouldContain("--allow-writes");
+
         File.ReadAllText(Path.Combine(lease.Root, "Hello.cs")).ShouldBe(before);
     }
 
