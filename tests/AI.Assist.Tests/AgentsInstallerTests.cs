@@ -100,6 +100,30 @@ public class AgentsInstallerTests
     }
 
     [Fact]
+    public void ShouldNotTakeOverAHandEditedFileAfterRemove()
+    {
+        using var repo = new TempRepo();
+        var installer = InstallerAt(repo);
+        installer.Install(Files(), Block, false, out _);
+
+        // The user changed the file, then removed the tool: the file stays theirs, including the
+        // manifest entry, so a later install cannot overwrite it as if the tool had written it.
+        repo.Write(".agents/skills/code-map/SKILL.md", "# My own skill\n");
+        var owned = new List<string>(installer.ReadManifest().Keys);
+        var removed = installer.Remove(owned, Block, false);
+
+        removed.ShouldContain(change => change.Action == "keep" && change.Path == ".agents/skills/code-map/SKILL.md");
+        installer.ReadManifest().ShouldBeEmpty();
+        repo.Read(".agents/skills/code-map/SKILL.md").ShouldBe("# My own skill\n");
+
+        var changes = installer.Install(Files(), Block, false, out var conflicts);
+
+        conflicts.ShouldHaveSingleItem().ShouldContain("does not own");
+        changes.ShouldNotContain(change => change.Action == "update" && change.Path.Contains("SKILL", StringComparison.Ordinal));
+        repo.Read(".agents/skills/code-map/SKILL.md").ShouldBe("# My own skill\n");
+    }
+
+    [Fact]
     public void ShouldRefuseAHalfWrittenBlock()
     {
         using var repo = new TempRepo();

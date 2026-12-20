@@ -103,7 +103,6 @@ public sealed class AgentsInstaller : IAgentsInstaller
     {
         var changes = new List<InstallChange>();
         var manifest = ReadManifest();
-        var remaining = new Dictionary<string, string>(StringComparer.Ordinal);
 
         var ordered = new List<string>(ownedPaths);
         ordered.Sort(StringComparer.Ordinal);
@@ -119,9 +118,10 @@ public sealed class AgentsInstaller : IAgentsInstaller
             string? hash;
             if (!manifest.TryGetValue(relative, out hash) || !string.Equals(hash, _hashing.Sha256(existing), StringComparison.Ordinal))
             {
-                // A file changed after install belongs to the user from now on.
+                // A file changed after install belongs to the user from now on: it is kept and is not
+                // written back into the manifest, so a later install reports it as a conflict instead
+                // of taking it over and overwriting what the user wrote.
                 changes.Add(new InstallChange(relative, "keep"));
-                remaining[relative] = _hashing.Sha256(existing);
                 continue;
             }
 
@@ -144,7 +144,7 @@ public sealed class AgentsInstaller : IAgentsInstaller
 
         if (!dryRun)
         {
-            WriteManifest(remaining);
+            WriteManifest(new Dictionary<string, string>(StringComparer.Ordinal));
         }
 
         return changes;
