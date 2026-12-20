@@ -37,10 +37,10 @@ public static class DiFactsPaths
         }
 
         var workDirectory = WorkDirectory(request, projectDirectory, paths);
-        var inWorkDirectory = paths.Combine(workDirectory, DiFactsSchema.FileName);
+        var inWorkDirectory = paths.Combine(workDirectory, IDiFactsSchema.FileName);
         Add(result, inWorkDirectory);
 
-        var generated = paths.Combine(paths.Combine(projectDirectory, IMapSchema.WorkDirectory), DiFactsSchema.FileName);
+        var generated = paths.Combine(paths.Combine(projectDirectory, IMapSchema.WorkDirectory), IDiFactsSchema.FileName);
         Add(result, generated);
 
         return result;

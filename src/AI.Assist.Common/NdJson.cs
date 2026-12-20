@@ -5,8 +5,9 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Common;
 
 /// <summary>
 /// Writes and reads the line-delimited JSON files of the map. One record is one line, so two runs

@@ -22,8 +22,10 @@ of the tool itself is named `build`.
 
 ## Rules of the code
 
-- The format is a contract: `src/AI.Assist.Abstractions` owns names and versions. Changing a field is
-  a schema change, so bump `IMapSchema.SchemaVersion` and keep the reader able to refuse an old file.
+- The format is a contract: `src/AI.Assist.Abstractions` owns names, versions and DTOs, while
+  `src/AI.Assist.Common` implements the format (NDJSON, hashing, paths, roles, facts reader/writer).
+  Changing a field is a schema change, so bump `IMapSchema.SchemaVersion` and keep the reader able
+  to refuse an old file.
 - The map is deterministic: `StringComparer.Ordinal`, UTF-8 without a byte order mark, `\n`,
   `InvariantCulture`, no absolute paths, no dates, no machine names, no bodies, no string literals.
 - The map never invents: a generated file under `obj/` is compiled but not mapped, and a missing entry

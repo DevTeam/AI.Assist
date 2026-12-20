@@ -1,4 +1,5 @@
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 using AI.Assist.Core;
 using AI.Assist.Generator;
 using AI.Assist.Tests.Integration;
@@ -172,7 +173,7 @@ public class GeneratorContractTests
         using var run = CreateRun(designTime: false);
 
         var fromGenerator = run.MapText(IMapSchema.ProjectManifestFileName);
-        var writer = new MapWriter(new NdJson(), new MapPaths(), new Hashing());
+        var writer = new MapWriter(new NdJson(), new MapPaths(), new DiFactsWriter(new NdJson(), new Hashing()));
         var expected = writer.Render(run.TaskMap(), run.Settings!.GeneratorVersion);
 
         fromGenerator.ShouldBe(expected.Contents[2]);

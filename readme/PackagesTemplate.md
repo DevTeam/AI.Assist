@@ -1,6 +1,6 @@
 ## Packages
 
-The repository publishes three packages, and a consumer installs only what it uses:
+The repository publishes four packages, and a consumer installs only what it uses:
 
 <!-- ai-assist:packages -->
 A project that adds `AI.Assist` gets the map from its own build: the package carries the MSBuild
@@ -8,10 +8,13 @@ task, its targets and the source generator, and it has no `lib/` on purpose, so 
 to the compiled code of a consumer. That is why the two libraries next to it, `AI.Assist.Core` and
 `AI.Assist.Tasks`, are never installed on their own: each travels inside the package that needs it.
 
-`AI.Assist.Abstractions` is the exception and the only package of the three that is a library a
-consumer references. It owns the format — entries, schema names, NDJSON, hashing, paths — so a tool
-outside this repository writes the same files and reads them back with the same code. Version it
-with care: a change of a field is a change of the format.
+`AI.Assist.Abstractions` and `AI.Assist.Common` are the exception and the only packages of the four
+that are libraries a consumer references. `AI.Assist.Abstractions` owns the contracts and DTOs —
+entries, file cards, manifests, schema names and the facts a container generator reports — and has
+no NuGet dependencies; `AI.Assist.Common` implements the format — NDJSON, hashing, paths, role
+classification and the facts reader and writer — so a tool outside this repository writes the same
+files and reads them back with the same code. Version them with care: a change of a field is a
+change of the format.
 
 `AI.Assist.Cli` is the `ai-assist` tool. It is the only thing that has to be installed to use the
 command, and it carries the MCP server of the `mcp` command inside its assembly, so no second tool is

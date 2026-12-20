@@ -15,6 +15,9 @@ public interface IServices
 
     Abstractions.IRoleClassifier Roles { get; }
 
+    /// <summary>Reads and writes the facts a container generator reports about the compositions of a project.</summary>
+    Abstractions.IDiFactsWriter DiFactsWriter { get; }
+
     ISymbolFormat SymbolFormat { get; }
 
     IOutputKinds OutputKinds { get; }

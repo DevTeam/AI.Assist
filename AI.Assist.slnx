@@ -37,6 +37,7 @@
     <File Path="readme/DeterminismTemplate.md" />
     <File Path="readme/LayoutTemplate.md" />
     <File Path="readme/BuildAndPackagesTemplate.md" />
+    <File Path="readme/TestingTemplate.md" />
     <File Path="readme/FooterTemplate.md" />
     <File Path="build/Templates/Readme.cshtml" />
   </Folder>
@@ -47,6 +48,7 @@
   <Folder Name="/src/">
     <File Path="src/Directory.Build.props" />
     <Project Path="src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj" />
+    <Project Path="src/AI.Assist.Common/AI.Assist.Common.csproj" />
     <Project Path="src/AI.Assist.Cli/AI.Assist.Cli.csproj" />
     <Project Path="src/AI.Assist.Core/AI.Assist.Core.csproj" />
     <Project Path="src/AI.Assist.Generator/AI.Assist.Generator.csproj" />

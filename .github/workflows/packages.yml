@@ -255,7 +255,7 @@ jobs:
           # The format package is a published contract of its own, and the tool package goes last: a
           # consumer that finds the targets already published should find the command that publishes
           # the snapshot next to them.
-          foreach ($id in @('AI.Assist', 'AI.Assist.Abstractions', 'AI.Assist.Cli')) {
+          foreach ($id in @('AI.Assist', 'AI.Assist.Abstractions', 'AI.Assist.Common', 'AI.Assist.Cli')) {
             dotnet nuget push "packages/$id.$env:PACKAGE_VERSION.nupkg" --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
             if ($LASTEXITCODE -ne 0) { throw "Publishing $id failed. Already pushed packages remain published; rerun this job to resume." }
             "Processed $id $env:PACKAGE_VERSION (existing versions skipped)." >> $env:GITHUB_STEP_SUMMARY

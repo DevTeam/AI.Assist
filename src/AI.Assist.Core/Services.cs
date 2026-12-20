@@ -14,6 +14,7 @@ public sealed class Services : IServices
         IMapPaths paths,
         INdJson ndJson,
         IRoleClassifier roles,
+        IDiFactsWriter diFactsWriter,
         ISymbolFormat symbolFormat,
         IOutputKinds outputKinds,
         ILanguageVersionParser languageVersions,
@@ -40,6 +41,7 @@ public sealed class Services : IServices
         Paths = paths;
         NdJson = ndJson;
         Roles = roles;
+        DiFactsWriter = diFactsWriter;
         SymbolFormat = symbolFormat;
         OutputKinds = outputKinds;
         LanguageVersions = languageVersions;
@@ -70,6 +72,8 @@ public sealed class Services : IServices
     public INdJson NdJson { get; }
 
     public IRoleClassifier Roles { get; }
+
+    public IDiFactsWriter DiFactsWriter { get; }
 
     public ISymbolFormat SymbolFormat { get; }
 

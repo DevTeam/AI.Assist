@@ -244,7 +244,7 @@ public sealed class IndexTask : Task
             IMapSchema.SymbolsFileName,
             IMapSchema.FilesFileName,
             IMapSchema.ProjectManifestFileName,
-            DiFactsSchema.FileName
+            IDiFactsSchema.FileName
         };
 
         var removed = 0;

@@ -1,8 +1,9 @@
 using System;
 using System.IO;
 using System.Text;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Common;
 
 /// <summary>Paths of the map are always relative, with forward slashes, and never start with a slash.</summary>
 public sealed class MapPaths : IMapPaths

@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <ProjectReference Include="..\..\src\AI.Assist.Common\AI.Assist.Common.csproj"/>
         <ProjectReference Include="..\..\src\AI.Assist.Core\AI.Assist.Core.csproj"/>
         <ProjectReference Include="..\..\src\AI.Assist.Generator\AI.Assist.Generator.csproj"/>
         <!--

@@ -55,13 +55,13 @@ public sealed class MapWriter : IMapWriter
 {
     private readonly INdJson _ndJson;
     private readonly IMapPaths _paths;
-    private readonly DiFactsWriter _diFacts;
+    private readonly IDiFactsWriter _diFacts;
 
-    public MapWriter(INdJson ndJson, IMapPaths paths, IHashing hashing)
+    public MapWriter(INdJson ndJson, IMapPaths paths, IDiFactsWriter diFacts)
     {
         _ndJson = ndJson;
         _paths = paths;
-        _diFacts = new DiFactsWriter(ndJson, hashing);
+        _diFacts = diFacts;
     }
 
     public IReadOnlyList<string> FileNames { get; } = new[]
@@ -85,7 +85,7 @@ public sealed class MapWriter : IMapWriter
         // statement, so the fingerprint inside the file keeps matching what the build produced.
         if (result.DiFacts.HasFacts)
         {
-            _ndJson.WriteText(Path.Combine(workDirectory, DiFactsSchema.FileName), result.DiFacts.Text);
+            _ndJson.WriteText(Path.Combine(workDirectory, IDiFactsSchema.FileName), result.DiFacts.Text);
         }
 
         _ndJson.WriteText(manifestPath, _ndJson.Serialize(manifest) + "\n");
@@ -103,7 +103,7 @@ public sealed class MapWriter : IMapWriter
         if (result.DiFacts.HasFacts)
         {
             return new MapFiles(
-                new[] { IMapSchema.SymbolsFileName, IMapSchema.FilesFileName, IMapSchema.ProjectManifestFileName, DiFactsSchema.FileName },
+                new[] { IMapSchema.SymbolsFileName, IMapSchema.FilesFileName, IMapSchema.ProjectManifestFileName, IDiFactsSchema.FileName },
                 new[] { symbols, files, manifestText, result.DiFacts.Text });
         }
 
@@ -175,7 +175,7 @@ public sealed class MapWriter : IMapWriter
 
     private DiFactsAttachment ReadDiFacts(string workDirectory)
     {
-        var path = Path.Combine(workDirectory, DiFactsSchema.FileName);
+        var path = Path.Combine(workDirectory, IDiFactsSchema.FileName);
         if (!File.Exists(path))
         {
             return DiFactsAttachment.None;

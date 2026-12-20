@@ -65,7 +65,8 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
     {
         "src/AI.Assist/AI.Assist.csproj",
         "src/AI.Assist.Cli/AI.Assist.Cli.csproj",
-        "src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj"
+        "src/AI.Assist.Abstractions/AI.Assist.Abstractions.csproj",
+        "src/AI.Assist.Common/AI.Assist.Common.csproj"
     };
 
     public Task<int> RunAsync(CancellationToken cancellationToken)

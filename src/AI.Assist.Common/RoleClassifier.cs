@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Common;
 
 /// <summary>
 /// Assigns a file or a project to src, test, docs or other. The rules are the same for every consumer,

@@ -1,4 +1,5 @@
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 using Pure.DI;
 
 namespace AI.Assist.Core;
@@ -33,6 +34,7 @@ public partial class Composition
         .Bind<IMapPaths>().To<MapPaths>()
         .Bind<INdJson>().To<NdJson>()
         .Bind<IRoleClassifier>().To<RoleClassifier>()
+        .Bind<IDiFactsWriter>().To<DiFactsWriter>()
 
         // The services of Roslyn, one of each kind.
         .Bind<ISymbolFormat>().To<SymbolFormat>()

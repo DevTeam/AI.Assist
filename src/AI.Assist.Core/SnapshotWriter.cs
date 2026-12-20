@@ -41,7 +41,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
     {
         var snapshot = System.IO.Path.Combine(repositoryRoot, IMapSchema.SnapshotDirectory);
         var symbolsDirectory = System.IO.Path.Combine(snapshot, "symbols");
-        var diDirectory = System.IO.Path.Combine(snapshot, DiFactsSchema.Directory);
+        var diDirectory = System.IO.Path.Combine(snapshot, IDiFactsSchema.Directory);
 
         var rendered = _renderer.Render(map, budget);
         _ndJson.WriteText(System.IO.Path.Combine(snapshot, IMapSchema.MapFileName), rendered.Text);
@@ -72,7 +72,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
 
             var name = SymbolFileName(project.Project, project.Framework);
             _ndJson.WriteText(System.IO.Path.Combine(diDirectory, name), project.DiFacts.Text);
-            diFiles.Add(DiFactsSchema.Directory + "/" + name);
+            diFiles.Add(IDiFactsSchema.Directory + "/" + name);
         }
 
         diFiles.Sort(System.StringComparer.Ordinal);
@@ -140,7 +140,7 @@ public sealed class SnapshotWriter : ISnapshotWriter
             existing.Sort(System.StringComparer.Ordinal);
             foreach (var file in existing)
             {
-                var relative = DiFactsSchema.Directory + "/" + System.IO.Path.GetFileName(file);
+                var relative = IDiFactsSchema.Directory + "/" + System.IO.Path.GetFileName(file);
                 if (!known.Contains(relative))
                 {
                     System.IO.File.Delete(file);

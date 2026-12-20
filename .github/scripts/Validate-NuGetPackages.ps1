@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string] $Directory,
     [Parameter(Mandatory)][string] $Version,
-    [string[]] $Ids = @('AI.Assist', 'AI.Assist.Cli', 'AI.Assist.Abstractions')
+    [string[]] $Ids = @('AI.Assist', 'AI.Assist.Cli', 'AI.Assist.Abstractions', 'AI.Assist.Common')
 )
 
 # Checks what a consumer relies on: the identity of every package, its version, and the icon and

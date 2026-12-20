@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Core;
 
 /// <summary>Builds <see cref="SymbolEntry"/> instances in a normalized, deterministic shape.</summary>
 public sealed class SymbolEntryBuilder

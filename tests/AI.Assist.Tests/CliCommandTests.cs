@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 using AI.Assist.Cli;
 using AI.Assist.Core;
 using AI.Assist.Mcp;

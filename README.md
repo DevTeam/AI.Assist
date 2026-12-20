@@ -48,23 +48,27 @@ the next section says which is which and what each costs.
 
 ## Packages
 
-The repository publishes three packages, and a consumer installs only what it uses:
+The repository publishes four packages, and a consumer installs only what it uses:
 
 | Package | Targets | Install | What it is |
 |---|---|---|---|
 | `AI.Assist` | `netstandard2.0` | `dotnet add package AI.Assist` | Compile-time code map for AI agents: signatures, spans, file cards and dependency edges in a stable NDJSON format. Add this package to a project to write its code map into obj/ai/ after a build, then publish the snapshot with the ai-assist tool. |
 | `AI.Assist.Cli` | `net10.0, net11.0` | `dotnet tool install -g AI.Assist.Cli` | Command line of AI.Assist: install the agent guidance, publish the code map snapshot and verify that it is fresh. |
-| `AI.Assist.Abstractions` | `netstandard2.0` | `dotnet add package AI.Assist.Abstractions` | The format of the code map of AI.Assist: entries, schema names, NDJSON, hashing and paths. Reference it to write map files, including the facts a container generator reports. |
+| `AI.Assist.Abstractions` | `netstandard2.0` | `dotnet add package AI.Assist.Abstractions` | The contracts and DTOs of the code map of AI.Assist: entries, file cards, manifests, schema names and the facts a container generator reports. Reference it to write map files; the implementations are in AI.Assist.Common. |
+| `AI.Assist.Common` | `netstandard2.0` | `dotnet add package AI.Assist.Common` | Implementation of the code map format of AI.Assist: NDJSON, hashing, paths, role classification and reading and writing the facts a container generator reports. |
 
 A project that adds `AI.Assist` gets the map from its own build: the package carries the MSBuild
 task, its targets and the source generator, and it has no `lib/` on purpose, so it adds no reference
 to the compiled code of a consumer. That is why the two libraries next to it, `AI.Assist.Core` and
 `AI.Assist.Tasks`, are never installed on their own: each travels inside the package that needs it.
 
-`AI.Assist.Abstractions` is the exception and the only package of the three that is a library a
-consumer references. It owns the format — entries, schema names, NDJSON, hashing, paths — so a tool
-outside this repository writes the same files and reads them back with the same code. Version it
-with care: a change of a field is a change of the format.
+`AI.Assist.Abstractions` and `AI.Assist.Common` are the exception and the only packages of the four
+that are libraries a consumer references. `AI.Assist.Abstractions` owns the contracts and DTOs —
+entries, file cards, manifests, schema names and the facts a container generator reports — and has
+no NuGet dependencies; `AI.Assist.Common` implements the format — NDJSON, hashing, paths, role
+classification and the facts reader and writer — so a tool outside this repository writes the same
+files and reads them back with the same code. Version them with care: a change of a field is a
+change of the format.
 
 `AI.Assist.Cli` is the `ai-assist` tool. It is the only thing that has to be installed to use the
 command, and it carries the MCP server of the `mcp` command inside its assembly, so no second tool is
@@ -734,7 +738,8 @@ What to do when the map is stale or absent is in
 ## Layout
 
 ```
-src/AI.Assist.Abstractions   the format: entries, schema names, NDJSON, hashing, paths
+src/AI.Assist.Abstractions   the contracts and DTOs of the format: entries, schema names, facts
+src/AI.Assist.Common         the format implementation: NDJSON, hashing, paths, roles, facts writer
 src/AI.Assist.Core           extraction and rendering: indexer, edges, cards, snapshot, installer
 src/AI.Assist.Generator      the source generator that writes the map while an IDE compiles
 src/AI.Assist.Tasks          the MSBuild task and build/AI.Assist.targets
@@ -752,8 +757,8 @@ tests                        tests of the extraction, the format, the generator 
 ```
 
 The generator is a separate assembly from the task, so the compiler loads it without the MSBuild
-dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`
-and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time. Its Roslyn
+dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`,
+`AI.Assist.Common.dll` and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time. Its Roslyn
 reference is compile-only, because the IDE already runs a compiler and a generator that brought its
 own would be rejected by the loader.
 

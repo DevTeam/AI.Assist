@@ -1,4 +1,5 @@
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 using AI.Assist.Core;
 
 namespace AI.Assist.Tests;
@@ -30,7 +31,8 @@ public sealed class TestServices : IServices
         FingerprintBuilder = new FingerprintBuilder(Hashing, Paths, NdJson);
         IndexCache = new IndexCache(FingerprintBuilder, NdJson);
         FileCards = new FileCards(Hashing, Paths, Roles);
-        DiFacts = new DiFactsProvider(NdJson, Paths, Hashing);
+        DiFactsWriter = new DiFactsWriter(NdJson, Hashing);
+        DiFacts = new DiFactsProvider(NdJson, Paths, DiFactsWriter);
         CompilationIndexer = new CompilationIndexer(
             FingerprintBuilder,
             DocumentationReader,
@@ -41,7 +43,7 @@ public sealed class TestServices : IServices
             Hashing,
             DiFacts);
         ProjectIndexer = new ProjectIndexer(Compiler, CompilationIndexer);
-        MapWriter = new MapWriter(NdJson, Paths, Hashing);
+        MapWriter = new MapWriter(NdJson, Paths, DiFactsWriter);
         Renderer = new MapRenderer(Paths, XmlDocumentation);
         Aggregator = new SolutionAggregator(Hashing);
         SnapshotWriter = new SnapshotWriter(NdJson, Paths, Renderer, MapWriter);
@@ -57,6 +59,8 @@ public sealed class TestServices : IServices
     public INdJson NdJson { get; }
 
     public IRoleClassifier Roles { get; }
+
+    public IDiFactsWriter DiFactsWriter { get; }
 
     public ISymbolFormat SymbolFormat { get; }
 

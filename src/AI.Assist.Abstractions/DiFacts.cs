@@ -9,8 +9,10 @@ namespace AI.Assist.Abstractions;
 /// bindings, edges and diagnostics. The map of a project stays the description of the sources; this
 /// file is the author's own statement about what the generator did, so the map can show it without
 /// re-deriving it from Roslyn.
+/// The constants sit on the contract rather than on a static class, the same way as
+/// <see cref="IMapSchema"/> and <see cref="IMapRoles"/>.
 /// </summary>
-public static class DiFactsSchema
+public interface IDiFactsSchema
 {
     /// <summary>Changing a record field or an ordering rule here is a schema change.</summary>
     public const int SchemaVersion = 1;
@@ -48,11 +50,11 @@ public static class DiFactsSchema
 /// </summary>
 public sealed class DiMeta
 {
-    public string Kind { get; set; } = DiFactsSchema.MetaKind;
+    public string Kind { get; set; } = IDiFactsSchema.MetaKind;
 
-    public int Schema { get; set; } = DiFactsSchema.SchemaVersion;
+    public int Schema { get; set; } = IDiFactsSchema.SchemaVersion;
 
-    public string Generator { get; set; } = DiFactsSchema.Generator;
+    public string Generator { get; set; } = IDiFactsSchema.Generator;
 
     /// <summary>The version of the generator, so a reader can tell two writers apart.</summary>
     public string GeneratorVersion { get; set; } = string.Empty;
@@ -60,7 +62,7 @@ public sealed class DiMeta
     /// <summary>The assembly the compositions belong to; a mismatch means the file describes another project.</summary>
     public string Assembly { get; set; } = string.Empty;
 
-    /// <summary>SHA256 of the records of this file, computed by <see cref="DiFactsWriter"/>.</summary>
+    /// <summary>SHA256 of the records of this file, computed by <see cref="IDiFactsWriter"/>.</summary>
     public string Fingerprint { get; set; } = string.Empty;
 
     /// <summary>The number of compositions the file describes.</summary>
@@ -70,7 +72,7 @@ public sealed class DiMeta
 /// <summary>One composition of the project.</summary>
 public sealed class DiSetup
 {
-    public string Kind { get; set; } = DiFactsSchema.SetupKind;
+    public string Kind { get; set; } = IDiFactsSchema.SetupKind;
 
     /// <summary>The full name of the composition type, for example <c>Sample.App.Composition</c>.</summary>
     public string Composition { get; set; } = string.Empty;
@@ -79,7 +81,7 @@ public sealed class DiSetup
 /// <summary>An entry point of a composition: the property or method through which a consumer asks for an instance.</summary>
 public sealed class DiRoot
 {
-    public string Kind { get; set; } = DiFactsSchema.RootKind;
+    public string Kind { get; set; } = IDiFactsSchema.RootKind;
 
     public string Composition { get; set; } = string.Empty;
 
@@ -97,7 +99,7 @@ public sealed class DiRoot
 /// <summary>One binding of a composition: the contract a consumer asks for and what the container returns.</summary>
 public sealed class DiBinding
 {
-    public string Kind { get; set; } = DiFactsSchema.BindingKind;
+    public string Kind { get; set; } = IDiFactsSchema.BindingKind;
 
     public string Composition { get; set; } = string.Empty;
 
@@ -121,7 +123,7 @@ public sealed class DiBinding
 /// <summary>One dependency of one consumer: what is injected, into which member, and by what.</summary>
 public sealed class DiEdge
 {
-    public string Kind { get; set; } = DiFactsSchema.EdgeKind;
+    public string Kind { get; set; } = IDiFactsSchema.EdgeKind;
 
     public string Composition { get; set; } = string.Empty;
 
@@ -143,7 +145,7 @@ public sealed class DiEdge
 /// <summary>A diagnostic the generator reported for a composition.</summary>
 public sealed class DiDiagnostic
 {
-    public string Kind { get; set; } = DiFactsSchema.DiagnosticKind;
+    public string Kind { get; set; } = IDiFactsSchema.DiagnosticKind;
 
     public string Composition { get; set; } = string.Empty;
 

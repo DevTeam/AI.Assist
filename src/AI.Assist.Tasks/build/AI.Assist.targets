@@ -101,14 +101,15 @@
     </ItemGroup>
 
     <!--
-    In a repository build the generator sits in its own bin/ with its two libraries beside it. A compiler
+    In a repository build the generator sits in its own bin/ with its three libraries beside it. A compiler
     loads a dependency of an analyzer from the list of analyzers and not from the directory of one, so
-    the same two files are passed again. A package needs nothing here: everything below
+    the same three files are passed again. A package needs nothing here: everything below
     analyzers/dotnet/cs is added by the package itself.
     -->
     <ItemGroup
         Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
         <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Core.dll"/>
+        <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Common.dll"/>
         <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Abstractions.dll"/>
     </ItemGroup>
 

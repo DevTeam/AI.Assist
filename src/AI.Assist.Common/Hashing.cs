@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Common;
 
 /// <summary>Hashes of the map. Every hash is lowercase hexadecimal of SHA256 over UTF-8 without BOM.</summary>
 public sealed class Hashing : IHashing

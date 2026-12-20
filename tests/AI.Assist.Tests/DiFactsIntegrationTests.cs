@@ -1,5 +1,6 @@
 using System.Globalization;
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 using AI.Assist.Core;
 
 namespace AI.Assist.Tests;
@@ -180,7 +181,7 @@ public class DiFactsIntegrationTests
         var workDirectory = _map.Services.MapWriter.WorkDirectory(repo.Root, Project);
         var manifest = _map.Services.MapWriter.Write(workDirectory, result, "1.0.0");
 
-        File.Exists(Path.Combine(workDirectory, DiFactsSchema.FileName)).ShouldBeTrue();
+        File.Exists(Path.Combine(workDirectory, IDiFactsSchema.FileName)).ShouldBeTrue();
         manifest.Di.ShouldBe(result.DiFacts.Fingerprint);
         manifest.DiEntries.ShouldBe(3);
 
@@ -198,7 +199,7 @@ public class DiFactsIntegrationTests
         var map = _map.Services.Aggregator.Aggregate(new[] { result }, "rev");
         var manifest = _map.Services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
 
-        manifest.DiFiles.ShouldBe(new[] { DiFactsSchema.Directory + "/" + Project + ".ndjson" });
+        manifest.DiFiles.ShouldBe(new[] { IDiFactsSchema.Directory + "/" + Project + ".ndjson" });
         File.Exists(repo.PathOf(".ai/di/" + Project + ".ndjson")).ShouldBeTrue();
         manifest.Projects[0].Di.ShouldBe(result.DiFacts.Fingerprint);
         manifest.Projects[0].DiEntries.ShouldBe(3);

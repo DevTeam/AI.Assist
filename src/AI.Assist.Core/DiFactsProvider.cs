@@ -67,13 +67,13 @@ public sealed class DiFactsProvider : IDiFactsProvider
 {
     private readonly INdJson _ndJson;
     private readonly IMapPaths _paths;
-    private readonly DiFactsWriter _writer;
+    private readonly IDiFactsWriter _writer;
 
-    public DiFactsProvider(INdJson ndJson, IMapPaths paths, IHashing hashing)
+    public DiFactsProvider(INdJson ndJson, IMapPaths paths, IDiFactsWriter writer)
     {
         _ndJson = ndJson;
         _paths = paths;
-        _writer = new DiFactsWriter(ndJson, hashing);
+        _writer = writer;
     }
 
     public DiFactsAttachment Read(IndexRequest request) =>

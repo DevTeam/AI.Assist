@@ -12,6 +12,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <ProjectReference Include="..\AI.Assist.Common\AI.Assist.Common.csproj"/>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(AnalyzerRoslynPackageVersion)"/>
         <!--
         Pure.DI is a generator: it composes the graph at compile time and ships no assembly of its own,

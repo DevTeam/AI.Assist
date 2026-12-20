@@ -1,5 +1,6 @@
 using System.Text;
 using AI.Assist.Abstractions;
+using AI.Assist.Common;
 
 namespace AI.Assist.Tests;
 

@@ -434,7 +434,7 @@ public sealed class MapRenderer : IMapRenderer
                 heading = true;
                 builder.Append("## Dependency injection\n\n");
                 builder.Append("Reported by a compile-time container generator in `.ai/")
-                    .Append(DiFactsSchema.Directory)
+                    .Append(IDiFactsSchema.Directory)
                     .Append("/<Project>.ndjson`: signatures and edges of the generated compositions, never the code.\n\n");
             }
 
@@ -453,7 +453,7 @@ public sealed class MapRenderer : IMapRenderer
             {
                 // A cut listing says it is cut: a reader must not take a missing edge for an absent one.
                 builder.Append("> This listing is cut at ").Append(Invariant(MaxDiEdges))
-                    .Append(" lines. The whole graph is in `.ai/").Append(DiFactsSchema.Directory).Append("/<Project>.ndjson`.\n");
+                    .Append(" lines. The whole graph is in `.ai/").Append(IDiFactsSchema.Directory).Append("/<Project>.ndjson`.\n");
             }
 
             if (facts.Facts.Diagnostics.Count > 0)

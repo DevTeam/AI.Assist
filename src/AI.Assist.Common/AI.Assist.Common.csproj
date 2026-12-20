@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>AI.Assist.Common</RootNamespace>
+        <ImplicitUsings>false</ImplicitUsings>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+        <!--
+        The implementations of the format are a library of their own: the contracts and DTOs of the map
+        live in AI.Assist.Abstractions without a dependency, while the code that reads and writes the
+        files sits here, so a consumer sees only what it references. The project is packed on its own
+        and travels inside the AI.Assist package, next to the contracts.
+        -->
+        <IsPackable>true</IsPackable>
+        <PackageId>$(BasePackageId).Common</PackageId>
+        <Description>Implementation of the code map format of $(BasePackageId): NDJSON, hashing, paths, role classification and reading and writing the facts a container generator reports.</Description>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AI.Assist.Abstractions\AI.Assist.Abstractions.csproj"/>
+        <PackageReference Include="System.Text.Json" Version="8.0.5"/>
+    </ItemGroup>
+
+</Project>

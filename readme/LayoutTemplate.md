@@ -1,7 +1,8 @@
 ## Layout
 
 ```
-src/AI.Assist.Abstractions   the format: entries, schema names, NDJSON, hashing, paths
+src/AI.Assist.Abstractions   the contracts and DTOs of the format: entries, schema names, facts
+src/AI.Assist.Common         the format implementation: NDJSON, hashing, paths, roles, facts writer
 src/AI.Assist.Core           extraction and rendering: indexer, edges, cards, snapshot, installer
 src/AI.Assist.Generator      the source generator that writes the map while an IDE compiles
 src/AI.Assist.Tasks          the MSBuild task and build/AI.Assist.targets
@@ -19,8 +20,8 @@ tests                        tests of the extraction, the format, the generator 
 ```
 
 The generator is a separate assembly from the task, so the compiler loads it without the MSBuild
-dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`
-and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time. Its Roslyn
+dependencies of the task: the package puts it in `analyzers/dotnet/cs/` next to `AI.Assist.Core.dll`,
+`AI.Assist.Common.dll` and `AI.Assist.Abstractions.dll`, which are its only dependencies at compile time. Its Roslyn
 reference is compile-only, because the IDE already runs a compiler and a generator that brought its
 own would be rejected by the loader.
 

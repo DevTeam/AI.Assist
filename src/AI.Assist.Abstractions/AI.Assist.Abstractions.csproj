@@ -14,11 +14,7 @@
         -->
         <IsPackable>true</IsPackable>
         <PackageId>$(BasePackageId).Abstractions</PackageId>
-        <Description>The format of the code map of $(BasePackageId): entries, schema names, NDJSON, hashing and paths. Reference it to write map files, including the facts a container generator reports.</Description>
+        <Description>The contracts and DTOs of the code map of $(BasePackageId): entries, file cards, manifests, schema names and the facts a container generator reports. Reference it to write map files; the implementations are in $(BasePackageId).Common.</Description>
     </PropertyGroup>
-
-    <ItemGroup>
-        <PackageReference Include="System.Text.Json" Version="8.0.5"/>
-    </ItemGroup>
 
 </Project>

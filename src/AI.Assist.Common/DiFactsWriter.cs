@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using AI.Assist.Abstractions;
 
-namespace AI.Assist.Abstractions;
+namespace AI.Assist.Common;
 
 /// <summary>
 /// Writes and reads the facts a compile-time container generator reports about the compositions of a
@@ -11,7 +12,7 @@ namespace AI.Assist.Abstractions;
 /// rest are records sorted by kind and composition with the ordinal comparer, so two runs of the same
 /// generator produce the same bytes and a diff is readable.
 /// </summary>
-public sealed class DiFactsWriter
+public sealed class DiFactsWriter : IDiFactsWriter
 {
     private readonly INdJson _ndJson;
     private readonly IHashing _hashing;
@@ -31,7 +32,7 @@ public sealed class DiFactsWriter
         var lines = RecordLines(facts);
         var meta = new DiMeta
         {
-            Generator = DiFactsSchema.Generator,
+            Generator = IDiFactsSchema.Generator,
             GeneratorVersion = facts.GeneratorVersion,
             Assembly = facts.Assembly,
             Fingerprint = _hashing.Sha256(Join(lines)),
@@ -99,16 +100,16 @@ public sealed class DiFactsWriter
         }
 
         var meta = _ndJson.Deserialize<DiMeta>(lines[0]);
-        if (meta == null || !string.Equals(meta.Kind, DiFactsSchema.MetaKind, StringComparison.Ordinal))
+        if (meta == null || !string.Equals(meta.Kind, IDiFactsSchema.MetaKind, StringComparison.Ordinal))
         {
             return DiFactsReadResult.Refused("the facts file has no meta line");
         }
 
-        if (meta.Schema != DiFactsSchema.SchemaVersion)
+        if (meta.Schema != IDiFactsSchema.SchemaVersion)
         {
             return DiFactsReadResult.Refused(
                 "the facts file has schema " + _ndJson.ToInvariant(meta.Schema)
-                + ", this reader reads " + _ndJson.ToInvariant(DiFactsSchema.SchemaVersion));
+                + ", this reader reads " + _ndJson.ToInvariant(IDiFactsSchema.SchemaVersion));
         }
 
         if (!string.IsNullOrEmpty(assemblyName)
@@ -129,19 +130,19 @@ public sealed class DiFactsWriter
             var kind = KindOf(lines[index]);
             switch (kind)
             {
-                case DiFactsSchema.SetupKind:
+                case IDiFactsSchema.SetupKind:
                     Add(facts.Setups, _ndJson.Deserialize<DiSetup>(lines[index]));
                     break;
-                case DiFactsSchema.RootKind:
+                case IDiFactsSchema.RootKind:
                     Add(facts.Roots, _ndJson.Deserialize<DiRoot>(lines[index]));
                     break;
-                case DiFactsSchema.BindingKind:
+                case IDiFactsSchema.BindingKind:
                     Add(facts.Bindings, _ndJson.Deserialize<DiBinding>(lines[index]));
                     break;
-                case DiFactsSchema.EdgeKind:
+                case IDiFactsSchema.EdgeKind:
                     Add(facts.Edges, _ndJson.Deserialize<DiEdge>(lines[index]));
                     break;
-                case DiFactsSchema.DiagnosticKind:
+                case IDiFactsSchema.DiagnosticKind:
                     Add(facts.Diagnostics, _ndJson.Deserialize<DiDiagnostic>(lines[index]));
                     break;
             }
