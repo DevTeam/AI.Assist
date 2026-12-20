@@ -675,6 +675,7 @@ public sealed class RoslynQuery : IRoslynQuery
             return null;
         }
 
+        INamedTypeSymbol? fallback = null;
         foreach (var project in projects)
         {
             if (project.Compilation == null)
@@ -683,14 +684,33 @@ public sealed class RoslynQuery : IRoslynQuery
             }
 
             var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
-            if (symbol is INamedTypeSymbol named)
+            if (symbol is not INamedTypeSymbol named)
             {
-                return named.OriginalDefinition;
+                continue;
             }
+
+            var original = named.OriginalDefinition;
+            if (IsDeclaredIn(original, project))
+            {
+                return original;
+            }
+
+            fallback ??= original;
         }
 
-        return null;
+        return fallback;
     }
+
+    /// <summary>
+    /// True when a symbol was declared in the sources of a project and not only seen through a reference
+    /// to it. A referencing compilation binds a declaration of its dependency to a symbol of its own, so
+    /// comparing that symbol with the types of the declaring compilation silently matches nothing.
+    /// </summary>
+    private static bool IsDeclaredIn(ISymbol symbol, LoadedProject project) =>
+        project.Compilation != null
+        && string.Equals(symbol.ContainingAssembly?.Name, project.AssemblyName, StringComparison.OrdinalIgnoreCase)
+        && symbol.Locations.Any(location => location.IsInSource
+                                            && project.Compilation.ContainsSyntaxTree(location.SourceTree!));
 
     /// <summary>The project whose compilation declares the type, or <c>null</c> when none does.</summary>
     private static LoadedProject? ProjectOf(ISymbol symbol, IReadOnlyList<LoadedProject> projects)
@@ -1291,44 +1311,52 @@ public sealed class RoslynQuery : IRoslynQuery
     private List<(CallEntry Entry, ISymbol? Symbol)> CallsOf(ISymbol member, IReadOnlyList<LoadedProject> projects)
     {
         var calls = new List<(CallEntry, ISymbol?)>();
-        foreach (var project in projects)
+        var project = ProjectOf(member, projects);
+        if (project?.Compilation == null)
         {
-            var compilation = project.Compilation!;
-            var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
-            foreach (var reference in member.DeclaringSyntaxReferences)
+            return calls;
+        }
+
+        var compilation = project.Compilation;
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        foreach (var reference in member.DeclaringSyntaxReferences)
+        {
+            var tree = reference.SyntaxTree;
+            if (!compilation.ContainsSyntaxTree(tree))
             {
-                var tree = reference.SyntaxTree;
-                var node = reference.GetSyntax();
-                var model = _models.Get(compilation, tree);
-                var body = Body(node);
-                if (body == null)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var root = model.GetOperation(body);
-                if (root == null)
-                {
-                    continue;
-                }
+            var node = reference.GetSyntax();
+            var model = _models.Get(compilation, tree);
+            var body = Body(node);
+            if (body == null)
+            {
+                continue;
+            }
 
-                foreach (var operation in Invocations(root))
-                {
-                    var callee = operation.TargetMethod;
-                    var entry = new CallEntry
-                    {
-                        Caller = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
-                        CallerSignature = _services.SymbolFormat.Compact(member),
-                        Callee = DocumentationCommentId.CreateDeclarationId(callee.OriginalDefinition) ?? string.Empty,
-                        CalleeSignature = _services.SymbolFormat.Compact(callee),
-                        IsLocal = callee.Locations.Any(location => location.IsInSource)
-                    };
+            var root = model.GetOperation(body);
+            if (root == null)
+            {
+                continue;
+            }
 
-                    var location = operation.Syntax.GetLocation().GetLineSpan();
-                    entry.File = _services.Paths.Relative(baseDirectory, location.Path);
-                    entry.Span = ToSpan(location);
-                    calls.Add((entry, entry.IsLocal ? callee.OriginalDefinition : null));
-                }
+            foreach (var operation in Invocations(root))
+            {
+                var callee = operation.TargetMethod;
+                var entry = new CallEntry
+                {
+                    Caller = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
+                    CallerSignature = _services.SymbolFormat.Compact(member),
+                    Callee = DocumentationCommentId.CreateDeclarationId(callee.OriginalDefinition) ?? string.Empty,
+                    CalleeSignature = _services.SymbolFormat.Compact(callee),
+                    IsLocal = callee.Locations.Any(location => location.IsInSource)
+                };
+
+                var location = operation.Syntax.GetLocation().GetLineSpan();
+                entry.File = _services.Paths.Relative(baseDirectory, location.Path);
+                entry.Span = ToSpan(location);
+                calls.Add((entry, entry.IsLocal ? callee.OriginalDefinition : null));
             }
         }
 
@@ -1596,6 +1624,7 @@ public sealed class RoslynQuery : IRoslynQuery
             return null;
         }
 
+        ISymbol? fallback = null;
         foreach (var project in projects)
         {
             if (project.Compilation == null)
@@ -1604,13 +1633,21 @@ public sealed class RoslynQuery : IRoslynQuery
             }
 
             var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
-            if (symbol != null)
+            if (symbol == null)
             {
-                return symbol.OriginalDefinition;
+                continue;
             }
+
+            var original = symbol.OriginalDefinition;
+            if (IsDeclaredIn(original, project))
+            {
+                return original;
+            }
+
+            fallback ??= original;
         }
 
-        return null;
+        return fallback;
     }
 
     /// <summary>

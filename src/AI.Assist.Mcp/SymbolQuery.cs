@@ -816,12 +816,14 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>
-    /// The declaration of an id in the compilations the session holds. The first project that resolves
-    /// it wins: a type declared in one project is the same declaration for every project that
-    /// references it.
+    /// The declaration of an id in the compilations the session holds. The project that declares the
+    /// declaration in its own sources wins over a project that only references it: a symbol of a
+    /// referencing compilation belongs to that compilation, and comparing it with the types of the
+    /// declaring compilation silently matches nothing.
     /// </summary>
     private ISymbol? Resolve(string id, IReadOnlyList<LoadedProject> projects)
     {
+        ISymbol? fallback = null;
         foreach (var project in projects)
         {
             if (project.Compilation == null)
@@ -830,13 +832,23 @@ public sealed class SymbolQuery : ISymbolQuery
             }
 
             var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation);
-            if (symbol != null)
+            if (symbol == null)
             {
-                return symbol.OriginalDefinition;
+                continue;
             }
+
+            var original = symbol.OriginalDefinition;
+            if (string.Equals(original.ContainingAssembly?.Name, project.AssemblyName, StringComparison.OrdinalIgnoreCase)
+                && original.Locations.Any(location => location.IsInSource
+                                                       && project.Compilation.ContainsSyntaxTree(location.SourceTree!)))
+            {
+                return original;
+            }
+
+            fallback ??= original;
         }
 
-        return null;
+        return fallback;
     }
 
     /// <summary>
@@ -1627,7 +1639,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var current = candidate.BaseType;
         while (current != null)
         {
-            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, target.OriginalDefinition))
+            if (IsSameDeclaration(current, target))
             {
                 return true;
             }
@@ -1637,13 +1649,30 @@ public sealed class SymbolQuery : ISymbolQuery
 
         foreach (var @interface in candidate.AllInterfaces)
         {
-            if (SymbolEqualityComparer.Default.Equals(@interface.OriginalDefinition, target.OriginalDefinition))
+            if (IsSameDeclaration(@interface, target))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True when two declarations describe one declaration. A symbol of a referencing compilation is
+    /// not equal to the same declaration resolved in its own compilation, so the documentation id is
+    /// the identity that survives two compilations of one solution.
+    /// </summary>
+    private static bool IsSameDeclaration(ISymbol left, ISymbol right)
+    {
+        if (SymbolEqualityComparer.Default.Equals(left.OriginalDefinition, right.OriginalDefinition))
+        {
+            return true;
+        }
+
+        var leftId = DocumentationCommentId.CreateDeclarationId(left.OriginalDefinition);
+        var rightId = DocumentationCommentId.CreateDeclarationId(right.OriginalDefinition);
+        return !string.IsNullOrEmpty(leftId) && string.Equals(leftId, rightId, StringComparison.Ordinal);
     }
 
     /// <summary>
