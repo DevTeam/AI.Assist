@@ -81,7 +81,7 @@ public sealed class DiFactsProvider : IDiFactsProvider
 
     public DiFactsAttachment Read(IndexRequest request, string factsPath)
     {
-        foreach (var candidate in DiFactsPaths.Candidates(request, _paths))
+        foreach (var candidate in DiFactsPaths.Candidates(request, _paths, factsPath))
         {
             if (!File.Exists(candidate))
             {

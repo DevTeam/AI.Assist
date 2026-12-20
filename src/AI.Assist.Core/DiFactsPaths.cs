@@ -11,15 +11,22 @@ namespace AI.Assist.Core;
 public static class DiFactsPaths
 {
     /// <summary>The candidates of a project in the order they are tried; a missing one is simply absent.</summary>
-    public static List<string> Candidates(IndexRequest request, IMapPaths paths)
+    public static List<string> Candidates(IndexRequest request, IMapPaths paths) =>
+        Candidates(request, paths, request.FactsPath);
+
+    /// <summary>
+    /// The candidates when the caller passes the path explicitly, so the path of the request is not the
+    /// only one an overload of the provider can read from.
+    /// </summary>
+    public static List<string> Candidates(IndexRequest request, IMapPaths paths, string factsPath)
     {
         var result = new List<string>(3);
 
         // The path MSBuild published comes first and is not a guess: a container generator outside this
         // package writes exactly there, and the layout below may differ from what the build uses.
-        if (!string.IsNullOrEmpty(request.FactsPath))
+        if (!string.IsNullOrEmpty(factsPath))
         {
-            result.Add(paths.Canonicalize(request.FactsPath));
+            result.Add(paths.Canonicalize(factsPath));
         }
 
         var projectFile = paths.ToFull(request.BaseDirectory, request.ProjectPath);

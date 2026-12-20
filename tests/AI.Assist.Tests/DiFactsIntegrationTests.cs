@@ -353,6 +353,22 @@ public class DiFactsIntegrationTests
     }
 
     [Fact]
+    public void ShouldReadFromThePathPassedToTheOverload()
+    {
+        using var repo = new TempRepo();
+        Sidecar(repo, relative: "custom/facts/di.ndjson");
+
+        // The request names no path of its own: the explicit argument is the only place the facts are,
+        // and an overload that ignored it would silently return no facts.
+        var request = Request(repo);
+        request.FactsPath.ShouldBeEmpty();
+        var attachment = _map.Services.DiFacts.Read(request, repo.PathOf("custom/facts/di.ndjson"));
+
+        attachment.HasFacts.ShouldBeTrue();
+        attachment.Diagnostic.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void ShouldNotDuplicateThePublishedPathAmongTheCandidates()
     {
         using var repo = new TempRepo();
