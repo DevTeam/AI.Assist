@@ -150,6 +150,15 @@ public sealed class CliCommandTests : IDisposable
         _console.Out.ShouldContain("install");
     }
 
+    [Fact]
+    public void ShouldNotClaimThatADryRunOfInitInstalledTheGuidance()
+    {
+        _commands.Init(_repo.Root, dryRun: true).ShouldBe(0);
+
+        _console.Out.ShouldContain("Dry run");
+        _console.Out.ShouldNotContain("Guidance installed.");
+    }
+
     /// <summary>
     /// A file the tool did not write is a conflict and the command exits with 1: a file a person owns
     /// cannot be replaced by an install, and the exit code is what a script reads.

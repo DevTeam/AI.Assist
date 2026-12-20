@@ -70,9 +70,22 @@ public sealed class Commands : ICommands
             return 1;
         }
 
-        // A second run reports every owned file as keep, and calling that an install would tell a person
-        // that something changed when nothing did.
-        _console.WriteLine(changed ? "Guidance installed." : "Nothing to do: the guidance is already installed.");
+        // A dry run writes nothing, so it must not report the guidance as installed. A second run
+        // reports every owned file as keep, and calling that an install would tell a person that
+        // something changed when nothing did.
+        if (!changed)
+        {
+            _console.WriteLine("Nothing to do: the guidance is already installed.");
+        }
+        else if (dryRun)
+        {
+            _console.WriteLine("Dry run: nothing was written.");
+        }
+        else
+        {
+            _console.WriteLine("Guidance installed.");
+        }
+
         return 0;
     }
 
