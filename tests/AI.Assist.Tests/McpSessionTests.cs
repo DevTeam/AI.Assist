@@ -133,6 +133,61 @@ public class McpSessionTests
     }
 
     [Fact]
+    public void ShouldPublishExactlyTheDocumentedTools()
+    {
+        using var session = Start();
+        session.Request(InitializeId, "initialize", new
+        {
+            protocolVersion = "2025-06-18",
+            capabilities = new { },
+            clientInfo = new { name = "ai-assist-test", version = "1.0.0" }
+        });
+        session.Notify("notifications/initialized");
+
+        var answer = session.Request(ListToolsId, "tools/list", new { });
+        var names = Names(answer);
+
+        // The README table of the MCP server is a contract: a missing tool is one no client can call,
+        // and an extra one is a capability the documentation does not describe. Both are failures.
+        string[] documented =
+        [
+            "add_using_preview", "apply_change", "call_graph", "check_code", "data_flow", "diagnostics",
+            "find_references", "find_symbol", "format_preview", "get_symbol", "impact", "infer_type", "members",
+            "outline", "overrides", "rename_preview", "resolve_at", "session_load", "session_status",
+            "sessions_list", "symbol_at", "type_hierarchy", "usings"
+        ];
+
+        names.OrderBy(name => name, StringComparer.Ordinal).ShouldBe(documented.OrderBy(name => name, StringComparer.Ordinal));
+
+        // Every published tool has an annotation set and a schema of an object, which is what a client
+        // validates a call against before sending it. A client decides what to confirm with a person from
+        // the annotations: a tool that only reads declares itself read-only, and only apply_change is
+        // allowed to be destructive. session_load is not read-only in its cost, so it may leave the hint
+        // unset rather than claim a property it does not have.
+        foreach (var tool in Tools(answer))
+        {
+            var name = tool.GetProperty("name").GetString()!;
+            var annotations = tool.GetProperty("annotations");
+            annotations.TryGetProperty("idempotentHint", out _).ShouldBeTrue(name);
+            tool.GetProperty("inputSchema").GetProperty("type").GetString().ShouldBe("object", name);
+            tool.GetProperty("inputSchema").GetRawText().ShouldNotContain("cancellationToken", Case.Insensitive, name);
+
+            if (name is "apply_change")
+            {
+                annotations.GetProperty("destructiveHint").GetBoolean().ShouldBeTrue(name);
+                annotations.GetProperty("readOnlyHint").GetBoolean().ShouldBeFalse(name);
+                continue;
+            }
+
+            annotations.GetProperty("destructiveHint").GetBoolean().ShouldBeFalse(name);
+            if (name is not "session_load")
+            {
+                annotations.GetProperty("readOnlyHint").GetBoolean().ShouldBeTrue(name);
+            }
+        }
+    }
+
+    [Fact]
     public void ShouldWriteNothingToStandardOutputButProtocolMessages()
     {
         using var session = Start();
@@ -190,6 +245,40 @@ public class McpSessionTests
             // A session that cannot answer at a higher level says why, so a caller can act instead of
             // believing an empty answer means the code has no declarations.
             root.GetProperty("reason").GetString().ShouldNotBeNullOrEmpty();
+        }
+        finally
+        {
+            Directory.Delete(empty, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ShouldRefuseAnUnknownCardOnAServerWithoutTheMapFallback()
+    {
+        var empty = Path.Combine(Path.GetTempPath(), "ai-assist-mcp-strict-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(empty);
+        try
+        {
+            using var session = McpSession.Start(empty, "--no-map-fallback");
+            session.Request(InitializeId, "initialize", new
+            {
+                protocolVersion = "2025-06-18",
+                capabilities = new { },
+                clientInfo = new { name = "ai-assist-test", version = "1.0.0" }
+            });
+            session.Notify("notifications/initialized");
+
+            var answer = session.Request(
+                ListToolsId + 1,
+                "tools/call",
+                new { name = "get_symbol", arguments = new { id = "T:Missing.Type" } });
+            using var card = JsonDocument.Parse(StatusText(answer));
+            var root = card.RootElement;
+
+            // The card of a declaration the session does not hold is a refusal on this server, and the
+            // refusal reaches the client through the tool rather than being replaced by a plain error.
+            root.GetProperty("tier").GetString().ShouldBe(SessionTiers.Refused);
+            root.GetProperty("reason").GetString()!.ShouldContain("--no-map-fallback");
         }
         finally
         {

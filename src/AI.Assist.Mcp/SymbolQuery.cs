@@ -187,10 +187,17 @@ public sealed class SymbolQuery : ISymbolQuery
         if (target == null)
         {
             // The declaration is not held by this session: the answer says so instead of claiming the
-            // declaration has no uses, which is a different and much stronger statement.
+            // declaration has no uses, which is a different and much stronger statement. A server that
+            // may not fall back to the map refuses such a question with the flag named in the reason.
+            var reason = "The declaration " + id + " belongs to no project this session loaded, so its uses are unknown.";
+            if (!_session.MapFallback)
+            {
+                return Refuse(result, reason);
+            }
+
             result.Tier = SessionTiers.Map;
-            result.Reason = "The declaration " + id + " belongs to no project this session loaded, so its uses are unknown.";
-            return result;
+            result.Reason = reason;
+            return Mark(projects, result);
         }
 
         result.Signature = _services.SymbolFormat.Compact(target);
@@ -1282,9 +1289,10 @@ public sealed class SymbolQuery : ISymbolQuery
 
         if (selected.Count == 0)
         {
-            result.Tier = SessionTiers.Map;
-            result.Reason = "No loaded project matches '" + project + "'.";
-            return result;
+            var reason = "No loaded project matches '" + project + "'.";
+            return _session.MapFallback
+                ? NotFound(result, reason)
+                : Refuse(result, reason);
         }
 
         var found = new List<DiagnosticItem>();

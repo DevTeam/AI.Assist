@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
@@ -55,7 +56,19 @@ public sealed class SessionStatusTool
         });
 
     /// <summary>The status as the structured content of a result, with the same text beside it.</summary>
-    public CallToolResult Status(string? session = null) => Answer(() => _status.Read(_sessions.Get(session).Root));
+    public CallToolResult Status(string? session = null) =>
+        Answer(() =>
+        {
+            var lease = _sessions.Get(session);
+            var status = _status.Read(lease.Root);
+
+            // The status reads files only, yet it is still an answer of this session: it names the
+            // generation of the code the session holds and whether that code moved on since it was
+            // compiled, exactly as every other answer does.
+            status.Generation = lease.Session.Generation;
+            status.Stale = lease.Session.LoadedProjects.Any(project => project.IsStale());
+            return status;
+        });
 
     private static CallToolResult Answer<T>(Func<T> answer)
     {

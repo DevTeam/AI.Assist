@@ -122,7 +122,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             result.Reason = project is { Length: > 0 }
                 ? "No project named '" + project + "' was found under " + Root + "."
                 : "No project file was found under " + Root + ".";
-            return result;
+            return Stamped(result);
         }
 
         foreach (var target in targets)
@@ -141,6 +141,36 @@ public sealed class WorkspaceSession : IWorkspaceSession
             // A session that could not compile says why in a sentence a caller can act on, and the
             // first project's message is the one that matters: the others usually failed the same way.
             result.Reason = result.Projects.Count > 0 ? result.Projects[0].Error : string.Empty;
+
+            // A server started with --no-map-fallback refuses instead of naming a level it did not reach.
+            if (!MapFallback)
+            {
+                result.Tier = SessionTiers.Refused;
+                result.Reason += " This server was started with --no-map-fallback, so it refuses instead of "
+                                 + "describing the map of the last build.";
+            }
+        }
+
+        return Stamped(result);
+    }
+
+    /// <summary>
+    /// Stamps an answer of a load with the generation of the session and whether any compilation it
+    /// holds moved on. Every answer of the server carries the provenance, and a load is an answer too.
+    /// </summary>
+    private SessionLoadResult Stamped(SessionLoadResult result)
+    {
+        result.Generation = Generation;
+        lock (_gate)
+        {
+            foreach (var project in _loaded.Values)
+            {
+                if (project.Loaded && project.IsStale())
+                {
+                    result.Stale = true;
+                    break;
+                }
+            }
         }
 
         return result;
@@ -212,7 +242,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
         {
             result.Tier = SessionTiers.Compilation;
             result.Reason = "No loaded project compiles the file that changed, so nothing was reloaded.";
-            return result;
+            return Stamped(result);
         }
 
         foreach (var target in targets)
@@ -227,7 +257,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             result.Reason = result.Projects.Count > 0 ? result.Projects[0].Error : string.Empty;
         }
 
-        return result;
+        return Stamped(result);
     }
 
     /// <summary>
