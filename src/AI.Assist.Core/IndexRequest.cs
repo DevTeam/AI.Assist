@@ -82,8 +82,6 @@ public sealed class IndexRequest
 
     public string Revision { get; set; } = string.Empty;
 
-    public string GeneratorVersion { get; set; } = string.Empty;
-
     /// <summary>
     /// True when the compilation describes code that is being typed and may not compile yet. A
     /// design-time compilation never reports its errors: half a method in the editor is not a defect

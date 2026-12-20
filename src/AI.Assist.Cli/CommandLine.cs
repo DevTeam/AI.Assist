@@ -85,7 +85,7 @@ public sealed class CommandLine : ICommandLine
         var dryRun = false;
         var verbose = false;
         var allowWrites = false;
-        var maxSessions = AI.Assist.Mcp.SessionPlan.DefaultMaxSessions;
+        var maxSessions = Mcp.SessionPlan.DefaultMaxSessions;
         var mapFallback = true;
         for (var i = 1; i < args.Length; i++)
         {
@@ -160,7 +160,7 @@ public sealed class CommandLine : ICommandLine
 
         if (command == "mcp")
         {
-            return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : AI.Assist.Mcp.ResponseBudget.Default, mapFallback);
+            return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : Mcp.ResponseBudget.Default, mapFallback);
         }
 
         var repositoryRoot = _repository.FindRoot(start);
@@ -182,7 +182,7 @@ public sealed class CommandLine : ICommandLine
             case "mcp":
                 // No usage text, no banner and no verbose output above this line: everything the
                 // command prints before the session starts would be read as a protocol message.
-                return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : AI.Assist.Mcp.ResponseBudget.Default, mapFallback);
+                return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : Mcp.ResponseBudget.Default, mapFallback);
             default:
                 _console.WriteError("Unknown command: " + command);
                 _console.WriteLine(Usage);
@@ -231,6 +231,6 @@ public sealed class CommandLine : ICommandLine
             resolved.Add((_repository.FindRoot(canonical), mayWrite || allowWrites));
         }
 
-        return _mcp.Serve(AI.Assist.Mcp.SessionPlan.Of(resolved, maxSessions, mapFallback), budget);
+        return _mcp.Serve(Mcp.SessionPlan.Of(resolved, maxSessions, mapFallback), budget);
     }
 }

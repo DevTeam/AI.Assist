@@ -1,4 +1,3 @@
-using System;
 using AI.Assist.Core;
 
 namespace AI.Assist.Cli;

@@ -1,7 +1,4 @@
-using System;
-using System.IO;
 using System.Text;
-using System.Text.Json;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Tests;
@@ -117,7 +114,7 @@ public class NdJsonTests
         var path = repo.PathOf("symbols.ndjson");
 
         // When
-        _services.NdJson.Write(path, new[] { new SymbolEntry { Id = "T:Sample.Имя+Inner", Signature = "class Имя" } }, (left, right) => 0, out _);
+        _services.NdJson.Write(path, new[] { new SymbolEntry { Id = "T:Sample.Имя+Inner", Signature = "class Имя" } }, (_, _) => 0, out _);
 
         // Then
         repo.Read("symbols.ndjson").ShouldContain("Sample.Имя+Inner");

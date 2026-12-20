@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 namespace AI.Assist.Build.Core;
 
 /// <summary>Resolves the directories of the repository from the location of the build assembly.</summary>

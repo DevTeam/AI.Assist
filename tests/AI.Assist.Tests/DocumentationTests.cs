@@ -1,5 +1,3 @@
-using System;
-using System.Linq;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
@@ -53,7 +51,7 @@ public class DocumentationTests
 
         var format = _map.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
         format.ShouldNotBeNull();
-        format!.Documentation.ShouldStartWith("Formats an order.");
+        format.Documentation.ShouldStartWith("Formats an order.");
         format.Documentation.ShouldContain("Params: order — The order to print.");
         format.Documentation.ShouldContain("Returns: The text of the order.");
         format.Documentation.ShouldContain("Throws: ArgumentNullException — When order is null.");
@@ -69,7 +67,7 @@ public class DocumentationTests
         count.ShouldNotBeNull();
 
         // A comment that says one thing renders as exactly that thing: a label would only add noise.
-        count!.Documentation.ShouldBe("The number of lines in the order.");
+        count.Documentation.ShouldBe("The number of lines in the order.");
     }
 
     [Fact]
@@ -80,7 +78,7 @@ public class DocumentationTests
 
         var formatter = _map.Find(result, "T:Sample.Core.IOrderFormatter");
         formatter.ShouldNotBeNull();
-        formatter!.Documentation.ShouldContain("Remarks: Holds nothing between calls, so one instance serves the whole application.");
+        formatter.Documentation.ShouldContain("Remarks: Holds nothing between calls, so one instance serves the whole application.");
         formatter.Documentation.ShouldNotContain("\n");
     }
 
@@ -94,7 +92,7 @@ public class DocumentationTests
         // documented contract is implemented by undocumented code.
         var inherited = _map.Find(result, "M:Sample.Core.TextOrderFormatter.Format(Sample.Core.Order)~System.String");
         inherited.ShouldNotBeNull();
-        inherited!.Documentation.ShouldStartWith("Formats an order.");
+        inherited.Documentation.ShouldStartWith("Formats an order.");
         inherited.Documentation.ShouldContain("Returns: The text of the order.");
     }
 
@@ -106,7 +104,7 @@ public class DocumentationTests
 
         var run = _map.Find(result, "M:Sample.Core.Undocumented.Run");
         run.ShouldNotBeNull();
-        run!.Documentation.ShouldBeEmpty();
+        run.Documentation.ShouldBeEmpty();
     }
 
     [Fact]
@@ -119,7 +117,7 @@ public class DocumentationTests
         // mention at all; a reader of the map has to be able to follow them.
         var formatter = _map.Find(result, "T:Sample.Core.TextOrderFormatter");
         formatter.ShouldNotBeNull();
-        formatter!.Documentation.ShouldContain("See Order and IOrderFormatter.");
+        formatter.Documentation.ShouldContain("See Order and IOrderFormatter.");
         formatter.Documentation.ShouldNotContain("T:Sample.Core.Order");
 
         formatter.Dependencies.ShouldContain("T:Sample.Core.Order");
@@ -136,7 +134,7 @@ public class DocumentationTests
         // it would promise a neighbouring entry that does not exist.
         var format = _map.Find(result, "M:Sample.Core.IOrderFormatter.Format(Sample.Core.Order)~System.String");
         format.ShouldNotBeNull();
-        format!.Dependencies.ShouldNotContain("T:System.ArgumentNullException");
+        format.Dependencies.ShouldNotContain("T:System.ArgumentNullException");
     }
 
     [Fact]

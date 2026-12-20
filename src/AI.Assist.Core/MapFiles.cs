@@ -31,7 +31,7 @@ public sealed class MapFiles : IEquatable<MapFiles>
     /// True when the directory already holds exactly these files. A missing file or a different
     /// content means the map of the disk describes another moment.
     /// </summary>
-    public bool IsOnDisk(string workDirectory, AI.Assist.Abstractions.INdJson ndJson)
+    public bool IsOnDisk(string workDirectory, Abstractions.INdJson ndJson)
     {
         for (var i = 0; i < Names.Count; i++)
         {

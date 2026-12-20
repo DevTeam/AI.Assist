@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -44,7 +39,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldFollowTheCallsOfABodyToTheDepthAsked()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.CallGraph("M:Fresh.Shape.Describe~System.Int32", 1);
 
@@ -65,7 +60,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldNameTheFileAndTheSpanOfEveryCall()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.CallGraph("M:Fresh.Shape.Describe~System.Int32", 1);
 
@@ -77,7 +72,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldReportACallIntoAPackageAndNotFollowIt()
     {
-        var (_, semantic, _) = Loaded(
+        var semantic = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Writer\n"
@@ -98,7 +93,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldSayThatTheWalkStoppedAtTheDepthBound()
     {
-        var (_, semantic, _) = Loaded(
+        var semantic = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Chain\n"
@@ -126,7 +121,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldCapTheDepthAtFive()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.CallGraph("M:Fresh.Shape.Describe~System.Int32", 100);
 
@@ -154,7 +149,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldNameAMemberThatNoLoadedProjectDeclares()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.CallGraph("M:Fresh.Missing.Run~System.Int32", 2);
 
@@ -165,7 +160,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldReportWhatImplementsAnInterfaceMember()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.Overrides("M:Fresh.IShape.Area~System.Int32");
 
@@ -182,7 +177,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldReportWhatOverridesAMemberAndWhatItOverrides()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var overriddenBy = semantic.Overrides("M:Fresh.Shape.Area~System.Int32");
         overriddenBy.Entries.ShouldContain(entry =>
@@ -198,7 +193,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldReportTheTypesThatDeriveFromOrImplementOne()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var derived = semantic.Overrides("T:Fresh.Shape");
         derived.Entries.ShouldContain(entry => entry.Id == "T:Fresh.Square" && entry.Relation == "derives");
@@ -210,7 +205,7 @@ public class CallGraphTests : IDisposable
     [Fact]
     public void ShouldSayThatNothingOverridesAMemberOfASealedType()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var semantic = Loaded(Source);
 
         var result = semantic.Overrides("M:Fresh.Shape.Other~System.Int32");
 
@@ -266,7 +261,7 @@ public class CallGraphTests : IDisposable
         none.Diagnostics.ShouldBeEmpty();
     }
 
-    private (IWorkspaceSession Session, IRoslynQuery Semantic, string Root) Loaded(string source)
+    private IRoslynQuery Loaded(string source)
     {
         var root = Directory(source);
         var services = new TestServices();
@@ -275,7 +270,7 @@ public class CallGraphTests : IDisposable
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
-        return (session, new RoslynQuery(services, session, symbols), root);
+        return new RoslynQuery(services, session, symbols);
     }
 
     private string Directory(string source)

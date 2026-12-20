@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -48,12 +44,12 @@ public class SymbolAtTests : IDisposable
         + "    }\n"
         + "}\n";
 
-    private readonly System.Collections.Generic.List<string> _roots = new();
+    private readonly List<string> _roots = new();
 
     [Fact]
     public void ShouldResolveTheDeclarationAtItsName()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         // Line 5 holds the signature, and column 23 is the name `Text` in it.
         var result = symbols.At("Hello.cs", 5, 23);
@@ -71,7 +67,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldNameTheTypeThatContainsThePosition()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         // Inside the body of Text: the member is Text and the declaration around it is the type.
         var result = symbols.At("Hello.cs", 7, 20);
@@ -86,7 +82,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldSayThatAPositionOutsideEveryDeclarationHoldsNone()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         // The namespace line declares no member, so the answer says so instead of picking a neighbour.
         var result = symbols.At("Hello.cs", 1, 1);
@@ -98,7 +94,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldSayWhenNoLoadedProjectCompilesTheFile()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         var result = symbols.At("Elsewhere.cs", 1, 1);
 
@@ -126,7 +122,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldRefuseAPositionThatIsNotOneBased()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         Should.Throw<ArgumentException>(() => symbols.At("Hello.cs", 0, 1));
         Should.Throw<ArgumentException>(() => symbols.At("Hello.cs", 1, 0));
@@ -135,7 +131,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldNumberEachLoadWithItsOwnGeneration()
     {
-        var (session, symbols, root) = Loaded();
+        var (session, symbols, _) = Loaded();
 
         var first = session.Generation;
         var answer = symbols.Find("Hello", 50);
@@ -149,7 +145,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldNotCallAnAnswerStaleWhileTheFilesAreUnchanged()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, _) = Loaded();
 
         var answer = symbols.Find("Hello", 50);
 
@@ -162,7 +158,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldCallAnAnswerStaleAfterASourceFileChanged()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, root) = Loaded();
 
         var before = symbols.Find("Hello", 50);
         before.Stale.ShouldBeFalse();
@@ -179,7 +175,7 @@ public class SymbolAtTests : IDisposable
     [Fact]
     public void ShouldCallAnAnswerStaleAfterASourceFileIsDeleted()
     {
-        var (session, symbols, root) = Loaded();
+        var (_, symbols, root) = Loaded();
 
         File.Delete(Path.Combine(root, "Hello.cs"));
 

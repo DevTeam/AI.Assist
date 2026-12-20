@@ -1,6 +1,3 @@
-using System;
-using AI.Assist.Abstractions;
-
 namespace AI.Assist.Tests;
 
 public class MapPathsTests

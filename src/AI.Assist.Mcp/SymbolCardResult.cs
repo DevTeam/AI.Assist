@@ -1,5 +1,3 @@
-using System;
-
 namespace AI.Assist.Mcp;
 
 /// <summary>

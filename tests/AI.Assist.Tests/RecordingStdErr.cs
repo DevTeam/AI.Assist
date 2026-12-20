@@ -8,9 +8,9 @@ namespace AI.Assist.Tests;
 /// </summary>
 public sealed class RecordingStdErr : IStdErr
 {
-    private readonly System.Collections.Generic.List<string> _lines = new();
+    private readonly List<string> _lines = new();
 
-    public System.Collections.Generic.IReadOnlyList<string> Lines => _lines;
+    public IReadOnlyList<string> Lines => _lines;
 
     public void Write(string text) => _lines.Add(text);
 }

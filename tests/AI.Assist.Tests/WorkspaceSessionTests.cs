@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -79,11 +76,11 @@ public class WorkspaceSessionTests
     /// A directory with one project file, or with none. The file is never built: the query of the test
     /// answers for it, so the directory only has to look like a repository to the session.
     /// </summary>
-    private sealed class ProjectDirectory : System.IDisposable
+    private sealed class ProjectDirectory : IDisposable
     {
         public ProjectDirectory(string? name)
         {
-            Root = Path.Combine(Path.GetTempPath(), "ai-assist-session-" + System.Guid.NewGuid().ToString("N"));
+            Root = Path.Combine(Path.GetTempPath(), "ai-assist-session-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
             if (name != null)
             {

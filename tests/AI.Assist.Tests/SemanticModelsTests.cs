@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-using System.Threading;
 using AI.Assist.Mcp;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -49,10 +46,14 @@ public class SemanticModelsTests : IDisposable
 
         // The compiler builds a new model for every call, so the cache is what makes the second answer
         // cheap: without it this assertion would be about Roslyn and would fail.
-        ReferenceEquals(compilation.GetSemanticModel(tree), compilation.GetSemanticModel(tree))
+        var firstModel = compilation.GetSemanticModel(tree);
+        var secondModel = compilation.GetSemanticModel(tree);
+        ReferenceEquals(firstModel, secondModel)
             .ShouldBeFalse("Roslyn does not cache the model of a tree; the cache of this server is the answer.");
 
-        ReferenceEquals(models.Get(compilation, tree), models.Get(compilation, tree)).ShouldBeTrue();
+        var cached = models.Get(compilation, tree);
+        var again = models.Get(compilation, tree);
+        ReferenceEquals(cached, again).ShouldBeTrue();
     }
 
     [Fact]

@@ -14,7 +14,7 @@ namespace AI.Assist.Abstractions;
 /// </summary>
 public sealed class NdJson : INdJson
 {
-    private readonly JsonSerializerOptions Options = new()
+    private readonly JsonSerializerOptions _options = new()
     {
         // The map is read by tools and models, not browsers: do not escape '+' or non-ASCII letters
         // of identifiers, because an escaped name no longer matches a grep in sources.
@@ -28,7 +28,7 @@ public sealed class NdJson : INdJson
     };
 
     public string Serialize<T>(T value) =>
-        JsonSerializer.Serialize(value, Options);
+        JsonSerializer.Serialize(value, _options);
 
     public void Write<T>(string path, IEnumerable<T> items, Comparison<T> comparison, out int count)
     {
@@ -83,7 +83,7 @@ public sealed class NdJson : INdJson
                 continue;
             }
 
-            var item = JsonSerializer.Deserialize<T>(line, Options);
+            var item = JsonSerializer.Deserialize<T>(line, _options);
             if (item != null)
             {
                 result.Add(item);
@@ -108,7 +108,7 @@ public sealed class NdJson : INdJson
 
         try
         {
-            return JsonSerializer.Deserialize<T>(line, Options);
+            return JsonSerializer.Deserialize<T>(line, _options);
         }
         catch (JsonException)
         {

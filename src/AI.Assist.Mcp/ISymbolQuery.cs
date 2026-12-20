@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Mcp;

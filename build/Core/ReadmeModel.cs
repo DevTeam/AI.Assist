@@ -20,7 +20,7 @@ sealed record ReadmeSection(string Text);
 sealed record ReadmeCommand(string Name, string Description);
 
 /// <summary>One step of the build of this repository, as its target registered it.</summary>
-sealed record ReadmeBuildStep(string Name, IReadOnlyList<string> Aliases, string Description);
+sealed record ReadmeBuildStep(string Name, string Description);
 
 /// <summary>One MSBuild property of the map: its name, its default and its meaning.</summary>
 sealed record ReadmeProperty(string Name, string Default, string Description);

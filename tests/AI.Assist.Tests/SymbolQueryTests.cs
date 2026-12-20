@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -38,7 +34,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldFindADeclarationByName()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Find("Text", 50);
 
@@ -59,13 +55,13 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldDescribeADeclarationByItsId()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
         var id = "T:Fresh.Hello";
 
         var info = symbols.Get(id).Symbol;
 
         info.ShouldNotBeNull();
-        info!.Id.ShouldBe(id);
+        info.Id.ShouldBe(id);
         info.Name.ShouldBe("Hello");
         info.Namespace.ShouldBe("Fresh");
         info.Kind.ShouldBe("class");
@@ -79,7 +75,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldFindTheUsesOfADeclaration()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
         var id = "M:Fresh.Hello.Text";
 
         var result = symbols.References(id, 50);
@@ -99,7 +95,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldNotCountTheDeclarationAsAUseOfItself()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.References("T:Fresh.Hello", 50);
 
@@ -110,7 +106,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldSayThatUsesAreUnknownForADeclarationItDoesNotHold()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.References("M:System.String.Format(System.String)", 50);
 
@@ -148,7 +144,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldCutALongAnswerAndSaySo()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Find("e", 2);
 
@@ -160,7 +156,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldContinueASearchAfterTheLastRecordItReturned()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var first = symbols.Find("e", 2);
         var second = symbols.Find("e", 2, first.NextCursor);
@@ -181,7 +177,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldWalkTheWholeListWithoutLosingARecord()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
         var all = symbols.Find("e", 400).Symbols.Select(symbol => symbol.Id).ToList();
 
         var walked = new List<string>();
@@ -202,7 +198,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldStartOverWhenTheCursorNamesNoRecord()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         var first = symbols.Find("e", 2);
         var stale = symbols.Find("e", 2, "no such record");
@@ -216,7 +212,7 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldPageTheUsesOfADeclaration()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
         var id = "M:Fresh.Hello.Text";
 
         var first = symbols.References(id, 1);
@@ -235,19 +231,19 @@ public class SymbolQueryTests : IDisposable
     [Fact]
     public void ShouldSearchTheCommentOfADeclarationOnlyWhenAsked()
     {
-        var (session, symbols) = Loaded();
+        var symbols = Loaded();
 
         // The word is in the comment of Hello and in no name, so the default search does not find it:
         // a search by name is what a caller gets unless it says otherwise.
         symbols.Find("greeting", 50).Symbols.ShouldBeEmpty();
 
-        var documented = symbols.Find("greeting", 50, null, inDocumentation: true);
+        var documented = symbols.Find("greeting", 50, inDocumentation: true);
 
         documented.Symbols.Select(symbol => symbol.Id).ShouldBe(["T:Fresh.Hello"]);
         documented.Symbols[0].Documentation.ShouldBe("One greeting.");
     }
 
-    private (IWorkspaceSession Session, ISymbolQuery Symbols) Loaded()
+    private ISymbolQuery Loaded()
     {
         var directory = new FreshDirectory("Fresh", Source);
         _directories.Add(directory);
@@ -256,11 +252,11 @@ public class SymbolQueryTests : IDisposable
         var loaded = session.Load("Fresh", CancellationToken.None);
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
-        return (session, new SymbolQuery(services, session, new MapIndex(directory.Root, services)));
+        return new SymbolQuery(services, session, new MapIndex(directory.Root, services));
     }
 
     /// <summary>The directories this test created, removed when it is done with them.</summary>
-    private readonly System.Collections.Generic.List<FreshDirectory> _directories = new();
+    private readonly List<FreshDirectory> _directories = new();
 
     public void Dispose()
     {

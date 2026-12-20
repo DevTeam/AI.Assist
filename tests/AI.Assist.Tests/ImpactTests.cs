@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -41,7 +37,7 @@ public class ImpactTests : IDisposable
 
     private static readonly string[] Projects = ["Base", "Middle", "Top"];
 
-    private readonly System.Collections.Generic.List<string> _roots = new();
+    private readonly List<string> _roots = new();
 
     [Fact]
     public void ShouldNameTheProjectThatDeclaresTheDeclaration()

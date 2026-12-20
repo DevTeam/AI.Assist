@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using AI.Assist.Abstractions;
-using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
 
@@ -27,13 +26,13 @@ public sealed class Watcher : IWatcher
     /// <summary>A formatter saves a file several times in a row; one compilation per pause is enough.</summary>
     private const int DebounceMs = 500;
 
-    private readonly string[] IgnoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
+    private readonly string[] _ignoredSegments = ["obj", "bin", "artifacts", "node_modules", ".git", ".vs", ".idea"];
 
     /// <summary>
     /// Files whose content changes how every source below them is read or bound. A map built with the
     /// old rules is worse than no map, so a change here rebuilds every project of the directory.
     /// </summary>
-    private readonly string[] ConfigurationNames =
+    private readonly string[] _configurationNames =
     [
         ".editorconfig",
         ".globalconfig",
@@ -226,7 +225,7 @@ public sealed class Watcher : IWatcher
         }
 
         var directory = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(directory) || !_paths.IsWithin(_root, directory!))
+        if (string.IsNullOrEmpty(directory) || !_paths.IsWithin(_root, directory))
         {
             return;
         }
@@ -241,7 +240,7 @@ public sealed class Watcher : IWatcher
         {
             foreach (var project in _projects)
             {
-                if (_paths.IsWithin(directory!, project.Directory))
+                if (_paths.IsWithin(directory, project.Directory))
                 {
                     _due[project.Path] = DateTime.UtcNow;
                 }
@@ -251,7 +250,7 @@ public sealed class Watcher : IWatcher
 
     private bool IsConfigurationName(string name)
     {
-        foreach (var candidate in ConfigurationNames)
+        foreach (var candidate in _configurationNames)
         {
             if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
             {
@@ -264,7 +263,7 @@ public sealed class Watcher : IWatcher
 
     private bool IsIgnoredSegment(string segment)
     {
-        foreach (var ignored in IgnoredSegments)
+        foreach (var ignored in _ignoredSegments)
         {
             if (string.Equals(ignored, segment, StringComparison.OrdinalIgnoreCase))
             {

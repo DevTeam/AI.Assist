@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
@@ -58,7 +55,7 @@ public class DiFactsIntegrationTests
         return facts;
     }
 
-    private string Sidecar(TempRepo repo, DiFacts? facts = null, int schema = 1, string relative = "src/obj/ai/" + Project + "/di.ndjson")
+    private void Sidecar(TempRepo repo, DiFacts? facts = null, int schema = 1, string relative = "src/obj/ai/" + Project + "/di.ndjson")
     {
         var text = new DiFactsWriter(new NdJson(), new Hashing()).Render(facts ?? Facts());
         if (schema != 1)
@@ -66,7 +63,7 @@ public class DiFactsIntegrationTests
             text = text.Replace("\"schema\":1", "\"schema\":" + schema.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
-        return repo.Write(relative, text);
+        repo.Write(relative, text);
     }
 
     /// <summary>The map of one project, attached to facts the way a build attaches them.</summary>

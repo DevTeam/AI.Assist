@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using AI.Assist.Core;
@@ -102,14 +101,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new ResolveResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<ResolveResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so no position can be resolved: a binding exists only in "
                 + "a compilation. Call session_load first.",
@@ -123,7 +122,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
         if (!Locate(result.File, line, column, projects, out var project, out var model, out var node))
         {
-            return Explain<ResolveResult>(
+            return Explain(
                 result,
                 "No loaded project compiles a file named '" + result.File + "', or the position lies past its "
                 + "last line. The answer names no binding rather than guessing one from a similar place.",
@@ -161,7 +160,7 @@ public sealed class RoslynQuery : IRoslynQuery
             var alias = model.GetAliasInfo(node);
             if (alias != null)
             {
-                result.Alias = alias.Target?.ToDisplayString() ?? string.Empty;
+                result.Alias = alias.Target.ToDisplayString();
             }
         }
 
@@ -181,7 +180,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new CheckResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation,
             Checked = text == null ? "file" : "text"
         };
@@ -189,7 +188,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<CheckResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so no file can be checked: a diagnostic exists only in a "
                 + "compilation. Call session_load first.",
@@ -249,7 +248,7 @@ public sealed class RoslynQuery : IRoslynQuery
             }
         }
 
-        return Explain<CheckResult>(
+        return Explain(
             result,
             "No loaded project compiles a file named '" + result.File + "'. A check needs the compilation that "
             + "file belongs to: load its project, or name the path as the session spells it.",
@@ -262,14 +261,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new TypeResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<TypeResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so no type can be inferred: a type of an expression exists "
                 + "only in a compilation. Call session_load first.",
@@ -283,7 +282,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
         if (!Locate(result.File, line, column, projects, out var project, out var model, out var node))
         {
-            return Explain<TypeResult>(
+            return Explain(
                 result,
                 "No loaded project compiles a file named '" + result.File + "', or the position lies past its "
                 + "last line. The answer names no type rather than guessing one from a similar place.",
@@ -343,14 +342,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new MembersResult
         {
             Root = _session.Root,
-            Id = id ?? string.Empty,
+            Id = id,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<MembersResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so the members of " + result.Id + " are unknown. Call "
                 + "session_load first.",
@@ -360,7 +359,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var type = ResolveType(result.Id, projects);
         if (type == null)
         {
-            return Explain<MembersResult>(
+            return Explain(
                 result,
                 "The declaration " + result.Id + " is not a type this session holds, so its members are unknown.",
                 projects);
@@ -369,7 +368,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var project = ProjectOf(type, projects);
         if (project == null || project.Compilation == null)
         {
-            return Explain<MembersResult>(
+            return Explain(
                 result,
                 "The type " + result.Id + " belongs to no project this session loaded.",
                 projects);
@@ -448,14 +447,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new DataFlowResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<DataFlowResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so no flow can be analyzed: the analysis reads a bound "
                 + "method body. Call session_load first.",
@@ -469,7 +468,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
         if (!Locate(result.File, startLine, 1, projects, out var project, out var model, out _))
         {
-            return Explain<DataFlowResult>(
+            return Explain(
                 result,
                 "No loaded project compiles a file named '" + result.File + "', or the range starts past its last "
                 + "line. The answer names no flow rather than guessing one from a similar place.",
@@ -767,23 +766,6 @@ public sealed class RoslynQuery : IRoslynQuery
         return names.ToArray();
     }
 
-    /// <summary>The types of a set of them, spelled as the map spells a type, in ordinal order.</summary>
-    private string[] Types(System.Collections.Immutable.ImmutableArray<ITypeSymbol> types)
-    {
-        var spelled = new List<string>();
-        foreach (var type in types)
-        {
-            var text = _services.SymbolFormat.Compact(type);
-            if (text.Length > 0 && !spelled.Contains(text))
-            {
-                spelled.Add(text);
-            }
-        }
-
-        spelled.Sort(StringComparer.Ordinal);
-        return spelled.ToArray();
-    }
-
     /// <summary>
     /// One page of a list answer, cut by the count a caller asked for and by the budget of characters of
     /// the run. It pages the same way the tools of the map do, so one cursor continues both.
@@ -869,14 +851,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new UsingsResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<UsingsResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so the using directives of a file cannot be judged: both the "
                 + "names it misses and the ones it does not need are compiler findings. Call session_load first.",
@@ -885,7 +867,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
         if (!FindTree(result.File, projects, out var project, out var tree))
         {
-            return Explain<UsingsResult>(
+            return Explain(
                 result,
                 "No loaded project compiles a file named '" + result.File + "'. A using does not exist outside a "
                 + "compilation: name the path as the session spells it, or load the project that holds it.",
@@ -917,7 +899,7 @@ public sealed class RoslynQuery : IRoslynQuery
             var id = diagnostic.Id;
             if (id == "CS8019")
             {
-                unnecessary.Add(EntryOf(diagnostic, tree, baseDirectory));
+                unnecessary.Add(EntryOf(diagnostic, tree));
                 continue;
             }
 
@@ -926,7 +908,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 continue;
             }
 
-            unresolved.Add(UnresolvedOf(diagnostic, compilation, tree, baseDirectory, cancellationToken));
+            unresolved.Add(UnresolvedOf(diagnostic, compilation, tree, cancellationToken));
         }
 
         result.Unnecessary = unnecessary.ToArray();
@@ -943,7 +925,7 @@ public sealed class RoslynQuery : IRoslynQuery
     {
         var entry = new UsingEntry
         {
-            Namespace = directive.NamespaceOrType?.ToString() ?? directive.Name?.ToString() ?? string.Empty,
+            Namespace = directive.NamespaceOrType.ToString(),
             Alias = directive.Alias?.Name.Identifier.ValueText ?? string.Empty,
             IsStatic = directive.StaticKeyword.Value != null,
             IsGlobal = directive.GlobalKeyword.Value != null,
@@ -954,7 +936,7 @@ public sealed class RoslynQuery : IRoslynQuery
     }
 
     /// <summary>One directive a diagnostic points at, read from the text the diagnostic covers.</summary>
-    private static UsingEntry EntryOf(Diagnostic diagnostic, SyntaxTree tree, string baseDirectory) =>
+    private static UsingEntry EntryOf(Diagnostic diagnostic, SyntaxTree tree) =>
         new()
         {
             Namespace = Text(diagnostic, tree),
@@ -969,7 +951,6 @@ public sealed class RoslynQuery : IRoslynQuery
         Diagnostic diagnostic,
         CSharpCompilation compilation,
         SyntaxTree tree,
-        string baseDirectory,
         CancellationToken cancellationToken)
     {
         var name = Text(diagnostic, tree);
@@ -1145,7 +1126,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new CallGraphResult
         {
             Root = _session.Root,
-            Id = id ?? string.Empty,
+            Id = id,
             Depth = depth < 1 ? 1 : Math.Min(depth, MaximumDepth),
             Tier = SessionTiers.Compilation
         };
@@ -1153,7 +1134,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<CallGraphResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so no call can be followed: a call exists only in a bound "
                 + "body. Call session_load first.",
@@ -1163,7 +1144,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var target = Resolve(result.Id, projects);
         if (target == null)
         {
-            return Explain<CallGraphResult>(
+            return Explain(
                 result,
                 "The declaration " + result.Id + " belongs to no project this session loaded, so the calls it makes "
                 + "are unknown.",
@@ -1230,14 +1211,14 @@ public sealed class RoslynQuery : IRoslynQuery
         var result = new OverridesResult
         {
             Root = _session.Root,
-            Id = id ?? string.Empty,
+            Id = id,
             Tier = SessionTiers.Compilation
         };
 
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
-            return Explain<OverridesResult>(
+            return Explain(
                 result,
                 "No project of this session is loaded, so the implementations of " + result.Id + " are unknown. Call "
                 + "session_load first.",
@@ -1247,7 +1228,7 @@ public sealed class RoslynQuery : IRoslynQuery
         var target = Resolve(result.Id, projects);
         if (target == null)
         {
-            return Explain<OverridesResult>(
+            return Explain(
                 result,
                 "The declaration " + result.Id + " belongs to no project this session loaded, so nothing is known "
                 + "about what implements it.",
@@ -1408,7 +1389,7 @@ public sealed class RoslynQuery : IRoslynQuery
             var model = _models.Get(project.Compilation!, tree);
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
             {
-                if (model.GetDeclaredSymbol(declaration) is INamedTypeSymbol type)
+                if (model.GetDeclaredSymbol(declaration) is { } type)
                 {
                     yield return type;
                 }

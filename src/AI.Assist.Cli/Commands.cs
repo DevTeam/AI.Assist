@@ -49,7 +49,7 @@ public sealed class Commands : ICommands
 
         var installer = _services.Installers.Create(root);
         List<string> conflicts;
-        var changes = installer.Install(_services.Assets.InstallFiles(), block!, dryRun, out conflicts);
+        var changes = installer.Install(_services.Assets.InstallFiles(), block, dryRun, out conflicts);
         foreach (var change in changes)
         {
             _console.WriteLine(change.Action + " " + change.Path);
@@ -87,7 +87,7 @@ public sealed class Commands : ICommands
             return 3;
         }
 
-        foreach (var change in installer.Remove(owned, block!, dryRun))
+        foreach (var change in installer.Remove(owned, block, dryRun))
         {
             _console.WriteLine(change.Action + " " + change.Path);
         }
@@ -154,7 +154,7 @@ public sealed class Commands : ICommands
         var agentsBlock = _services.Assets.Block();
         if (!string.IsNullOrEmpty(agentsBlock))
         {
-            _services.SnapshotWriter.WriteBlock(root, agentsBlock!);
+            _services.SnapshotWriter.WriteBlock(root, agentsBlock);
         }
 
         _console.WriteLine("Published " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
@@ -250,7 +250,7 @@ public sealed class Commands : ICommands
                 return false;
             }
 
-            if (!string.Equals(project.Fingerprint, current!.Fingerprint, StringComparison.Ordinal))
+            if (!string.Equals(project.Fingerprint, current.Fingerprint, StringComparison.Ordinal))
             {
                 return false;
             }

@@ -61,7 +61,7 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
     // The exception is the format: AI.Assist.Abstractions is a published contract, because a generator
     // outside this repository writes facts in it. It keeps a version of its own and is installed as a
     // library, so it is packed together with the two packages above.
-    private readonly string[] Packages =
+    private readonly string[] _packages =
     {
         "src/AI.Assist/AI.Assist.csproj",
         "src/AI.Assist.Cli/AI.Assist.Cli.csproj",
@@ -75,7 +75,7 @@ class PackTarget(Settings settings, Commands commands, Env env, ProcessRunner ru
         Directory.CreateDirectory(packages);
 
         // One project per call: dotnet pack accepts a single project at a time.
-        foreach (var project in Packages)
+        foreach (var project in _packages)
         {
             var arguments = new List<string>
             {

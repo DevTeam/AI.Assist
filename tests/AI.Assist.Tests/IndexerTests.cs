@@ -1,8 +1,4 @@
-using System;
-using System.IO;
-using System.Linq;
 using AI.Assist.Abstractions;
-using AI.Assist.Core;
 
 namespace AI.Assist.Tests;
 
@@ -65,7 +61,7 @@ public class IndexerTests
 
         var order = _map.Find(result, "T:Sample.Core.Order");
         order.ShouldNotBeNull();
-        order!.Kind.ShouldBe("class");
+        order.Kind.ShouldBe("class");
         order.Accessibility.ShouldBe("public");
         order.File.ShouldBe("src/Order.cs");
         order.Namespace.ShouldBe("Sample.Core");
@@ -77,7 +73,7 @@ public class IndexerTests
 
         var total = _map.Find(result, "P:Sample.Core.Order.Total");
         total.ShouldNotBeNull();
-        total!.Kind.ShouldBe("property");
+        total.Kind.ShouldBe("property");
         total.Documentation.ShouldBe("Sum of the lines.");
         total.Signature.ShouldContain("public decimal Total");
     }
@@ -119,7 +115,7 @@ public class IndexerTests
     [Fact]
     public void ShouldRecordAnEdgeToAGenericInterfaceOfTheSameProject()
     {
-        const string Generic = """
+        const string generic = """
             namespace Sample.Core;
 
             public interface IValueEnumerator<T>
@@ -138,15 +134,15 @@ public class IndexerTests
             """;
 
         using var repo = new TempRepo();
-        var result = _map.Index(repo, Generic);
+        var result = _map.Index(repo, generic);
 
         var implementation = _map.Find(result, "T:Sample.Core.FromArray`1");
         implementation.ShouldNotBeNull();
-        implementation!.Dependencies.ShouldContain("T:Sample.Core.IValueEnumerator`1");
+        implementation.Dependencies.ShouldContain("T:Sample.Core.IValueEnumerator`1");
 
         var contract = _map.Find(result, "T:Sample.Core.IValueEnumerator`1");
         contract.ShouldNotBeNull();
-        contract!.UsedBy.ShouldContain("T:Sample.Core.FromArray`1");
+        contract.UsedBy.ShouldContain("T:Sample.Core.FromArray`1");
     }
 
     /// <summary>
@@ -158,7 +154,7 @@ public class IndexerTests
     [Fact]
     public void ShouldRecordTheTypeOfAConstructedObject()
     {
-        const string Constructed = """
+        const string constructed = """
             namespace Sample.Core;
 
             public sealed class Service
@@ -175,11 +171,11 @@ public class IndexerTests
             """;
 
         using var repo = new TempRepo();
-        var result = _map.Index(repo, Constructed);
+        var result = _map.Index(repo, constructed);
 
         var service = _map.Find(result, "T:Sample.Core.Service");
         service.ShouldNotBeNull();
-        service!.UsedBy.ShouldContain(id => id.StartsWith("M:Sample.Core.Consumer.Create", StringComparison.Ordinal));
+        service.UsedBy.ShouldContain(id => id.StartsWith("M:Sample.Core.Consumer.Create", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -191,7 +187,7 @@ public class IndexerTests
     [Fact]
     public void ShouldNameAPartialTypeOnce()
     {
-        const string PartOne = """
+        const string partOne = """
             namespace Sample.Core;
 
             public partial class Order
@@ -200,7 +196,7 @@ public class IndexerTests
             }
             """;
 
-        const string PartTwo = """
+        const string partTwo = """
             namespace Sample.Core;
 
             /// <summary>An order and its lines.</summary>
@@ -211,7 +207,7 @@ public class IndexerTests
             """;
 
         using var repo = new TempRepo();
-        var result = _map.Index(repo, "src", new[] { ("src/Order.cs", PartOne), ("src/Order.Tax.cs", PartTwo) });
+        var result = _map.Index(repo, "src", new[] { ("src/Order.cs", partOne), ("src/Order.Tax.cs", partTwo) });
 
         var rows = new List<SymbolEntry>();
         foreach (var symbol in result.Symbols)

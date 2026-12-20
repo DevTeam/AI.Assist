@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
@@ -25,7 +24,7 @@ public class MapSettingsTests
         var settings = _services.SettingsReader.TryRead(Properties(), PathOf("tests", "Sample.Tests", "Sample.Tests.csproj"));
 
         settings.ShouldNotBeNull();
-        settings!.Role.ShouldBe(IMapRoles.Test);
+        settings.Role.ShouldBe(IMapRoles.Test);
     }
 
     [Fact]
@@ -37,7 +36,7 @@ public class MapSettingsTests
         var settings = _services.SettingsReader.TryRead(properties, PathOf("src", "Sample.Core", "Sample.Core.csproj"));
 
         settings.ShouldNotBeNull();
-        settings!.Role.ShouldBe(IMapRoles.Document);
+        settings.Role.ShouldBe(IMapRoles.Document);
     }
 
     [Fact]
@@ -46,7 +45,7 @@ public class MapSettingsTests
         var settings = _services.SettingsReader.TryRead(Properties(), PathOf("src", "Sample.Core", "Sample.Core.csproj"));
 
         settings.ShouldNotBeNull();
-        settings!.Role.ShouldBe(IMapRoles.Source);
+        settings.Role.ShouldBe(IMapRoles.Source);
     }
 
     /// <summary>
@@ -93,8 +92,8 @@ public class MapSettingsTests
     /// <summary>The properties MSBuild passes to a project of the repository.</summary>
     private static Dictionary<string, string> Properties()
     {
-        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ai-assist-settings");
-        return new Dictionary<string, string>(System.StringComparer.Ordinal)
+        var root = Path.Combine(Path.GetTempPath(), "ai-assist-settings");
+        return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["MSBuildProjectName"] = "Sample",
             ["AssemblyName"] = "Sample",
@@ -104,5 +103,5 @@ public class MapSettingsTests
     }
 
     private static string PathOf(params string[] segments) =>
-        System.IO.Path.Combine(new[] { System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ai-assist-settings") }.Concat(segments).ToArray());
+        Path.Combine(new[] { Path.Combine(Path.GetTempPath(), "ai-assist-settings") }.Concat(segments).ToArray());
 }

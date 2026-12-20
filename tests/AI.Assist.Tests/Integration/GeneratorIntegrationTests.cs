@@ -1,10 +1,5 @@
-using System;
-using System.IO;
-using System.Linq;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
-using AI.Assist.Generator;
-using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Tests.Integration;
 
@@ -87,7 +82,7 @@ public class GeneratorIntegrationTests
 
         var manifest = _services.IndexCache.ReadManifest(run.WorkDirectory);
         manifest.ShouldNotBeNull();
-        manifest!.SchemaVersion.ShouldBe(IMapSchema.SchemaVersion);
+        manifest.SchemaVersion.ShouldBe(IMapSchema.SchemaVersion);
         manifest.Project.ShouldBe("Sample.Core");
         manifest.ProjectPath.ShouldBe("src/Sample.Core/Sample.Core.csproj");
         manifest.Role.ShouldBe("src");
@@ -203,7 +198,7 @@ public class GeneratorIntegrationTests
         var manifestPath = Path.Combine(run.WorkDirectory, IMapSchema.ProjectManifestFileName);
         var written = File.GetLastWriteTimeUtc(manifestPath);
 
-        System.Threading.Thread.Sleep(20);
+        Thread.Sleep(20);
         run.Rerun();
 
         File.GetLastWriteTimeUtc(manifestPath).ShouldBe(written);

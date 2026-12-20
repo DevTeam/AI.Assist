@@ -202,27 +202,27 @@ class ReadmeTarget(
             }
         }
 
-        var commands = new List<ReadmeCommand>();
+        var found = new List<ReadmeCommand>();
         foreach (Match match in Regex.Matches(source, "case \"(?<name>[a-z][a-z-]*)\":"))
         {
             var name = match.Groups["name"].Value;
             string description;
-            if (!usage.TryGetValue(name, out description!) || commands.Any(command => command.Name == name))
+            if (!usage.TryGetValue(name, out description!) || found.Any(command => command.Name == name))
             {
                 continue;
             }
 
-            commands.Add(new ReadmeCommand(name, description));
+            found.Add(new ReadmeCommand(name, description));
         }
 
-        if (commands.Count != usage.Count)
+        if (found.Count != usage.Count)
         {
             throw new InvalidOperationException(
                 "The usage text of ai-assist and its switch disagree in " + path
                 + ". Every command has to be one of both.");
         }
 
-        return commands.OrderBy(command => command.Name, StringComparer.Ordinal).ToList();
+        return found.OrderBy(command => command.Name, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
@@ -321,7 +321,6 @@ class ReadmeTarget(
         {
             steps.Add(new ReadmeBuildStep(
                 command.Name,
-                command.Aliases.OrderBy(alias => alias, StringComparer.Ordinal).ToArray(),
                 command.Description ?? string.Empty));
         }
 
@@ -394,7 +393,7 @@ class ReadmeTarget(
         var path = Path.Combine(solutionDirectory, "build", "Core", "Targets", "BuildTargets.cs");
         var source = File.ReadAllText(path);
 
-        const string start = "private readonly string[] Packages =";
+        const string start = "private readonly string[] _packages =";
         var index = source.IndexOf(start, StringComparison.Ordinal);
         if (index < 0)
         {

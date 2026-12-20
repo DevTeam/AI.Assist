@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
 using AI.Assist.Abstractions;
 using AI.Assist.Mcp;
 
@@ -141,7 +138,7 @@ public class MapIndexTests
     /// <summary>The answer of a build that could not compile, so a session falls back to the map.</summary>
     private sealed class FailingQuery : IProjectQuery
     {
-        public ProjectQueryResult Query(string projectPath, System.Threading.CancellationToken cancellationToken) =>
+        public ProjectQueryResult Query(string projectPath, CancellationToken cancellationToken) =>
             new() { ProjectPath = projectPath, Error = "no build" };
     }
 

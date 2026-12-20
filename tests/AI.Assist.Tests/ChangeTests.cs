@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -33,12 +29,12 @@ public class ChangeTests : IDisposable
         + "    }\n"
         + "}\n";
 
-    private readonly System.Collections.Generic.List<string> _roots = new();
+    private readonly List<string> _roots = new();
 
     [Fact]
     public void ShouldPreviewEveryWrittenFormOfTheName()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
 
@@ -90,7 +86,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldNotApplyTheSamePlanTwice()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
         changes.Apply(preview.PlanId).Applied.ShouldBeTrue();
 
@@ -122,7 +118,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldRefuseANameThatIsNotAnIdentifier()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "not a name");
 
@@ -135,7 +131,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldRefuseAKeywordAsAName()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "class");
 
@@ -146,7 +142,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldSayThatARenameOfTheSameNameChangesNothing()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Text");
 
@@ -200,7 +196,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldSayThatAFormattedFileChangesNothing()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Format("Hello.cs");
 
@@ -211,7 +207,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldSayWhenTheFileToFormatIsUnknown()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var preview = changes.Format("Nowhere.cs");
 
@@ -222,7 +218,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldRefuseAPlanItDoesNotHold()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
 
         var applied = changes.Apply("no-such-plan");
 
@@ -260,7 +256,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldPreviewARenameThroughTheTool()
     {
-        var (sessions, lease) = Open(mayWrite: false);
+        var (sessions, _) = Open(mayWrite: false);
 
         var answer = new ChangeTools(sessions).Rename("M:Fresh.Hello.Text~System.String", "Label");
 
@@ -311,7 +307,7 @@ public class ChangeTests : IDisposable
     [Fact]
     public void ShouldNotApplyTheSameUndoTwice()
     {
-        var (changes, root) = Loaded();
+        var (changes, _) = Loaded();
         var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
         var applied = changes.Apply(preview.PlanId);
 

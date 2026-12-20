@@ -115,7 +115,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
 
             var model = compilation.GetSemanticModel(tree);
             var root = tree.GetRoot(cancellationToken);
-            Collect(model, root, file, request.ProjectName, declarations, cancellationToken);
+            Collect(model, root, file, request.ProjectName, declarations);
         }
 
         var ids = new List<string>(declarations.Count);
@@ -311,8 +311,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
             tree.GetRoot(cancellationToken),
             _paths.Normalize(tree.FilePath),
             compilation.AssemblyName ?? string.Empty,
-            declarations,
-            cancellationToken);
+            declarations);
 
         var ids = new List<string>(declarations.Count);
         foreach (var declaration in declarations)
@@ -348,8 +347,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         SyntaxNode root,
         string relativePath,
         string project,
-        List<Declaration> declarations,
-        CancellationToken cancellationToken)
+        List<Declaration> declarations)
     {
         // Namespaces nest arbitrarily; walk them iteratively so a deeply nested file does not
         // exhaust the stack of the compiler process.
@@ -372,7 +370,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
                     namespaceDeclaration = @namespace;
                     break;
                 case BaseTypeDeclarationSyntax type:
-                    AddType(model, type, relativePath, project, declarations, cancellationToken);
+                    AddType(model, type, relativePath, project, declarations);
                     break;
                 case DelegateDeclarationSyntax @delegate:
                     Add(model, @delegate, model.GetDeclaredSymbol(@delegate), relativePath, project, declarations);
@@ -394,8 +392,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         BaseTypeDeclarationSyntax syntax,
         string relativePath,
         string project,
-        List<Declaration> declarations,
-        CancellationToken cancellationToken)
+        List<Declaration> declarations)
     {
         Add(model, syntax, model.GetDeclaredSymbol(syntax), relativePath, project, declarations);
 
@@ -426,7 +423,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
             switch (member)
             {
                 case BaseTypeDeclarationSyntax nested:
-                    AddType(model, nested, relativePath, project, declarations, cancellationToken);
+                    AddType(model, nested, relativePath, project, declarations);
                     break;
                 case FieldDeclarationSyntax field:
                     foreach (var variable in field.Declaration.Variables)
@@ -637,7 +634,7 @@ public sealed class CompilationIndexer : ICompilationIndexer
         /// <summary>The text of every part: the hash of a declaration covers all of them.</summary>
         public string MergedText()
         {
-            var builder = new System.Text.StringBuilder();
+            var builder = new StringBuilder();
             foreach (var part in _parts)
             {
                 builder.Append(part.Text);

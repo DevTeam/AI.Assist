@@ -198,7 +198,6 @@ public sealed class IndexTask : Task
             LanguageVersion = LangVersion,
             OutputType = OutputType,
             Revision = Revision,
-            GeneratorVersion = GeneratorVersion,
             Role = Role,
             DesignTime = DesignTime
         };
@@ -210,7 +209,7 @@ public sealed class IndexTask : Task
 
         foreach (var source in Sources)
         {
-            if (source != null && !string.IsNullOrEmpty(source.ItemSpec))
+            if (!string.IsNullOrEmpty(source.ItemSpec))
             {
                 request.SourceFiles.Add(source.GetMetadata("FullPath"));
             }

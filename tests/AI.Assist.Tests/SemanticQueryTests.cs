@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -51,7 +46,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldResolveTheOverloadTheCompilerChose()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         // Line 11 holds `return Add(1, 2);`, and column 20 is the name Add inside the call.
         var result = semantic.Resolve("Hello.cs", 11, 20);
@@ -70,7 +65,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheCallAndNotOnlyItsName()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         // Column 23 is the parenthesis of `Add(1, 2)`: the position resolves at the invocation.
         var result = semantic.Resolve("Hello.cs", 11, 23);
@@ -83,7 +78,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldReportTheConstantAnExpressionFoldsTo()
     {
-        var (_, semantic, _) = Loaded(Aliased);
+        var (semantic, _) = Loaded(Aliased);
 
         // Line 7 is `public int Value() => Answer;` and column 31 is the name of the constant.
         var result = semantic.Resolve("Hello.cs", 7, 31);
@@ -97,7 +92,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldSayThatNoSingleSymbolBindsWhenTheCallIsAmbiguous()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Faded\n"
@@ -142,7 +137,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldRefuseAPositionThatIsNotOneBased()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         Should.Throw<ArgumentException>(() => semantic.Resolve("Hello.cs", 0, 1));
         Should.Throw<ArgumentException>(() => semantic.Resolve("Hello.cs", 1, 0));
@@ -151,7 +146,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheFileItCouldNotFind()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         var result = semantic.Resolve("Elsewhere.cs", 1, 1);
 
@@ -162,7 +157,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldReportTheProblemsOfTheFileOnDisk()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         var result = semantic.Check("Hello.cs", null);
 
@@ -174,7 +169,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldReportTheErrorOfTextThatIsNotOnDiskAndWriteNothing()
     {
-        var (session, semantic, root) = Loaded(Source);
+        var (semantic, root) = Loaded(Source);
         var path = Path.Combine(root, "Hello.cs");
         var before = File.ReadAllBytes(path);
 
@@ -197,7 +192,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldSayWhichTextItChecked()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         var onDisk = semantic.Check("Hello.cs", null);
         var sent = semantic.Check("Hello.cs", Source);
@@ -228,7 +223,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheFileACheckCouldNotFind()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         var result = semantic.Check("Elsewhere.cs", "namespace X { }");
 
@@ -239,7 +234,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldInferTheTypeOfAVarAndTheConversionOfItsContext()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Box\n"
@@ -270,7 +265,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheTypeOfATupleAndWhereATypeOfTheRepositoryIsDeclared()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Holder\n"
@@ -296,7 +291,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldSayThatAPositionWithNoExpressionHasNoType()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         // A namespace line declares nothing and holds no expression, so the answer names that instead of
         // reporting the type of a neighbour.
@@ -309,7 +304,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldListEveryMemberOfAPartialTypeWithItsFile()
     {
-        var (_, semantic, root) = Loaded(Source);
+        var (_, root) = Loaded(Source);
 
         // The second part of the type is a file of its own, and an answer about the members of the type
         // has to name both files: outline lists one file and cannot answer this question.
@@ -324,7 +319,7 @@ public class SemanticQueryTests : IDisposable
             + "}\n");
 
         var service = Reopen(root);
-        var result = service.Semantic.Members("T:Fresh.Adder", 200);
+        var result = service.Members("T:Fresh.Adder", 200);
 
         result.Tier.ShouldBe(SessionTiers.Compilation, result.Reason);
         result.Kind.ShouldBe("class");
@@ -338,7 +333,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheModifiersAndTheCommentOfAMember()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Shape\n"
@@ -365,7 +360,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldPageTheMembersOfAType()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
         var all = semantic.Members("T:Fresh.Adder", 200);
 
         var first = semantic.Members("T:Fresh.Adder", 1);
@@ -396,7 +391,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldReportWhatARegionReadsWritesAndReturns()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Counter\n"
@@ -426,7 +421,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldNameTheVariablesAClosureCaptures()
     {
-        var (_, semantic, _) = Loaded(
+        var (semantic, _) = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Closures\n"
@@ -450,7 +445,7 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldSayThatARangeWithoutAStatementHasNoFlow()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         // The first line is a namespace and belongs to no body.
         var result = semantic.DataFlow("Hello.cs", 1, 1);
@@ -462,13 +457,13 @@ public class SemanticQueryTests : IDisposable
     [Fact]
     public void ShouldRefuseARangeWhoseEndComesBeforeItsStart()
     {
-        var (_, semantic, _) = Loaded(Source);
+        var (semantic, _) = Loaded(Source);
 
         Should.Throw<ArgumentException>(() => semantic.DataFlow("Hello.cs", 5, 2));
         Should.Throw<ArgumentException>(() => semantic.DataFlow("Hello.cs", 0, 2));
     }
 
-    private (IWorkspaceSession Session, IRoslynQuery Semantic, string Root) Loaded(string source)
+    private (IRoslynQuery Semantic, string Root) Loaded(string source)
     {
         var root = Directory(source);
         var services = new TestServices();
@@ -477,11 +472,11 @@ public class SemanticQueryTests : IDisposable
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
-        return (session, new RoslynQuery(services, session, symbols), root);
+        return (new RoslynQuery(services, session, symbols), root);
     }
 
     /// <summary>A fresh session over a directory whose files changed after the first one was loaded.</summary>
-    private static (IWorkspaceSession Session, IRoslynQuery Semantic) Reopen(string root)
+    private static IRoslynQuery Reopen(string root)
     {
         var services = new TestServices();
         var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
@@ -489,7 +484,7 @@ public class SemanticQueryTests : IDisposable
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
-        return (session, new RoslynQuery(services, session, symbols));
+        return new RoslynQuery(services, session, symbols);
     }
 
     /// <summary>One project of one source file, removed when the test class is done with it.</summary>

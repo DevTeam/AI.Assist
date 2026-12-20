@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using AI.Assist.Core;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
@@ -43,8 +42,8 @@ public sealed class ChangeQuery : IChangeQuery
         {
             Root = _session.Root,
             Kind = "rename",
-            Id = id ?? string.Empty,
-            New = newName ?? string.Empty
+            Id = id,
+            New = newName
         };
 
         if (!IsIdentifier(preview.New))
@@ -158,7 +157,7 @@ public sealed class ChangeQuery : IChangeQuery
         {
             Root = _session.Root,
             Kind = "format",
-            Id = file ?? string.Empty
+            Id = file
         };
 
         var text = Read(preview.Id);
@@ -216,8 +215,8 @@ public sealed class ChangeQuery : IChangeQuery
         {
             Root = _session.Root,
             Kind = "using",
-            Id = file ?? string.Empty,
-            New = @namespace ?? string.Empty
+            Id = file,
+            New = @namespace
         };
 
         var text = Read(preview.Id);
@@ -238,7 +237,7 @@ public sealed class ChangeQuery : IChangeQuery
         var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
         foreach (var directive in unit.Usings)
         {
-            if (string.Equals(directive.NamespaceOrType?.ToString(), preview.New, StringComparison.Ordinal))
+            if (string.Equals(directive.NamespaceOrType.ToString(), preview.New, StringComparison.Ordinal))
             {
                 preview.NoChanges = true;
                 preview.Files = new[] { preview.Id };
@@ -306,7 +305,7 @@ public sealed class ChangeQuery : IChangeQuery
         var applied = new ChangeApplied
         {
             Root = _session.Root,
-            PlanId = planId ?? string.Empty
+            PlanId = planId
         };
 
         var plan = _plans.Find(applied.PlanId);
@@ -382,7 +381,7 @@ public sealed class ChangeQuery : IChangeQuery
         // The compilations this session holds describe the text as it was, and a caller that has just
         // written is the one caller that should not have to remember a separate call: the projects that
         // hold a written file, and the projects that depend on them, are compiled again here.
-        var reloaded = 0;
+        int reloaded;
         try
         {
             reloaded = _session.Refresh(Files(plan), cancellationToken)
@@ -486,7 +485,7 @@ public sealed class ChangeQuery : IChangeQuery
             new ChangeApplied
             {
                 Root = _session.Root,
-                PlanId = planId ?? string.Empty,
+                PlanId = planId,
                 Reason = reason
             },
             _session.LoadedProjects);

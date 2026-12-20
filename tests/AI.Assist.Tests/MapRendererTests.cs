@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 

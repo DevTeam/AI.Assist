@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -58,7 +54,7 @@ public class CancellationTests : IDisposable
     }
 
     [Fact]
-    public void ShouldAnswerTheSameASLiveRequestWhenTheTokenIsNotCancelled()
+    public void ShouldAnswerTheSameAsLiveRequestWhenTheTokenIsNotCancelled()
     {
         var (symbols, _) = Loaded();
 
@@ -73,7 +69,7 @@ public class CancellationTests : IDisposable
     private (ISymbolQuery Symbols, IRoslynQuery Semantic) Loaded()
     {
         var root = Path.Combine(Path.GetTempPath(), "ai-assist-cancel-" + Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateDirectory(root);
+        Directory.CreateDirectory(root);
         _roots.Add(root);
 
         File.WriteAllText(
@@ -101,7 +97,7 @@ public class CancellationTests : IDisposable
         {
             try
             {
-                System.IO.Directory.Delete(root, recursive: true);
+                Directory.Delete(root, recursive: true);
             }
             catch (IOException)
             {

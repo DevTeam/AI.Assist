@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.IO;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
@@ -80,8 +78,8 @@ public class MultiFrameworkTests
         using var repo = new TempRepo();
         var net8 = Write(repo, "net8.0", "T:Sample.Core.Order");
         var netStandard = Write(repo, "netstandard2.0", "T:Sample.Core.Legacy");
-        net8.Symbols.Add(Shared(repo, "T:Sample.Core.Shared"));
-        netStandard.Symbols.Add(Shared(repo, "T:Sample.Core.Shared"));
+        net8.Symbols.Add(Shared("T:Sample.Core.Shared"));
+        netStandard.Symbols.Add(Shared("T:Sample.Core.Shared"));
 
         var map = _services.Aggregator.Aggregate(new[] { net8, netStandard }, "rev");
         var rendered = _services.Renderer.Render(map, IMapSchema.MapBudget);
@@ -105,9 +103,9 @@ public class MultiFrameworkTests
         rendered.Text.ShouldContain("TFM: netstandard2.0");
     }
 
-    private static SymbolEntry Shared(TempRepo repo, string id)
+    private static SymbolEntry Shared(string id)
     {
-        var name = id.Substring(id.LastIndexOf(".", System.StringComparison.Ordinal) + 1);
+        var name = id.Substring(id.LastIndexOf(".", StringComparison.Ordinal) + 1);
         return new SymbolEntry
         {
             Id = id,
@@ -138,7 +136,7 @@ public class MultiFrameworkTests
             Fingerprint = framework
         };
 
-        var name = id.Substring(id.LastIndexOf(".", System.StringComparison.Ordinal) + 1);
+        var name = id.Substring(id.LastIndexOf(".", StringComparison.Ordinal) + 1);
         project.Symbols.Add(new SymbolEntry
         {
             Id = id,

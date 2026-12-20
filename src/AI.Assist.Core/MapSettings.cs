@@ -90,7 +90,6 @@ public sealed class MapSettings
             LanguageVersion = LanguageVersion,
             OutputType = OutputType,
             Revision = Revision,
-            GeneratorVersion = GeneratorVersion,
             Role = Role,
             DesignTime = DesignTime
         };

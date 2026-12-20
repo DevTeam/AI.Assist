@@ -115,7 +115,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
     public SessionLoadResult Load(string? project, CancellationToken cancellationToken)
     {
         var result = new SessionLoadResult { Root = Root };
-        var targets = Targets(project, cancellationToken);
+        var targets = Targets(project);
 
         if (targets.Count == 0)
         {
@@ -234,7 +234,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
     /// The projects a load names: one by its name or file name, or all of them. A client that asks for
     /// the whole directory gets every project, which is the expensive but complete answer.
     /// </summary>
-    private List<string> Targets(string? project, CancellationToken cancellationToken)
+    private List<string> Targets(string? project)
     {
         var all = Projects;
         if (string.IsNullOrWhiteSpace(project))
@@ -242,7 +242,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             return new List<string>(all);
         }
 
-        var name = project!.Trim();
+        var name = project.Trim();
         var matches = new List<string>();
         foreach (var path in all)
         {

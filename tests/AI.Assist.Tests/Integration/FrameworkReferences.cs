@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.IO;
 using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Tests.Integration;
@@ -36,13 +33,13 @@ internal sealed class FrameworkReferences
             var directory = Path.GetDirectoryName(typeof(object).Assembly.Location);
             if (!string.IsNullOrEmpty(directory))
             {
-                result.AddRange(Directory.GetFiles(directory!, "System*.dll"));
+                result.AddRange(Directory.GetFiles(directory, "System*.dll"));
             }
 
             return result;
         }
 
-        foreach (var path in trusted!.Split(Path.PathSeparator))
+        foreach (var path in trusted.Split(Path.PathSeparator))
         {
             if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
             {

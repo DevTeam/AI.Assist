@@ -47,15 +47,13 @@ public sealed class SnapshotWriter : ISnapshotWriter
         _ndJson.WriteText(System.IO.Path.Combine(snapshot, IMapSchema.MapFileName), rendered.Text);
 
         var symbolFiles = new List<string>();
-        int fileCount;
-        _ndJson.Write(System.IO.Path.Combine(snapshot, IMapSchema.FilesFileName), map.Files, _mapWriter.CompareFiles, out fileCount);
+        _ndJson.Write(System.IO.Path.Combine(snapshot, IMapSchema.FilesFileName), map.Files, _mapWriter.CompareFiles, out _);
         foreach (var project in map.Projects)
         {
             // The file of one framework carries its name: two frameworks of one project are two maps,
             // and a reader who opens one of them must not be shown the declarations of the other.
             var name = SymbolFileName(project.Project, project.Framework);
-            int count;
-            _ndJson.Write(System.IO.Path.Combine(symbolsDirectory, name), project.Symbols, _mapWriter.CompareSymbols, out count);
+            _ndJson.Write(System.IO.Path.Combine(symbolsDirectory, name), project.Symbols, _mapWriter.CompareSymbols, out _);
             symbolFiles.Add("symbols/" + name);
         }
 

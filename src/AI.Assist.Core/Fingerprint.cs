@@ -45,7 +45,7 @@ public interface IFingerprintBuilder
 public sealed class FingerprintBuilder : IFingerprintBuilder
 {
     /// <summary>The file names whose content changes how a source is parsed or bound.</summary>
-    private readonly string[] ConfigurationNames =
+    private readonly string[] _configurationNames =
     {
         ".editorconfig",
         ".globalconfig",
@@ -72,7 +72,7 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         var parts = new List<string>
         {
             "schema=" + _ndJson.ToInvariant(IMapSchema.SchemaVersion),
-            "language=" + (request.LanguageVersion ?? string.Empty),
+            "language=" + request.LanguageVersion,
             "project=" + _paths.Normalize(request.ProjectPath)
         };
 
@@ -148,7 +148,7 @@ public sealed class FingerprintBuilder : IFingerprintBuilder
         var current = _paths.TrimTrailingSlash(projectDirectory);
         while (true)
         {
-            foreach (var name in ConfigurationNames)
+            foreach (var name in _configurationNames)
             {
                 var candidate = current + "/" + name;
                 if (File.Exists(candidate))

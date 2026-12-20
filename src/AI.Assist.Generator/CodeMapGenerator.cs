@@ -70,7 +70,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
             string? value;
             if (options.TryGetValue("build_property." + name, out value) && !string.IsNullOrEmpty(value))
             {
-                properties[name] = value!;
+                properties[name] = value;
             }
         }
 

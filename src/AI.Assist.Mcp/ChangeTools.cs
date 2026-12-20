@@ -37,11 +37,11 @@ public sealed class ChangeTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Changes.Rename(id ?? string.Empty, newName ?? string.Empty, cancellationToken));
+            _sessions.Get(session).Changes.Rename(id, newName, cancellationToken));
 
     /// <summary>A preview of a format, which writes nothing.</summary>
     public CallToolResult Format(string file, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.Get(session).Changes.Format(file ?? string.Empty, cancellationToken));
+        Answer(() => _sessions.Get(session).Changes.Format(file, cancellationToken));
 
     /// <summary>A preview of a using directive, which writes nothing.</summary>
     public CallToolResult AddUsing(
@@ -50,7 +50,7 @@ public sealed class ChangeTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Changes.AddUsing(file ?? string.Empty, @namespace ?? string.Empty, cancellationToken));
+            _sessions.Get(session).Changes.AddUsing(file, @namespace, cancellationToken));
 
     /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
     public CallToolResult Apply(string planId, string? session = null, CancellationToken cancellationToken = default) =>
@@ -66,7 +66,7 @@ public sealed class ChangeTools
                     + "writable root on the command line to apply it.");
             }
 
-            return lease.Changes.Apply(planId ?? string.Empty);
+            return lease.Changes.Apply(planId);
         });
 
     private McpServerTool RenameTool() => McpServerTool.Create(

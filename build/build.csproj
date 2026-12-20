@@ -3,7 +3,7 @@
     <PropertyGroup>
         <TargetFramework>$(BaseTargetFramework)</TargetFramework>
         <OutputType>Exe</OutputType>
-        <RootNamespace>Build</RootNamespace>
+        <RootNamespace>AI.Assist.Build</RootNamespace>
         <!--
         The README is generated, not written by hand: readme/*Template.md holds the prose and
         Templates/Readme.cshtml composes it with the tables that come from the code. Razor turns the

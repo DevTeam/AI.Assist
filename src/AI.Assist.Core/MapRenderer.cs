@@ -63,7 +63,8 @@ public sealed class MapRenderer : IMapRenderer
             exported += listing.Named;
         }
 
-        AppendProjects(builder, map);        var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
+        AppendProjects(builder, map);
+        var listed = AppendTypes(builder, listings, budget - builder.Length - Reserve);
         AppendDependencyInjection(builder, map);
         AppendTests(builder, map);
 
@@ -124,10 +125,8 @@ public sealed class MapRenderer : IMapRenderer
         for (var i = 0; i < listings.Count; i++)
         {
             var listing = listings[i];
-            var cut = false;
-            var named = 0;
             builder.Append("### ").Append(Escape(listing.Title)).Append("\n\n");
-            listed += AppendLines(builder, listing, shares[i], out named, out cut);
+            listed += AppendLines(builder, listing, shares[i], out var named, out var cut);
             if (cut)
             {
                 // A cut listing says it is cut: a reader must not take a missing type for an absent one.
@@ -386,9 +385,8 @@ public sealed class MapRenderer : IMapRenderer
     /// derivation of the sources, so the section names its own file and a reader who needs the whole
     /// graph opens it instead of expecting the listing to hold everything.
     /// </summary>
-    private int AppendDependencyInjection(StringBuilder builder, SolutionMap map)
+    private void AppendDependencyInjection(StringBuilder builder, SolutionMap map)
     {
-        var entries = 0;
         var heading = false;
         foreach (var project in map.Projects)
         {
@@ -413,7 +411,6 @@ public sealed class MapRenderer : IMapRenderer
                 }
 
                 lines.Add(line);
-                entries++;
             }
 
             foreach (var edge in facts.Facts.Edges)
@@ -430,7 +427,6 @@ public sealed class MapRenderer : IMapRenderer
                 }
 
                 lines.Add(line);
-                entries++;
             }
 
             if (!heading)
@@ -472,8 +468,6 @@ public sealed class MapRenderer : IMapRenderer
 
             builder.Append('\n');
         }
-
-        return entries;
     }
 
     private void AppendTests(StringBuilder builder, SolutionMap map)

@@ -1,8 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using AI.Assist.Core;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;

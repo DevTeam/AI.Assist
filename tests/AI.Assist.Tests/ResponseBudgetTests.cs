@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -29,7 +25,7 @@ public class ResponseBudgetTests : IDisposable
         + "    }\n"
         + "}\n";
 
-    private readonly System.Collections.Generic.List<string> _roots = new();
+    private readonly List<string> _roots = new();
 
     [Fact]
     public void ShouldCutAPageByItsCharactersAndNotOnlyByItsCount()
@@ -129,7 +125,7 @@ public class ResponseBudgetTests : IDisposable
     private ISymbolQuery Loaded(IResponseBudget budget)
     {
         var root = Path.Combine(Path.GetTempPath(), "ai-assist-budget-" + Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateDirectory(root);
+        Directory.CreateDirectory(root);
         _roots.Add(root);
 
         File.WriteAllText(
@@ -157,7 +153,7 @@ public class ResponseBudgetTests : IDisposable
         {
             try
             {
-                System.IO.Directory.Delete(root, recursive: true);
+                Directory.Delete(root, recursive: true);
             }
             catch (IOException)
             {

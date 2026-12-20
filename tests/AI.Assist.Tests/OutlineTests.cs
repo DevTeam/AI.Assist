@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -59,12 +55,12 @@ public class OutlineTests : IDisposable
         + "    }\n"
         + "}\n";
 
-    private readonly System.Collections.Generic.List<string> _roots = new();
+    private readonly List<string> _roots = new();
 
     [Fact]
     public void ShouldListTheDeclarationsOfAFileInTheOrderTheyAreWritten()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Hello.cs", 50);
 
@@ -81,7 +77,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldReportHowDeepEachDeclarationNests()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Hello.cs", 50);
 
@@ -95,7 +91,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldNameTheTypeThatContainsADeclaration()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Hello.cs", 50);
 
@@ -114,7 +110,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldListEachVariableOfAFieldSeparately()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Hello.cs", 50);
 
@@ -127,7 +123,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldDescribeTheFileItWasAskedAboutAndNotTheType()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var first = symbols.Outline("Hello.cs", 50);
         var second = symbols.Outline("Other.cs", 50);
@@ -141,7 +137,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldPageAnOutlineByItsCursor()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var page = symbols.Outline("Hello.cs", 3);
         page.Entries.Length.ShouldBe(3);
@@ -175,7 +171,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldSayWhenNoLoadedProjectCompilesTheFile()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Elsewhere.cs", 50);
 
@@ -208,7 +204,7 @@ public class OutlineTests : IDisposable
     [Fact]
     public void ShouldLeaveTheCommentOfAnUndocumentedDeclarationEmpty()
     {
-        var (_, symbols, _) = Loaded();
+        var symbols = Loaded();
 
         var result = symbols.Outline("Hello.cs", 50);
 
@@ -217,7 +213,7 @@ public class OutlineTests : IDisposable
         result.Entries.Single(entry => entry.Name == "Text").Documentation.ShouldBeEmpty();
     }
 
-    private (IWorkspaceSession Session, ISymbolQuery Symbols, string Root) Loaded()
+    private ISymbolQuery Loaded()
     {
         var root = Directory(Source, Other);
         var services = new TestServices();
@@ -225,7 +221,7 @@ public class OutlineTests : IDisposable
         var loaded = session.Load("Fresh", CancellationToken.None);
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
-        return (session, new SymbolQuery(services, session, new MapIndex(root, services)), root);
+        return new SymbolQuery(services, session, new MapIndex(root, services));
     }
 
     /// <summary>One project of two source files, removed when the test class is done with it.</summary>

@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace AI.Assist.Core;
 
 /// <summary>

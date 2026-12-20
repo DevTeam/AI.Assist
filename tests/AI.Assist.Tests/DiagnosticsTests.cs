@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -30,7 +26,7 @@ public class DiagnosticsTests : IDisposable
         + "    }\n"
         + "}\n";
 
-    private readonly System.Collections.Generic.List<TemporaryDirectory> _directories = new();
+    private readonly List<TemporaryDirectory> _directories = new();
 
     [Fact]
     public void ShouldReportTheErrorWithItsFileAndSpan()
@@ -169,7 +165,7 @@ public class DiagnosticsTests : IDisposable
     /// <summary>One project of one source file, removed when the test class is done with it.</summary>
     private sealed class TemporaryDirectory : IDisposable
     {
-        public TemporaryDirectory(string name, string source, System.Collections.Generic.List<TemporaryDirectory> owner)
+        public TemporaryDirectory(string name, string source, List<TemporaryDirectory> owner)
         {
             owner.Add(this);
             Root = Path.Combine(Path.GetTempPath(), "ai-assist-diagnostics-" + Guid.NewGuid().ToString("N"));

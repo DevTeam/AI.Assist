@@ -287,7 +287,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// receives. A record that costs nothing to measure would let a page exceed the budget it was cut
     /// by, so every answer shape is measured through the same serializer that writes it.
     /// </summary>
-    private static int Measure(object record) =>
+    private static int Measure(object? record) =>
         record == null ? 0 : JsonSerializer.Serialize(record, Json).Length;
 
     /// <summary>
@@ -300,7 +300,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var result = new SymbolCardResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
@@ -388,7 +388,7 @@ public sealed class SymbolQuery : ISymbolQuery
         var result = new OutlineResult
         {
             Root = _session.Root,
-            File = file ?? string.Empty,
+            File = file,
             Tier = SessionTiers.Compilation
         };
 
@@ -422,7 +422,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 var root = tree.GetRoot();
                 if (root is CompilationUnitSyntax unit)
                 {
-                    Members(unit.Members, model, baseDirectory, project, 0, string.Empty, entries, cancellationToken);
+                    Members(unit.Members, model, 0, string.Empty, entries, cancellationToken);
                 }
 
                 result.Count = entries.Count;
@@ -449,8 +449,6 @@ public sealed class SymbolQuery : ISymbolQuery
     private void Members(
         SyntaxList<MemberDeclarationSyntax> members,
         SemanticModel model,
-        string baseDirectory,
-        LoadedProject project,
         int depth,
         string container,
         List<OutlineEntry> entries,
@@ -460,7 +458,7 @@ public sealed class SymbolQuery : ISymbolQuery
         {
             if (member is BaseNamespaceDeclarationSyntax @namespace)
             {
-                Members(@namespace.Members, model, baseDirectory, project, depth, container, entries, cancellationToken);
+                Members(@namespace.Members, model, depth, container, entries, cancellationToken);
                 continue;
             }
 
@@ -471,8 +469,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 foreach (var variable in field.Declaration.Variables)
                 {
                     Add(
-                        model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries,
-                        cancellationToken);
+                        model.GetDeclaredSymbol(variable), model, depth, container, entries, cancellationToken);
                 }
 
                 continue;
@@ -483,27 +480,25 @@ public sealed class SymbolQuery : ISymbolQuery
                 foreach (var variable in eventField.Declaration.Variables)
                 {
                     Add(
-                        model.GetDeclaredSymbol(variable), model, baseDirectory, project, depth, container, entries,
-                        cancellationToken);
+                        model.GetDeclaredSymbol(variable), model, depth, container, entries, cancellationToken);
                 }
 
                 continue;
             }
 
             var symbol = model.GetDeclaredSymbol(member);
-            var identity = Add(symbol, model, baseDirectory, project, depth, container, entries, cancellationToken);
+            var identity = Add(symbol, model, depth, container, entries, cancellationToken);
 
             if (member is TypeDeclarationSyntax type)
             {
-                Members(type.Members, model, baseDirectory, project, depth + 1, identity, entries, cancellationToken);
+                Members(type.Members, model, depth + 1, identity, entries, cancellationToken);
             }
             else if (member is EnumDeclarationSyntax @enum)
             {
                 foreach (var value in @enum.Members)
                 {
                     Add(
-                        model.GetDeclaredSymbol(value), model, baseDirectory, project, depth + 1, identity, entries,
-                        cancellationToken);
+                        model.GetDeclaredSymbol(value), model, depth + 1, identity, entries, cancellationToken);
                 }
             }
         }
@@ -517,8 +512,6 @@ public sealed class SymbolQuery : ISymbolQuery
     private string Add(
         ISymbol? symbol,
         SemanticModel model,
-        string baseDirectory,
-        LoadedProject project,
         int depth,
         string container,
         List<OutlineEntry> entries,
@@ -632,8 +625,9 @@ public sealed class SymbolQuery : ISymbolQuery
     }
 
     /// <summary>The innermost declaration the node belongs to, or <c>null</c> when it belongs to none.</summary>
-    private static ISymbol? Declaration(SyntaxNode node, SemanticModel model)    {
-        var current = node as SyntaxNode;
+    private static ISymbol? Declaration(SyntaxNode node, SemanticModel model)
+    {
+        SyntaxNode? current = node;
         while (current != null)
         {
             // A namespace is a member of the compilation in the syntax tree, but it is a container and
@@ -952,7 +946,7 @@ public sealed class SymbolQuery : ISymbolQuery
             return uses;
         }
 
-        Collect(project, local.OriginalDefinition, uses, id);
+        Collect(project, local.OriginalDefinition, uses);
         return uses;
     }
 
@@ -960,7 +954,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// The places a declaration is used in one project. The target is the declaration resolved in the
     /// compilation of this very project, so the symbols compared belong to one compilation.
     /// </summary>
-    private void Collect(LoadedProject project, ISymbol target, List<ReferenceLocation> found, string id)
+    private void Collect(LoadedProject project, ISymbol target, List<ReferenceLocation> found)
     {
         var compilation = project.Compilation!;
         var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
@@ -993,7 +987,7 @@ public sealed class SymbolQuery : ISymbolQuery
                     continue;
                 }
 
-                found.Add(Location(model, node, file, id));
+                found.Add(Location(model, node, file));
             }
         }
     }
@@ -1032,7 +1026,7 @@ public sealed class SymbolQuery : ISymbolQuery
         return false;
     }
 
-    private ReferenceLocation Location(SemanticModel model, SimpleNameSyntax node, string file, string id)
+    private ReferenceLocation Location(SemanticModel model, SimpleNameSyntax node, string file)
     {
         var position = node.GetLocation().GetLineSpan();
         var line = position.StartLinePosition.Line;
@@ -1279,7 +1273,7 @@ public sealed class SymbolQuery : ISymbolQuery
         foreach (var loaded in projects)
         {
             if (string.IsNullOrWhiteSpace(project)
-                || string.Equals(loaded.Project, project!.Trim(), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(loaded.Project, project.Trim(), StringComparison.OrdinalIgnoreCase)
                 || string.Equals(loaded.AssemblyName, project.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 selected.Add(loaded);

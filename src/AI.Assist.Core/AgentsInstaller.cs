@@ -300,16 +300,16 @@ public sealed class AgentsInstaller : IAgentsInstaller
     {
         var directory = Path.GetDirectoryName(path);
         while (!string.IsNullOrEmpty(directory)
-               && _paths.IsWithin(_root, directory!.Replace('\\', '/'))
-               && !string.Equals(_paths.TrimTrailingSlash(directory!.Replace('\\', '/')), _root, StringComparison.OrdinalIgnoreCase))
+               && _paths.IsWithin(_root, directory.Replace('\\', '/'))
+               && !string.Equals(_paths.TrimTrailingSlash(directory.Replace('\\', '/')), _root, StringComparison.OrdinalIgnoreCase))
         {
-            if (!Directory.Exists(directory) || Directory.GetFileSystemEntries(directory!).Length > 0)
+            if (!Directory.Exists(directory) || Directory.GetFileSystemEntries(directory).Length > 0)
             {
                 return;
             }
 
-            Directory.Delete(directory!);
-            directory = Path.GetDirectoryName(directory!);
+            Directory.Delete(directory);
+            directory = Path.GetDirectoryName(directory);
         }
     }
 

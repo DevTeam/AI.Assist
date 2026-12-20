@@ -1,14 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using AI.Assist.Abstractions;
 using AI.Assist.Core;
-using AI.Assist.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Text;
 
 namespace AI.Assist.Tests.Integration;
 
@@ -93,7 +85,6 @@ internal sealed class GeneratorRun : IDisposable
             LanguageVersion = Settings.LanguageVersion,
             OutputType = Settings.OutputType,
             Revision = Settings.Revision,
-            GeneratorVersion = Settings.GeneratorVersion,
             Role = Settings.Role,
             DesignTime = Settings.DesignTime
         };

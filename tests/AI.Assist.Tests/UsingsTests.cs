@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using AI.Assist.Mcp;
 
 namespace AI.Assist.Tests;
@@ -43,7 +38,7 @@ public class UsingsTests : IDisposable
     [Fact]
     public void ShouldListTheDirectivesAFileDeclares()
     {
-        var (_, semantic, _) = Loaded(WithUnnecessary);
+        var semantic = Loaded(WithUnnecessary);
 
         var result = semantic.Usings("Hello.cs");
 
@@ -57,7 +52,7 @@ public class UsingsTests : IDisposable
     [Fact]
     public void ShouldReportADirectiveTheFileDoesNotNeed()
     {
-        var (_, semantic, _) = Loaded(WithUnnecessary);
+        var semantic = Loaded(WithUnnecessary);
 
         var result = semantic.Usings("Hello.cs");
 
@@ -69,7 +64,7 @@ public class UsingsTests : IDisposable
     [Fact]
     public void ShouldNameTheNamespaceThatMakesAMissingNameBind()
     {
-        var (_, semantic, _) = Loaded(MissingImport);
+        var semantic = Loaded(MissingImport);
 
         var result = semantic.Usings("Hello.cs");
 
@@ -88,7 +83,7 @@ public class UsingsTests : IDisposable
     [Fact]
     public void ShouldSayThatAnUnresolvedNameHasNoCandidateWhenNothingDeclaresIt()
     {
-        var (_, semantic, _) = Loaded(
+        var semantic = Loaded(
             "namespace Fresh\n"
             + "{\n"
             + "    public sealed class Broken\n"
@@ -124,7 +119,7 @@ public class UsingsTests : IDisposable
     [Fact]
     public void ShouldSayWhichFileAUsingsAnswerCouldNotFind()
     {
-        var (_, semantic, _) = Loaded(MissingImport);
+        var semantic = Loaded(MissingImport);
 
         var result = semantic.Usings("Elsewhere.cs");
 
@@ -227,7 +222,7 @@ public class UsingsTests : IDisposable
         text.ShouldContain("namespace Fresh");
     }
 
-    private (IWorkspaceSession Session, IRoslynQuery Semantic, string Root) Loaded(string source)
+    private IRoslynQuery Loaded(string source)
     {
         var root = Directory(source);
         var services = new TestServices();
@@ -236,7 +231,7 @@ public class UsingsTests : IDisposable
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
-        return (session, new RoslynQuery(services, session, symbols), root);
+        return new RoslynQuery(services, session, symbols);
     }
 
     private (IChangeQuery Changes, string Root) LoadedChanges(string source)

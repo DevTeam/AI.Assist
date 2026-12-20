@@ -28,7 +28,7 @@ public sealed class TestServices : IServices
         SettingsReader = new MapSettingsReader(Paths, Roles);
         Compiler = new ProjectCompiler(LanguageVersions, OutputKinds);
         FingerprintBuilder = new FingerprintBuilder(Hashing, Paths, NdJson);
-        IndexCache = new IndexCache(FingerprintBuilder, NdJson, Paths);
+        IndexCache = new IndexCache(FingerprintBuilder, NdJson);
         FileCards = new FileCards(Hashing, Paths, Roles);
         DiFacts = new DiFactsProvider(NdJson, Paths, Hashing);
         CompilationIndexer = new CompilationIndexer(

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
 namespace AI.Assist.Cli;
@@ -92,7 +91,7 @@ public sealed class RepositoryLocator : IRepositoryLocator
         }
 
         var status = Run(root, "status --porcelain=v1 -uall");
-        return string.IsNullOrEmpty(status) ? head! : head + "-dirty";
+        return string.IsNullOrEmpty(status) ? head : head + "-dirty";
     }
 
     public List<IndexResult> ReadWorkDirectories(string root)

@@ -25,13 +25,11 @@ public sealed class IndexCache : IIndexCache
 {
     private readonly IFingerprintBuilder _fingerprintBuilder;
     private readonly INdJson _ndJson;
-    private readonly IMapPaths _paths;
 
-    public IndexCache(IFingerprintBuilder fingerprintBuilder, INdJson ndJson, IMapPaths paths)
+    public IndexCache(IFingerprintBuilder fingerprintBuilder, INdJson ndJson)
     {
         _fingerprintBuilder = fingerprintBuilder;
         _ndJson = ndJson;
-        _paths = paths;
     }
 
     public ProjectManifest? ReadManifest(string workDirectory)

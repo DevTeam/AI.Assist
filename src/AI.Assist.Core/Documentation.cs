@@ -182,15 +182,6 @@ public sealed class DocumentationInfo
         }
     }
 
-    private void Add(List<string> parts, string label, List<DocumentationMember> members)
-    {
-        var text = Describe(members);
-        if (text.Length > 0)
-        {
-            parts.Add(label + text);
-        }
-    }
-
     /// <summary>The named parts of a comment as one phrase: <c>count — how many; name — what it is</c>.</summary>
     private string Describe(List<DocumentationMember> members)
     {
@@ -261,7 +252,7 @@ public sealed class XmlDocumentation : IXmlDocumentation
             return string.Empty;
         }
 
-        var name = _symbolEdges.SimpleNameOf(id!);
+        var name = _symbolEdges.SimpleNameOf(id);
         var tick = name.IndexOf('`');
         return tick > 0 ? name.Substring(0, tick) : name;
     }
@@ -832,7 +823,7 @@ public sealed class DocumentationReader : IDocumentationReader
             return documentation;
         }
 
-        var id = Microsoft.CodeAnalysis.DocumentationCommentId.CreateDeclarationId(target) ?? string.Empty;
+        var id = DocumentationCommentId.CreateDeclarationId(target) ?? string.Empty;
         visited.Add(symbol);
         documentation.Inherit(Read(target, compilation, depth + 1, visited, cancellationToken), id);
         return documentation;
@@ -843,7 +834,7 @@ public sealed class DocumentationReader : IDocumentationReader
     {
         if (documentation.InheritdocReference.Length > 0)
         {
-            var explicitTarget = Microsoft.CodeAnalysis.DocumentationCommentId
+            var explicitTarget = DocumentationCommentId
                 .GetFirstSymbolForDeclarationId(documentation.InheritdocReference, compilation);
             if (explicitTarget != null)
             {
