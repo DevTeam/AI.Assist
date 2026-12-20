@@ -14,6 +14,14 @@ class Settings
     public bool Tests => true;
 
     /// <summary>
+    /// The framework of the command line that this repository runs itself. The tool targets several
+    /// frameworks, so <c>dotnet run</c> cannot pick one on its own: a step that starts the command line
+    /// names the framework the repository builds for, and the matrix of CI restricts the list of the
+    /// tool through <c>ToolTargetFrameworks</c> instead.
+    /// </summary>
+    public string ToolFramework => "net11.0";
+
+    /// <summary>
     /// The version reaches the artifacts as MSBuild properties: the packages take the package version,
     /// the map takes the generator version, because a stale map of another generator is rebuilt.
     /// </summary>

@@ -26,9 +26,49 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
 jobs:
-  # One job, because the steps are cheap and each one proves a part of the contract:
-  # the solution builds, the tests pass, a consumer project gets its map, and the packages pack.
+  # The tool targets net10.0 and net11.0, so the solution builds and tests once per framework in
+  # parallel. Both properties are MSBuild properties read from the environment: BaseTargetFramework
+  # gives the tests, the build and the samples the framework of the job, and ToolTargetFrameworks
+  # restricts the list of the tool to the same one framework.
   check:
+    name: check (${{ matrix.tool }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [ 'net10.0', 'net11.0' ]
+    env:
+      BaseTargetFramework: ${{ matrix.tool }}
+      ToolTargetFrameworks: ${{ matrix.tool }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-check-${{ matrix.tool }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-check-${{ matrix.tool }}-
+
+      - name: Build the solution
+        run: dotnet run --project ./build -c Release -- compile
+
+      - name: Test
+        run: dotnet run --project ./build -c Release -- test
+
+  # A tool package carries every framework in one archive, so it is packed once, after the matrix
+  # built and tested each of them. The pack step builds the task the sample consumer loads.
+  packages:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -46,21 +86,18 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
-          restore-keys: nuget-${{ runner.os }}-
+          key: nuget-${{ runner.os }}-packages-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-packages-
 
       - name: Build the solution
         run: dotnet run --project ./build -c Release -- compile
 
-      - name: Test
-        run: dotnet run --project ./build -c Release -- test
+      - name: Pack
+        run: dotnet run --project ./build -c Release -- pack
 
       # The sample is a consumer of the tool: a plain dotnet build of it has to write a map.
       - name: Check the sample consumer
         run: dotnet run --project ./build -c Release -- sample
-
-      - name: Pack
-        run: dotnet run --project ./build -c Release -- pack
 
       # The repository version lives in Directory.Build.props, so the check reads it instead of
       # repeating it here.

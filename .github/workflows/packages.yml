@@ -96,10 +96,56 @@ jobs:
           "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "Version: $version`n`nSource: $source`n`nCommit: $commit`n`nPublish: $publish" >> $env:GITHUB_STEP_SUMMARY
 
-  # Builds, tests and packs the resolved commit. Pushing a tag only gets the packages ready: publishing
-  # is a separate job that a person starts with the publish switch.
-  pack:
+  # The tool targets net10.0 and net11.0, so the resolved commit is built and tested once per
+  # framework in parallel. Both properties are MSBuild properties read from the environment:
+  # BaseTargetFramework gives the tests, the build and the samples the framework of the job, and
+  # ToolTargetFrameworks restricts the list of the tool to the same one framework.
+  build:
+    name: build (${{ matrix.tool }})
     needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        tool: [ 'net10.0', 'net11.0' ]
+    env:
+      BaseTargetFramework: ${{ matrix.tool }}
+      ToolTargetFrameworks: ${{ matrix.tool }}
+    steps:
+      - name: Checkout release sources
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-build-${{ matrix.tool }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-build-${{ matrix.tool }}-
+
+      - name: Build and test
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          dotnet run --project ./build -c Release -- compile
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          dotnet run --project ./build -c Release -- test
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+
+  # Builds, packs and validates the packages of the resolved commit once, after the matrix built and
+  # tested every framework: a tool package carries all its frameworks in one archive. Pushing a tag
+  # only gets the packages ready: publishing is a separate job that a person starts with the switch.
+  pack:
+    needs: [ release, build ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -121,15 +167,21 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Build and test
+      - name: Build
         shell: pwsh
         env:
           AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
         run: |
           dotnet run --project ./build -c Release -- compile
           if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-          dotnet run --project ./build -c Release -- test
-          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+
+      - name: Pack
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          dotnet run --project ./build -c Release -- pack
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 
       # A consumer sees the package, not the repository: build the sample against the packed targets.
       - name: Check the sample consumer
@@ -139,14 +191,6 @@ jobs:
         run: |
           dotnet run --project ./build -c Release -- sample
           if ($LASTEXITCODE -ne 0) { throw 'The sample consumer did not get its code map.' }
-
-      - name: Pack
-        shell: pwsh
-        env:
-          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          dotnet run --project ./build -c Release -- pack
-          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 
       - name: Validate packages
         shell: pwsh

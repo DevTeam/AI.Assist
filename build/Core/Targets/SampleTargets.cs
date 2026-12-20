@@ -41,7 +41,7 @@ class SampleTarget(Commands commands, Env env, ProcessRunner runner)
 }
 
 /// <summary>Indexes the repository itself, so the map of the tool can be read by an agent.</summary>
-class IndexTarget(Commands commands, Env env, ProcessRunner runner)
+class IndexTarget(Commands commands, Settings settings, Env env, ProcessRunner runner)
     : IInitializable, ITarget<int>
 {
     public Task InitializeAsync(CancellationToken cancellationToken) =>
@@ -59,7 +59,7 @@ class IndexTarget(Commands commands, Env env, ProcessRunner runner)
 
         var publish = runner.Run(
             "dotnet",
-            new[] { "run", "--project", "src/AI.Assist.Cli/AI.Assist.Cli.csproj", "-c", "Release", "--no-build", "--", "publish", "--root", root },
+            new[] { "run", "--project", "src/AI.Assist.Cli/AI.Assist.Cli.csproj", "-c", "Release", "--no-build", "-f", settings.ToolFramework, "--", "publish", "--root", root },
             root);
 
         publish.EnsureSuccess("publish");

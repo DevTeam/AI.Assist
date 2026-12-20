@@ -5,7 +5,14 @@
         <InternalVersion>1.0.0</InternalVersion>
         <BasePackageId>AI.Assist</BasePackageId>
         <LangVersion>latest</LangVersion>
-        <BaseTargetFramework>net11.0</BaseTargetFramework>
+        <BaseTargetFramework Condition="'$(BaseTargetFramework)' == ''">net11.0</BaseTargetFramework>
+        <!--
+        The frameworks of the tool: the command line and the MCP server it carries. A machine that
+        installs the command line has a runtime of one of them, and the package holds a build of the
+        tool for each framework, so a job of a build matrix restricts this list through the same
+        property to build one framework at a time.
+        -->
+        <ToolTargetFrameworks Condition="'$(ToolTargetFrameworks)' == ''">net10.0;net11.0</ToolTargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

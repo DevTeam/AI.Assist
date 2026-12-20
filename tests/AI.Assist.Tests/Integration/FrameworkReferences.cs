@@ -26,14 +26,20 @@ internal sealed class FrameworkReferences
     /// <summary>The same assemblies as paths, for a request of the indexer that names a reference by path.</summary>
     public IReadOnlyList<string> Paths()
     {
+        // TRUSTED_PLATFORM_ASSEMBLIES may name an assembly more than once on some runtimes, while a
+        // request of the indexer keeps references unique: one path is one reference of the compilation.
         var result = new List<string>();
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
         if (string.IsNullOrEmpty(trusted))
         {
             var directory = Path.GetDirectoryName(typeof(object).Assembly.Location);
             if (!string.IsNullOrEmpty(directory))
             {
-                result.AddRange(Directory.GetFiles(directory, "System*.dll"));
+                foreach (var path in Directory.GetFiles(directory, "System*.dll"))
+                {
+                    Add(path);
+                }
             }
 
             return result;
@@ -43,11 +49,19 @@ internal sealed class FrameworkReferences
         {
             if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
             {
-                result.Add(path);
+                Add(path);
             }
         }
 
         return result;
+
+        void Add(string path)
+        {
+            if (known.Add(path))
+            {
+                result.Add(path);
+            }
+        }
     }
 
     private ImmutableArray<MetadataReference> LoadReferences()

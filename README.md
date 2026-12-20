@@ -53,7 +53,7 @@ The repository publishes three packages, and a consumer installs only what it us
 | Package | Targets | Install | What it is |
 |---|---|---|---|
 | `AI.Assist` | `netstandard2.0` | `dotnet add package AI.Assist` | Compile-time code map for AI agents: signatures, spans, file cards and dependency edges in a stable NDJSON format. Add this package to a project to write its code map into obj/ai/ after a build, then publish the snapshot with the ai-assist tool. |
-| `AI.Assist.Cli` | `net11.0` | `dotnet tool install -g AI.Assist.Cli` | Command line of AI.Assist: install the agent guidance, publish the code map snapshot and verify that it is fresh. |
+| `AI.Assist.Cli` | `net10.0, net11.0` | `dotnet tool install -g AI.Assist.Cli` | Command line of AI.Assist: install the agent guidance, publish the code map snapshot and verify that it is fresh. |
 | `AI.Assist.Abstractions` | `netstandard2.0` | `dotnet add package AI.Assist.Abstractions` | The format of the code map of AI.Assist: entries, schema names, NDJSON, hashing and paths. Reference it to write map files, including the facts a container generator reports. |
 
 A project that adds `AI.Assist` gets the map from its own build: the package carries the MSBuild
@@ -778,15 +778,17 @@ dotnet run --project ./build -- watch     # Keep obj/ai current while you edit
 
 `AI_ASSIST_VERSION` stamps a version into the packages and into the generator version of the map.
 
-**Check** (`main.yml`) runs on every push to `master` and on every pull request: build of the
-solution, tests, the sample consumer, the packages, and a validation of their identity and contents,
-kept as the `nuget-packages` artifact.
+**Check** (`main.yml`) runs on every push to `master` and on every pull request: the solution
+builds and its tests run once per framework of the tool (`net10.0` and `net11.0`, in parallel, one
+job per framework), then the packages pack once, the sample consumer builds against them and their
+identity and contents are validated, kept as the `nuget-packages` artifact.
 
 **Release** (`packages.yml`) runs on a version tag such as `1.0.0` or `1.0.0-preview.1` — canonical
 SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in
 `tag`; a manual run without that tag builds the selected branch and cannot publish. The workflow
-builds and tests the tagged commit, packs the packages with the tag version, validates their
-identity and contents, and keeps them as the `nuget-packages` artifact for 30 days.
+builds and tests the tagged commit once per framework of the tool in parallel, packs the packages
+with the tag version, validates their identity and contents, and keeps them as the `nuget-packages`
+artifact for 30 days.
 
 Publishing is a separate job and never happens automatically: it runs only when a manual run has
 `publish` checked, and only for a version that has a tag. It needs the `NUGET_USER` secret and the

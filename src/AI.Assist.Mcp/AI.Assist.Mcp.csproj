@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>$(BaseTargetFramework)</TargetFramework>
+        <TargetFrameworks>$(ToolTargetFrameworks)</TargetFrameworks>
         <RootNamespace>AI.Assist.Mcp</RootNamespace>
         <ImplicitUsings>false</ImplicitUsings>
         <Nullable>enable</Nullable>

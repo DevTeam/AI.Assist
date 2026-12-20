@@ -346,9 +346,10 @@ class ReadmeTarget(
     /// the id, the target framework, the way it is installed and the sentence that describes it.
     /// </summary>
     /// <remarks>
-    /// A project that the step packs but that names no <c>PackageId</c>, no <c>TargetFramework</c> or no
-    /// <c>Description</c> stops the target: a package with an empty cell in the README is exactly the row
-    /// a reader trusts and a release gets wrong.
+    /// A project that the step packs but that names no <c>PackageId</c>, no <c>TargetFramework</c> or
+    /// <c>TargetFrameworks</c> or no <c>Description</c> stops the target: a package with an empty cell
+    /// in the README is exactly the row a reader trusts and a release gets wrong. A package that
+    /// targets several frameworks lists all of them in one cell.
     /// </remarks>
     private IReadOnlyList<ReadmePackage> ReadPackages()
     {
@@ -362,7 +363,20 @@ class ReadmeTarget(
             var document = XDocument.Parse(File.ReadAllText(path));
 
             var id = Value(document, "PackageId", properties, path);
-            var framework = Value(document, "TargetFramework", properties, path);
+            var frameworks = OptionalValue(document, "TargetFrameworks");
+            if (frameworks.Length == 0)
+            {
+                frameworks = OptionalValue(document, "TargetFramework");
+            }
+
+            frameworks = Resolve(frameworks, properties);
+            if (frameworks.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    path + " declares no TargetFramework or TargetFrameworks, so the README cannot describe the package it produces.");
+            }
+
+            var framework = string.Join(", ", frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             var description = Value(document, "Description", properties, path);
             var tool = string.Equals(OptionalValue(document, "PackAsTool"), "true", StringComparison.OrdinalIgnoreCase);
 
