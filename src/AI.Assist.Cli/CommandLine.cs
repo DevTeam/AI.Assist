@@ -38,7 +38,7 @@ public sealed class CommandLine : ICommandLine
         "  --max-sessions   for mcp, how many sessions stay open at once (least recently used first)\n" +
         "  --no-map-fallback for mcp, refuse a question the loaded compilations cannot answer instead of\n" +
         "                    answering it from the map of the last build\n" +
-        "  --budget         for mcp, the upper bound of one answer in characters of its text";
+        "  --budget         the upper bound of MAP.md and of one answer of mcp in characters (at least 1000)";
 
     private readonly ICommands _commands;
     private readonly IRepositoryLocator _repository;
@@ -158,11 +158,6 @@ public sealed class CommandLine : ICommandLine
             return 2;
         }
 
-        if (command == "mcp")
-        {
-            return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : Mcp.ResponseBudget.Default, mapFallback);
-        }
-
         var repositoryRoot = _repository.FindRoot(start);
         var version = typeof(CommandLine).Assembly.GetName().Version?.ToString() ?? "0.0.0";
         switch (command)
@@ -203,17 +198,21 @@ public sealed class CommandLine : ICommandLine
         int budget,
         bool mapFallback = true)
     {
-        if (named.Count == 0)
-        {
-            return _mcp.Serve(_services.Paths.Canonicalize(Environment.CurrentDirectory), allowWrites, budget);
-        }
-
         if (allowWrites && named.Count > 1)
         {
             // A flag beside several directories cannot name the one it is about; a caller that means one
             // of them writes --writable-root instead. Deciding for it would widen a right it did not give.
             _console.WriteError("--allow-writes names one directory; use --writable-root beside several.");
             return 2;
+        }
+
+        if (named.Count == 0)
+        {
+            // A client that names no directory gets the repository of the current one, resolved as every
+            // other command resolves it, and the cap and the fallback it was started with: dropping them
+            // here made --max-sessions and --no-map-fallback silently ineffective in the default case.
+            var current = _repository.FindRoot(_services.Paths.Canonicalize(Environment.CurrentDirectory));
+            return _mcp.Serve(Mcp.SessionPlan.Of([(current, allowWrites)], maxSessions, mapFallback), budget);
         }
 
         var resolved = new System.Collections.Generic.List<(string Root, bool MayWrite)>();

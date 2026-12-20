@@ -50,9 +50,14 @@ public sealed class Commands : ICommands
         var installer = _services.Installers.Create(root);
         List<string> conflicts;
         var changes = installer.Install(_services.Assets.InstallFiles(), block, dryRun, out conflicts);
+        var changed = false;
         foreach (var change in changes)
         {
             _console.WriteLine(change.Action + " " + change.Path);
+            if (!string.Equals(change.Action, "keep", StringComparison.Ordinal))
+            {
+                changed = true;
+            }
         }
 
         foreach (var conflict in conflicts)
@@ -65,7 +70,9 @@ public sealed class Commands : ICommands
             return 1;
         }
 
-        _console.WriteLine(changes.Count == 0 ? "Nothing to do: the guidance is already installed." : "Guidance installed.");
+        // A second run reports every owned file as keep, and calling that an install would tell a person
+        // that something changed when nothing did.
+        _console.WriteLine(changed ? "Guidance installed." : "Nothing to do: the guidance is already installed.");
         return 0;
     }
 
@@ -129,7 +136,7 @@ public sealed class Commands : ICommands
         _console.WriteLine("Snapshot:   " + manifest.Projects.Length.ToString(CultureInfo.InvariantCulture)
                            + " projects, " + manifest.MapChars.ToString(CultureInfo.InvariantCulture) + " chars of MAP.md");
         _console.WriteLine("Snapshot revision: " + manifest.Revision);
-        _console.WriteLine(Fresh(manifest, projects, revision) ? "State:      fresh" : "State:      stale, run dotnet ai-assist publish");
+        _console.WriteLine(Fresh(manifest, projects, revision, root) ? "State:      fresh" : "State:      stale, run dotnet ai-assist publish");
         return 0;
     }
 
@@ -184,7 +191,7 @@ public sealed class Commands : ICommands
 
         var revision = _repository.Revision(root);
         var projects = _repository.ReadWorkDirectories(root);
-        if (!Fresh(manifest, projects, revision))
+        if (!Fresh(manifest, projects, revision, root))
         {
             _console.WriteError("The snapshot is stale: revision " + manifest.Revision + " was published, the repository is at " + revision + ".");
             return 1;
@@ -224,9 +231,13 @@ public sealed class Commands : ICommands
         return false;
     }
 
-    private bool Fresh(SolutionManifest manifest, List<IndexResult> projects, string revision)
+    private bool Fresh(SolutionManifest manifest, List<IndexResult> projects, string revision, string root)
     {
-        if (!string.Equals(manifest.Revision, revision, StringComparison.Ordinal))
+        // A commit of the published snapshot moves HEAD without changing the code, so a snapshot whose
+        // publication is only behind by commits of the snapshot directory is fresh: the alternative
+        // left every committed snapshot stale the moment it was committed.
+        if (!string.Equals(manifest.Revision, revision, StringComparison.Ordinal)
+            && !_repository.OnlySnapshotAhead(root, manifest.Revision, revision))
         {
             return false;
         }
