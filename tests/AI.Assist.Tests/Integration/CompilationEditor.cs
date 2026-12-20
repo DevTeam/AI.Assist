@@ -69,6 +69,29 @@ internal sealed class CompilationEditor
         return this;
     }
 
+    /// <summary>
+    /// Re-parses every tree with the given symbols, the way a build that changed DefineConstants does.
+    /// The text stays the same: only the symbols of the compilation differ.
+    /// </summary>
+    public CompilationEditor WithPreprocessorSymbols(params string[] symbols)
+    {
+        foreach (var path in _trees.Keys.ToList())
+        {
+            var tree = _trees[path];
+            var options = ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(symbols);
+            _trees[path] = CSharpSyntaxTree.ParseText(tree.GetText().ToString(), options, path);
+        }
+
+        return this;
+    }
+
+    /// <summary>Adds a reference assembly to the compilation, the way a build with another reference does.</summary>
+    public CompilationEditor AddReference(MetadataReference reference)
+    {
+        _compilation = _compilation.AddReferences(reference);
+        return this;
+    }
+
     public Compilation ToCompilation()
     {
         var trees = new List<SyntaxTree>(_compilation.SyntaxTrees);

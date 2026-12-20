@@ -5,6 +5,7 @@ using System.Text;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
@@ -99,9 +100,9 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
             // The map goes to the disk here and only when its bytes differ from what is already there.
             // A failed write never fails the compilation: the map is a convenience, the code is the
             // product, and the MSBuild task writes the same map again after the build.
-            if (files != null && !files.IsOnDisk(settings.WorkDirectory, services.NdJson))
+            if (files != null)
             {
-                services.MapWriter.WriteFiles(settings.WorkDirectory, files);
+                WriteChanged(services, settings.WorkDirectory, files);
             }
         }
         catch (OperationCanceledException)
@@ -132,12 +133,33 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         var request = settings.ToRequest();
         foreach (var tree in compilation.SyntaxTrees)
         {
+            // The task receives every @(Compile) item and hashes all of them, generated files under
+            // obj/ included: they take part in the compilation and change its fingerprint, even though
+            // IsMapped filters them out of the map itself. The generator therefore hashes every tree
+            // of the compilation, not only the mapped ones.
             var path = services.Paths.Canonicalize(tree.FilePath);
-            if (path.Length > 0 && request.IsMapped(path) && !request.SourceFiles.Contains(path))
+            if (path.Length > 0 && !ContainsPath(request.SourceFiles, path))
             {
                 request.SourceFiles.Add(path);
             }
+
+            // The compiler already parsed the symbols of the project, including the ones the SDK adds
+            // (NET8_0_OR_GREATER and the rest). The task splits DefineConstants the same way, so
+            // reading them from the parse options gives the generator the identical set.
+            var parseOptions = tree.Options as CSharpParseOptions;
+            if (parseOptions != null)
+            {
+                foreach (var symbol in parseOptions.PreprocessorSymbolNames)
+                {
+                    if (!request.PreprocessorSymbols.Contains(symbol))
+                    {
+                        request.PreprocessorSymbols.Add(symbol);
+                    }
+                }
+            }
         }
+
+        AddConfigurationFiles(services, request, settings);
 
         foreach (var reference in compilation.References)
         {
@@ -162,6 +184,102 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         result.Fingerprint = fingerprint;
         result.Revision = request.Revision;
         return services.MapWriter.Render(result, settings.GeneratorVersion);
+    }
+
+    /// <summary>
+    /// Writes a map file only when its bytes differ from the file already in the work directory, so
+    /// an edit that changes the fingerprint of a project without changing a declaration — a comment
+    /// in <c>.editorconfig</c>, a fact of another tool — moves the modification time of the manifest
+    /// alone and leaves the symbol and card files untouched.
+    /// </summary>
+    private void WriteChanged(IServices services, string workDirectory, MapFiles files)
+    {
+        for (var i = 0; i < files.Names.Count; i++)
+        {
+            var name = files.Names[i];
+            var path = Path.Combine(workDirectory, name);
+            try
+            {
+                if (File.Exists(path) && string.Equals(services.NdJson.ReadText(path), files.Contents[i], StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+            catch (IOException)
+            {
+                // A busy file is written again below; a failed write is still swallowed by the caller.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            services.MapWriter.WriteFiles(workDirectory, new MapFiles(new[] { name }, new[] { files.Contents[i] }));
+        }
+    }
+
+    /// <summary>
+    /// Adds the files that decide how the sources are read, the same set the task hashes: the project
+    /// file and every <c>.editorconfig</c>, <c>.globalconfig</c>, <c>Directory.Build.props</c> and
+    /// <c>Directory.Build.targets</c> from the project directory up to the repository root. The
+    /// targets pass such a list as a property, but the generator may run on a compilation whose
+    /// analyzer config predates the property, and the editor needs the fingerprint to change as soon
+    /// as the file does; so the generator discovers the files itself and adds them to the settings.
+    /// </summary>
+    private void AddConfigurationFiles(IServices services, IndexRequest request, MapSettings settings)
+    {
+        AddConfigurationFile(services, request, settings.ProjectPath);
+
+        var repositoryRoot = services.Paths.Canonicalize(settings.RepositoryRoot);
+        var project = services.Paths.Canonicalize(settings.ProjectPath);
+        var directory = project.Length == 0 ? string.Empty : services.Paths.DirectoryOf(project);
+        if (repositoryRoot.Length == 0 || directory.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var file in services.FingerprintBuilder.ConfigurationFiles(directory, repositoryRoot))
+        {
+            AddConfigurationFile(services, request, file);
+        }
+    }
+
+    private void AddConfigurationFile(IServices services, IndexRequest request, string file)
+    {
+        if (string.IsNullOrEmpty(file))
+        {
+            return;
+        }
+
+        var canonical = services.Paths.Canonicalize(file);
+        if (canonical.Length == 0 || !File.Exists(canonical))
+        {
+            return;
+        }
+
+        // One file must appear once: the fingerprint hashes one line per configuration file, so a
+        // path spelled twice would make the generator hash a different set than the task.
+        foreach (var existing in request.ConfigurationFiles)
+        {
+            if (string.Equals(services.Paths.Canonicalize(existing), canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        request.ConfigurationFiles.Add(canonical);
+    }
+
+    private bool ContainsPath(System.Collections.Generic.List<string> paths, string path)
+    {
+        foreach (var existing in paths)
+        {
+            if (string.Equals(existing, path, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
