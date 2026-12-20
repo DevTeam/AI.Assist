@@ -52,7 +52,14 @@ internal sealed class CompilationEditor
     {
         var full = Full(path);
         var tree = _trees[full];
-        _trees[full] = tree.WithChangedText(SourceText.From(content));
+
+        // A repository checked out with core.autocrlf=true hands a raw string literal with CRLF
+        // line breaks, while TempRepo writes the file and every map file with LF. Setting the text
+        // as it comes makes the tree differ from the file by line breaks alone, which changes the
+        // hash of a declaration and makes the map look changed. Normalizing here keeps the test
+        // about the rules it changes and not about the git configuration of the machine.
+        var normalized = content.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal);
+        _trees[full] = tree.WithChangedText(SourceText.From(normalized));
         return this;
     }
 
