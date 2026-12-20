@@ -100,6 +100,70 @@ public class StrictModeTests : IDisposable
     }
 
     [Fact]
+    public void ShouldRefuseAnUnknownDeclarationEvenWhenAProjectIsLoaded()
+    {
+        var (session, symbols) = Query(mapFallback: false);
+        var loaded = session.Load("Fresh", CancellationToken.None);
+        loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
+
+        // The strict mode applies to every question the compilation cannot answer, not only to a session
+        // that holds nothing: a declaration outside the loaded project is still a fallback to the map,
+        // and the answer says refused with the flag named instead of reporting the map level.
+        var uses = symbols.References("T:Elsewhere.Missing", 50);
+        uses.Tier.ShouldBe(SessionTiers.Refused);
+        uses.Reason.ShouldContain("--no-map-fallback");
+        uses.References.ShouldBeEmpty();
+
+        var diagnostics = symbols.Diagnostics("NoSuchProject", 50);
+        diagnostics.Tier.ShouldBe(SessionTiers.Refused);
+        diagnostics.Reason.ShouldContain("--no-map-fallback");
+        diagnostics.Diagnostics.ShouldBeEmpty();
+
+        var card = symbols.Get("T:Elsewhere.Missing");
+        card.Tier.ShouldBe(SessionTiers.Refused);
+        card.Reason.ShouldContain("--no-map-fallback");
+        card.Symbol.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ShouldRefuseALoadThatReachedNoCompilation()
+    {
+        var services = new TestServices();
+        var session = new WorkspaceSession(_root, services, new FailingQuery(), mapFallback: false);
+
+        var loaded = session.Load("Fresh", CancellationToken.None);
+
+        // A load that could not compile is not a statement about the map when the server refuses one:
+        // the tier says refused and the reason names the flag, so a caller can tell it apart from a
+        // session that simply has nothing loaded yet.
+        loaded.Tier.ShouldBe(SessionTiers.Refused);
+        loaded.Reason.ShouldContain("--no-map-fallback");
+    }
+
+    [Fact]
+    public void ShouldNameTheFlagInARenamePreviewThatCannotUseTheMap()
+    {
+        var services = new TestServices();
+        var session = new WorkspaceSession(_root, services, new FailingQuery(), mapFallback: false);
+        var symbols = new SymbolQuery(services, session, new MapIndex(_root, services));
+        var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+
+        var preview = changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
+
+        preview.Tier.ShouldBe(SessionTiers.Refused);
+        preview.Reason.ShouldContain("session_load");
+        preview.Reason.ShouldContain("--no-map-fallback");
+        preview.PlanId.ShouldBeEmpty();
+    }
+
+    /// <summary>The answer of a build that could not compile, so a session falls back to the map.</summary>
+    private sealed class FailingQuery : IProjectQuery
+    {
+        public ProjectQueryResult Query(string projectPath, CancellationToken cancellationToken) =>
+            new() { ProjectPath = projectPath, Error = "no build" };
+    }
+
+    [Fact]
     public void ShouldReportTheModeInThePlanOfTheServer()
     {
         var strict = new SessionPlan([new SessionRoot("fresh", _root, false)], SessionPlan.DefaultMaxSessions, mapFallback: false);

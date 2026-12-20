@@ -213,15 +213,9 @@ public sealed class SymbolTools
 
     /// <summary>The card of one declaration, with the provenance of the answer.</summary>
     public CallToolResult Get(string id, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() =>
-        {
-            var card = _sessions.Get(session).Symbols.Get(id, cancellationToken);
-            return card.Symbol != null
-                ? card
-                : throw new InvalidOperationException(
-                    "No declaration with the id " + id + " is held by this session. Search for it with find_symbol, "
-                    + "or load its project with session_load.");
-        });
+        // The card itself carries the tier and the reason of an unknown id: a server started with
+        // --no-map-fallback refuses with tier refused, and throwing it away here would report map instead.
+        Answer(() => _sessions.Get(session).Symbols.Get(id, cancellationToken));
 
     /// <summary>The declaration at a position of a file.</summary>
     public CallToolResult At(

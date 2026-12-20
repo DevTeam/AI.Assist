@@ -250,8 +250,8 @@ public sealed class SemanticTools
                 + "what a declaration reaches: the two are different directions of one graph and neither is in a "
                 + "map, which holds no bodies. The calls come from the operation tree of the compiler, so an "
                 + "overload is the one that binds; a call into a package is reported and not followed, and a call "
-                + "made by reflection is not one of them. A depth over 5 is refused and the answer names 5. It "
-                + "needs the compilation, so call session_load first." + SessionHelp,
+                + "made by reflection is not one of them. A depth over 5 is capped at 5, and the depth of the "
+                + "answer reports the bound it used. It needs the compilation, so call session_load first." + SessionHelp,
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,

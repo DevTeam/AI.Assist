@@ -58,7 +58,8 @@ public sealed class ChangeQuery : IChangeQuery
         {
             preview.Tier = _session.MapFallback ? SessionTiers.Map : SessionTiers.Refused;
             preview.Reason = "No project of this session is loaded, so the names of " + preview.Id + " are unknown. "
-                             + "A rename needs the bound code: call session_load first.";
+                             + "A rename needs the bound code: call session_load first."
+                             + (_session.MapFallback ? string.Empty : NoFallback);
             return Finish(preview, projects);
         }
 
@@ -312,7 +313,8 @@ public sealed class ChangeQuery : IChangeQuery
         if (plan == null)
         {
             applied.Reason = "No plan with the id '" + applied.PlanId + "' is held by this session. A plan is made by "
-                             + "rename_preview or format_preview, and a session keeps only the most recent ones.";
+                             + "rename_preview, format_preview or add_using_preview, and a session keeps only the most "
+                             + "recent ones.";
             return Finish(applied, _session.LoadedProjects);
         }
 
@@ -489,6 +491,11 @@ public sealed class ChangeQuery : IChangeQuery
                 Reason = reason
             },
             _session.LoadedProjects);
+
+    /// <summary>The sentence a refusal adds when the server was started without a fallback to the map.</summary>
+    private const string NoFallback =
+        " This server was started with --no-map-fallback, so it refuses instead of describing the map of "
+        + "the last build.";
 
     /// <summary>The provenance of an answer of a change, in one place.</summary>
     private T Finish<T>(T answer, IReadOnlyList<LoadedProject> projects)

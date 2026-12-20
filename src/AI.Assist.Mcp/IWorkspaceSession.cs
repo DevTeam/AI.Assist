@@ -73,6 +73,15 @@ public sealed class SessionLoadResult
     /// <summary>Why a level above the map was not reached, or an empty string when it was.</summary>
     public string Reason { get; set; } = string.Empty;
 
+    /// <summary>The generation of the session after the load, which is what the next answer names.</summary>
+    public int Generation { get; set; }
+
+    /// <summary>
+    /// True when a source file changed after a compilation of this session was built. A load that just
+    /// compiled a project reports it fresh.
+    /// </summary>
+    public bool Stale { get; set; }
+
     public List<LoadedProject> Projects { get; } = new List<LoadedProject>();
 }
 

@@ -120,8 +120,8 @@ public sealed class ChangeTools
                 + "The edit inserts one line after the directives the file has, or before its first member, and "
                 + "touches nothing else. It is applied by apply_change like any other plan, and a missing import "
                 + "is the most common reason a file does not compile: ask usings which namespace makes the name "
-                + "bind first, so the plan adds a proven one. The parameter session names the directory to change: "
-                + "pass the id sessions_list reports, or omit it when the server serves one directory.",
+                + "bind first, so the plan adds a proven one. The parameter session names the directory to ask "
+                + "about: pass the id sessions_list reports, or omit it when the server serves one directory.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,
@@ -136,14 +136,16 @@ public sealed class ChangeTools
             Name = "apply_change",
             Title = "Apply a previewed change",
             Description =
-                "Write the edits of a plan made by rename_preview or format_preview. This is the only tool of the "
-                + "session that changes a file, and it works only for a directory the server was started with as a "
-                + "writable root; for a read-only directory it answers with that reason and writes nothing. Before "
-                + "it writes, it checks that every file of the plan is unchanged since the preview and that every "
-                + "range still holds the text the plan predicted; when either fails it writes nothing at all. A plan "
-                + "is used once. Call session_load afterwards, because the compilations the session holds describe "
-                + "the text as it was. The parameter session names the directory to change: pass the id "
-                + "sessions_list reports, or omit it when the server serves one directory.",
+                "Write the edits of a plan made by rename_preview, format_preview or add_using_preview. This is "
+                + "the only tool of the session that changes a file, and it works only for a directory the server "
+                + "was started with as a writable root; for a read-only directory it answers with that reason and "
+                + "writes nothing. Before it writes, it checks that every file of the plan is unchanged since the "
+                + "preview and that every range still holds the text the plan predicted; when either fails it writes "
+                + "nothing at all. A plan is used once. After writing it compiles the projects that hold the file "
+                + "again, and their dependants, so the next answer describes the code as it is; when no loaded "
+                + "project holds the file, the answer says to call session_load. The parameter session names the "
+                + "directory to change: pass the id sessions_list reports, or omit it when the server serves one "
+                + "directory.",
             ReadOnly = false,
             Destructive = true,
             Idempotent = false,

@@ -19,6 +19,18 @@ public sealed class SessionStatus
     /// <summary>Why the session is not at a higher level, or an empty string.</summary>
     public string Reason { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The generation of the session that answered, or 0 when nothing has been loaded yet. Every
+    /// answer of the server carries it, and the status is the first answer a caller reads.
+    /// </summary>
+    public int Generation { get; set; }
+
+    /// <summary>
+    /// True when a source file changed after the compilation this session holds was built, so a
+    /// question about the code as it was loaded may no longer describe the file on disk.
+    /// </summary>
+    public bool Stale { get; set; }
+
     public SessionProject[] Projects { get; set; } = [];
 
     /// <summary>The published snapshot, or <c>null</c> when <c>.ai/</c> holds none.</summary>
