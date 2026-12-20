@@ -642,7 +642,7 @@ a section of its own:
 
 ### Demo.App
 
-Compositions: 1 · Roots: 7 · Bindings: 8 · Edges: 13
+Compositions: 1 · Roots: 7 · Bindings: 9 · Edges: 13
 
 - root `Discount` — DiDemo.Core.IDiscount — takes 1 argument(s)
 - `DiDemo.Core.OrderService` gets `DiDemo.Core.IOrderFormatter` from `DiDemo.Core.TextOrderFormatter`;
