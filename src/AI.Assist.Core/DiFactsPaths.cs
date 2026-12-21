@@ -23,8 +23,12 @@ public static class DiFactsPaths
         var result = new List<string>(3);
 
         // The path MSBuild published comes first and is not a guess: a container generator outside this
-        // package writes exactly there, and the layout below may differ from what the build uses.
-        if (!string.IsNullOrEmpty(factsPath))
+        // package writes exactly there, and the layout below may differ from what the build uses. When
+        // it is set, the work directory is not an input candidate: the map copies the accepted facts
+        // into that directory, so a copy left there by an earlier build would be read back as a
+        // statement of the container after the container's own file was refused or removed.
+        var published = !string.IsNullOrEmpty(factsPath);
+        if (published)
         {
             result.Add(paths.Canonicalize(factsPath));
         }
@@ -36,9 +40,14 @@ public static class DiFactsPaths
             return result;
         }
 
-        var workDirectory = WorkDirectory(request, projectDirectory, paths);
-        var inWorkDirectory = paths.Combine(workDirectory, IDiFactsSchema.FileName);
-        Add(result, inWorkDirectory);
+        if (!published)
+        {
+            // The fallback a container generator uses without the published path: obj/ai/<Project>
+            // or obj/ai/<Project>/<framework>, which is the work directory of the default layout.
+            var workDirectory = WorkDirectory(request, projectDirectory, paths);
+            var inWorkDirectory = paths.Combine(workDirectory, IDiFactsSchema.FileName);
+            Add(result, inWorkDirectory);
+        }
 
         var generated = paths.Combine(paths.Combine(projectDirectory, IMapSchema.WorkDirectory), IDiFactsSchema.FileName);
         Add(result, generated);

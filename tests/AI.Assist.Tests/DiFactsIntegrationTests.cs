@@ -388,6 +388,27 @@ public class DiFactsIntegrationTests
     }
 
     [Fact]
+    public void ShouldNotReadTheCopyInTheWorkDirectoryWhenThePublishedPathIsSet()
+    {
+        using var repo = new TempRepo();
+
+        // A previous build copied the facts into the work directory; the container now writes to the
+        // path the build published, and that file is gone. The copy is output of the map, not a
+        // statement of the container, so it must not be read back as if the container still had it.
+        var workDirectory = repo.PathOf("src/obj/ai/" + Project);
+        Sidecar(repo, relative: "src/obj/ai/" + Project + "/di.ndjson");
+
+        var request = Request(repo);
+        request.FactsPath = repo.PathOf("custom/facts/di.ndjson");
+
+        var attachment = _map.Services.DiFacts.Read(request);
+
+        File.Exists(Path.Combine(workDirectory, IDiFactsSchema.FileName)).ShouldBeTrue();
+        attachment.HasFacts.ShouldBeFalse();
+        attachment.Diagnostic.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void ShouldChangeTheFingerprintWhenOnlyTheFactsChange()
     {
         using var repo = new TempRepo();

@@ -31,15 +31,24 @@ public sealed class DiFactsAttachment
 {
     public static readonly DiFactsAttachment None = new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, string.Empty);
 
-    public DiFactsAttachment(DiFacts facts, string fingerprint, string text, string diagnostic)
+    public DiFactsAttachment(DiFacts facts, string fingerprint, string text, string diagnostic, string sourcePath = "")
     {
         Facts = facts;
         Fingerprint = fingerprint;
         Text = text;
         Diagnostic = diagnostic;
+        SourcePath = sourcePath;
     }
 
     public DiFacts Facts { get; }
+
+    /// <summary>
+    /// The absolute path the facts were read from, accepted or refused; empty when no facts file was
+    /// found. The map copies accepted facts into its work directory, and the source tells the copy
+    /// apart from the file a container generator writes there itself: only a copy the map made is
+    /// removed when the container refuses its file or reports none.
+    /// </summary>
+    public string SourcePath { get; }
 
     /// <summary>The fingerprint the generator wrote into the meta line; empty when there are no facts.</summary>
     public string Fingerprint { get; }
@@ -95,20 +104,22 @@ public sealed class DiFactsProvider : IDiFactsProvider
             }
             catch (IOException)
             {
-                return DiFactsAttachment.None;
+                // The file exists and belongs to the container: it is not read now, and the map must
+                // not treat its own copy as the source and delete this file either.
+                return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: the file could not be read (" + _paths.FileName(candidate) + ")", candidate);
             }
             catch (UnauthorizedAccessException)
             {
-                return DiFactsAttachment.None;
+                return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: the file could not be read (" + _paths.FileName(candidate) + ")", candidate);
             }
 
             var result = _writer.Parse(text, AssemblyOf(request));
             if (!result.Accepted)
             {
-                return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: " + result.Reason + " (" + _paths.FileName(candidate) + ")");
+                return new DiFactsAttachment(new DiFacts(), string.Empty, string.Empty, "DI facts: " + result.Reason + " (" + _paths.FileName(candidate) + ")", candidate);
             }
 
-            return new DiFactsAttachment(result.Facts, result.Fingerprint, text, string.Empty);
+            return new DiFactsAttachment(result.Facts, result.Fingerprint, text, string.Empty, candidate);
         }
 
         return DiFactsAttachment.None;

@@ -95,14 +95,15 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         MapFiles? files = null;
         try
         {
-            files = Render(services, compilation, settings, context.CancellationToken);
+            var factsSource = string.Empty;
+            files = Render(services, compilation, settings, context.CancellationToken, out factsSource);
 
             // The map goes to the disk here and only when its bytes differ from what is already there.
             // A failed write never fails the compilation: the map is a convenience, the code is the
             // product, and the MSBuild task writes the same map again after the build.
             if (files != null)
             {
-                WriteChanged(services, settings.WorkDirectory, files);
+                WriteChanged(services, settings.WorkDirectory, files, factsSource);
             }
         }
         catch (OperationCanceledException)
@@ -128,8 +129,10 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         IServices services,
         Compilation compilation,
         MapSettings settings,
-        System.Threading.CancellationToken cancellationToken)
+        System.Threading.CancellationToken cancellationToken,
+        out string factsSource)
     {
+        factsSource = string.Empty;
         var request = settings.ToRequest();
 
         // A compiler that does not emit an XML documentation file hands every tree over with
@@ -191,6 +194,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         var result = services.CompilationIndexer.Index(compilation, request, cancellationToken);
         result.Fingerprint = fingerprint;
         result.Revision = request.Revision;
+        factsSource = result.DiFacts.SourcePath;
         return services.MapWriter.Render(result, settings.GeneratorVersion);
     }
 
@@ -200,7 +204,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
     /// in <c>.editorconfig</c>, a fact of another tool — moves the modification time of the manifest
     /// alone and leaves the symbol and card files untouched.
     /// </summary>
-    private void WriteChanged(IServices services, string workDirectory, MapFiles files)
+    private void WriteChanged(IServices services, string workDirectory, MapFiles files, string factsSource)
     {
         for (var i = 0; i < files.Names.Count; i++)
         {
@@ -223,6 +227,35 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
 
             services.MapWriter.WriteFiles(workDirectory, new MapFiles(new[] { name }, new[] { files.Contents[i] }));
         }
+
+        // A map without facts keeps exactly the three files it had: the copy of an earlier build in the
+        // work directory is removed when the container refused its own file or no longer reports one,
+        // or a reader would trust a statement that no longer holds. A file the container writes into
+        // the work directory itself is its own and stays as it is: the source path of the facts tells
+        // the two apart.
+        for (var i = 0; i < files.Names.Count; i++)
+        {
+            if (string.Equals(files.Names[i], IDiFactsSchema.FileName, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        var stale = Path.Combine(workDirectory, IDiFactsSchema.FileName);
+        if (!File.Exists(stale))
+        {
+            return;
+        }
+
+        var canonical = services.Paths.Canonicalize(stale);
+        var source = services.Paths.Canonicalize(factsSource);
+        if (string.Equals(canonical, source, StringComparison.OrdinalIgnoreCase))
+        {
+            // The container wrote its facts into the work directory itself; the map did not make it.
+            return;
+        }
+
+        File.Delete(stale);
     }
 
     /// <summary>

@@ -82,10 +82,19 @@ public sealed class MapWriter : IMapWriter
         _ndJson.WriteText(filesPath, files);
 
         // The facts are copied as the generator wrote them: the map never reformats another tool's
-        // statement, so the fingerprint inside the file keeps matching what the build produced.
+        // statement, so the fingerprint inside the file keeps matching what the build produced. A map
+        // without facts keeps exactly the three files it had: the copy of a build when the container
+        // still reported the graph is removed, so a reader never trusts a statement that no longer
+        // holds. A file a container generator writes into the work directory itself is its own and
+        // is left as it is: the source path of the facts tells the two apart.
+        var factsPath = Path.Combine(workDirectory, IDiFactsSchema.FileName);
         if (result.DiFacts.HasFacts)
         {
-            _ndJson.WriteText(Path.Combine(workDirectory, IDiFactsSchema.FileName), result.DiFacts.Text);
+            _ndJson.WriteText(factsPath, result.DiFacts.Text);
+        }
+        else if (File.Exists(factsPath) && !SameFile(factsPath, result.DiFacts.SourcePath))
+        {
+            File.Delete(factsPath);
         }
 
         _ndJson.WriteText(manifestPath, _ndJson.Serialize(manifest) + "\n");
@@ -123,6 +132,20 @@ public sealed class MapWriter : IMapWriter
 
     public int CompareFiles(FileCard left, FileCard right) =>
         string.CompareOrdinal(left.Path, right.Path);
+
+    /// <summary>
+    /// True when the path of the work directory and the path the facts were read from name one file.
+    /// The comparison is canonical and case-insensitive the way paths of a project are on Windows.
+    /// </summary>
+    private bool SameFile(string left, string right)
+    {
+        if (left.Length == 0 || right.Length == 0)
+        {
+            return false;
+        }
+
+        return string.Equals(_paths.Canonicalize(left), _paths.Canonicalize(right), StringComparison.OrdinalIgnoreCase);
+    }
 
     public string WorkDirectory(string repositoryRoot, string projectName) =>
         WorkDirectory(repositoryRoot, projectName, string.Empty);
