@@ -96,7 +96,15 @@
         <AI_AssistGeneratorAssembly Condition="'$(AI_AssistGeneratorAssembly)' == '' AND '$(AI_AssistRepositoryLayout)' == 'true' AND Exists('$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Release/netstandard2.0/AI.Assist.Generator.dll')">$(AI_AssistRepositoryRoot)src/AI.Assist.Generator/bin/Release/netstandard2.0/AI.Assist.Generator.dll</AI_AssistGeneratorAssembly>
     </PropertyGroup>
 
-    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+    <!--
+    The repository maps itself in a second, incremental build of `build index`, which sets the private
+    property _AI_AssistSelfMap. During that build the task assembly is loaded from the very build
+    output the solution just wrote, so every compiler input has to stay exactly what the normal build
+    had: an analyzer or a compiler-visible property added there would recompile every project, and the
+    task project would try to overwrite the assembly MSBuild holds. The map of the repository is
+    therefore written by the task alone, and the generator keeps its own path in a consumer.
+    -->
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != '' AND '$(_AI_AssistSelfMap)' != 'true'">
         <Analyzer Include="$(AI_AssistGeneratorAssembly)"/>
     </ItemGroup>
 
@@ -107,7 +115,7 @@
     analyzers/dotnet/cs is added by the package itself.
     -->
     <ItemGroup
-        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistRepositoryLayout)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != '' AND '$(_AI_AssistSelfMap)' != 'true'">
         <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Core.dll"/>
         <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Common.dll"/>
         <Analyzer Include="$([System.IO.Path]::GetDirectoryName('$(AI_AssistGeneratorAssembly)'))/AI.Assist.Abstractions.dll"/>
@@ -118,7 +126,7 @@
     the build declares it here, and only the ones the map needs are declared: a large list would make
     the analyzer config file of every project bigger for no reason.
     -->
-    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != ''">
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(AI_AssistGeneratorAssembly)' != '' AND '$(_AI_AssistSelfMap)' != 'true'">
         <CompilerVisibleProperty Include="AI_AssistProjectPath"/>
         <CompilerVisibleProperty Include="AI_AssistRepositoryRoot"/>
         <CompilerVisibleProperty Include="AI_AssistWorkDirectory"/>
@@ -152,7 +160,7 @@
     AI_AssistGeneratorAssembly would make the one property a foreign generator depends on disappear in a
     project that does not use the generator of this package.
     -->
-    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true'">
+    <ItemGroup Condition="'$(AI_AssistEnabled)' == 'true' AND '$(_AI_AssistSelfMap)' != 'true'">
         <CompilerVisibleProperty Include="AI_AssistFactsPath"/>
         <CompilerVisibleProperty Include="AssemblyName"/>
     </ItemGroup>
@@ -172,7 +180,7 @@
     <Target
         Name="AI_AssistPrepareGeneratorProperties"
         BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
-        Condition="'$(AI_AssistEnabled)' == 'true'">
+        Condition="'$(AI_AssistEnabled)' == 'true' AND '$(_AI_AssistSelfMap)' != 'true'">
 
         <!--
         A consumer of the package never sets AI_AssistGeneratorVersion. An MSBuild property function

@@ -50,12 +50,26 @@ class IndexTarget(Commands commands, Settings settings, Env env, ProcessRunner r
     public Task<int> RunAsync(CancellationToken cancellationToken)
     {
         var root = env.GetPath(PathType.SolutionDirectory);
+
+        // Two builds, and node reuse is off in both. The first build produces the binaries, the task
+        // assembly included. The second one is incremental and turns the map on for the projects of the
+        // solution with the private opt-in property of the root Directory.Build.targets: it does nothing
+        // but write obj/ai/ of each project, so it costs a hash per unchanged project and never
+        // recompiles the task the running MSBuild has loaded. A reused MSBuild node would hold the task
+        // assembly loaded after the step ends, and the next `compile` could not overwrite it.
         var build = runner.Run(
             "dotnet",
-            new[] { "build", "AI.Assist.slnx", "-c", "Release", "-v", "quiet", "--nologo" },
+            new[] { "build", "AI.Assist.slnx", "-c", "Release", "-v", "quiet", "--nologo", "-nr:false" },
             root);
 
         build.EnsureSuccess("build");
+
+        var map = runner.Run(
+            "dotnet",
+            new[] { "build", "AI.Assist.slnx", "-c", "Release", "-v", "quiet", "--nologo", "-nr:false", "-p:_AI_AssistSelfMap=true" },
+            root);
+
+        map.EnsureSuccess("map of the repository");
 
         var publish = runner.Run(
             "dotnet",

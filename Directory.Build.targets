@@ -1,0 +1,27 @@
+<Project>
+
+    <!--
+    The map of this repository itself. The projects of the solution import the same targets file a
+    consumer gets from the AI.Assist package, resolved against this repository's build output, so
+    `build index` describes the tool with the tool.
+
+    The import is opt-in: the private property _AI_AssistSelfMap turns it on, and only the second,
+    incremental build of `build index` sets it. The targets load the task assembly from this build
+    output, and a build that rewrites that assembly while MSBuild holds it loaded fails; building the
+    solution normally first and mapping it in a second, up-to-date build keeps the two apart. With
+    the property unset a normal build is exactly the build it was before.
+
+    The samples are consumers of the tool and not its sources: they carry the package or import the
+    targets themselves, so they are never imported here.
+    -->
+    <PropertyGroup Condition="'$(_AI_AssistSelfMap)' == 'true'">
+        <AI_AssistRepositoryLayout Condition="'$(AI_AssistRepositoryLayout)' == ''">true</AI_AssistRepositoryLayout>
+        <AI_AssistRepositoryRoot Condition="'$(AI_AssistRepositoryRoot)' == ''">$(MSBuildThisFileDirectory)</AI_AssistRepositoryRoot>
+        <AI_AssistRevision Condition="'$(AI_AssistRevision)' == ''">local</AI_AssistRevision>
+    </PropertyGroup>
+
+    <Import
+        Project="$(MSBuildThisFileDirectory)src/AI.Assist.Tasks/build/AI.Assist.targets"
+        Condition="'$(_AI_AssistSelfMap)' == 'true' AND !$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)samples')) AND Exists('$(MSBuildThisFileDirectory)src/AI.Assist.Tasks/build/AI.Assist.targets')"/>
+
+</Project>

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace AI.Assist.Tests;
 
@@ -34,6 +35,67 @@ public class BuildTargetsTests
 
         name.ShouldBe(packageId);
         name.ShouldNotBe(commandName);
+    }
+
+    /// <summary>
+    /// <c>build index</c> used to build the solution alone, and a solution project imported no map targets,
+    /// so <c>publish</c> found only the maps of the samples and wrote a snapshot that did not describe
+    /// the tool. The step now builds the solution twice: a normal build, then an incremental build with
+    /// the private opt-in property that imports the targets for the projects of the solution.
+    /// </summary>
+    [Fact]
+    public void ShouldMapTheSolutionItselfInASecondBuildOfTheIndexStep()
+    {
+        var source = File.ReadAllText(Path.Combine(Root, "build", "Core", "Targets", "SampleTargets.cs"));
+        var index = source.Substring(source.IndexOf("class IndexTarget", StringComparison.Ordinal));
+
+        Regex.Matches(index, "-p:_AI_AssistSelfMap=true").Count.ShouldBe(1);
+
+        var targets = Path.Combine(Root, "Directory.Build.targets");
+        File.Exists(targets).ShouldBeTrue(
+            "The solution has no root Directory.Build.targets that imports the map targets for the self-map build.");
+        var text = File.ReadAllText(targets);
+        text.ShouldContain("src/AI.Assist.Tasks/build/AI.Assist.targets");
+        text.ShouldContain("_AI_AssistSelfMap");
+
+        // The samples carry the package or import the targets themselves, and they are consumers of the
+        // tool rather than its sources.
+        text.ShouldContain("samples");
+    }
+
+    /// <summary>
+    /// The second build of <c>build index</c> runs while MSBuild holds the task assembly from the first
+    /// one. The targets therefore keep every compiler input identical to the normal build during the
+    /// self map: no analyzer and no compiler-visible property, or every project would be recompiled and
+    /// the task project would try to overwrite the very assembly that is loaded.
+    /// </summary>
+    [Fact]
+    public void ShouldKeepTheCompilerInputsOfTheSelfMapBuildIdenticalToANormalBuild()
+    {
+        var targets = XDocument.Load(Path.Combine(
+            Root, "src", "AI.Assist.Tasks", "build", "AI.Assist.targets"));
+
+        var analyzerGroups = targets.Descendants("ItemGroup")
+            .Where(group => group.Elements("Analyzer").Any())
+            .ToList();
+        analyzerGroups.ShouldNotBeEmpty();
+        foreach (var group in analyzerGroups)
+        {
+            (group.Attribute("Condition")?.Value ?? string.Empty).ShouldContain("_AI_AssistSelfMap");
+        }
+
+        var propertyGroups = targets.Descendants("ItemGroup")
+            .Where(group => group.Elements("CompilerVisibleProperty").Any())
+            .ToList();
+        propertyGroups.ShouldNotBeEmpty();
+        foreach (var group in propertyGroups)
+        {
+            (group.Attribute("Condition")?.Value ?? string.Empty).ShouldContain("_AI_AssistSelfMap");
+        }
+
+        var prepare = targets.Descendants("Target")
+            .Single(element => element.Attribute("Name")?.Value == "AI_AssistPrepareGeneratorProperties");
+        (prepare.Attribute("Condition")?.Value ?? string.Empty).ShouldContain("_AI_AssistSelfMap");
     }
 
     private static string Value(string project, string name)
