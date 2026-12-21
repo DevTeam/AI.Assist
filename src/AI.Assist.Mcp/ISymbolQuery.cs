@@ -231,6 +231,14 @@ public interface ISymbolQuery
     SymbolInfo ToCard(ISymbol symbol, LoadedProject project, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The syntax nodes of the declaration of a symbol, mapped to the node the map records: the whole
+    /// field declaration for a field rather than the name of one variable, and the declaration itself
+    /// for a member or a type. The nodes are ordered by file path, then by position, which is the order
+    /// the map records the spans of a partial declaration in.
+    /// </summary>
+    IReadOnlyList<SyntaxNode> DeclarationNodes(ISymbol symbol);
+
+    /// <summary>
     /// One problem of a compilation as the answer spells it: the same rule id, severity, span and line
     /// as the answer of <c>diagnostics</c>, whichever tool produced it.
     /// </summary>

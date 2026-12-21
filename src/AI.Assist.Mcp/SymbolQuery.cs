@@ -531,18 +531,13 @@ public sealed class SymbolQuery : ISymbolQuery
 
         var id = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty;
 
-        // A partial type has one location per file that writes it, and the first of them belongs to
-        // another file: an outline takes the location of the tree it is describing, or it would omit
+        // A partial type has one declaration per file that writes it, and the first of them belongs to
+        // another file: an outline takes the declaration of the tree it is describing, or it would omit
         // the declaration of the very file it was asked about.
-        Location? found = null;
-        foreach (var candidate in symbol.Locations)
+        SyntaxNode? found = null;
+        foreach (var candidate in DeclarationNodes(symbol))
         {
-            if (!candidate.IsInSource)
-            {
-                continue;
-            }
-
-            if (string.Equals(candidate.GetLineSpan().Path, model.SyntaxTree.FilePath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(candidate.SyntaxTree.FilePath, model.SyntaxTree.FilePath, StringComparison.OrdinalIgnoreCase))
             {
                 found = candidate;
                 break;
@@ -559,7 +554,7 @@ public sealed class SymbolQuery : ISymbolQuery
             return id;
         }
 
-        var span = found.GetLineSpan();
+        var span = found.GetLocation().GetLineSpan();
         if (!string.Equals(span.Path, model.SyntaxTree.FilePath, StringComparison.OrdinalIgnoreCase))
         {
             return id;
@@ -678,6 +673,43 @@ public sealed class SymbolQuery : ISymbolQuery
         return node == null ? null : model.GetDeclaredSymbol(node);
     }
 
+    /// <summary>
+    /// The syntax nodes of the declaration of a symbol, mapped to the nodes the map records: the whole
+    /// field declaration for a variable of a field or an event, and the declaration itself for a type,
+    /// a member or an enum value. The nodes are ordered by file path and then by position, which is the
+    /// order the map records the spans of a partial declaration in.
+    /// </summary>
+    public IReadOnlyList<SyntaxNode> DeclarationNodes(ISymbol symbol)
+    {
+        var nodes = new List<SyntaxNode>();
+        foreach (var reference in symbol.OriginalDefinition.DeclaringSyntaxReferences)
+        {
+            var node = reference.GetSyntax();
+            if (node is VariableDeclaratorSyntax declarator
+                && declarator.Parent is VariableDeclarationSyntax declaration
+                && declaration.Parent is FieldDeclarationSyntax field)
+            {
+                node = field;
+            }
+            else if (node is VariableDeclaratorSyntax eventDeclarator
+                     && eventDeclarator.Parent is VariableDeclarationSyntax eventDeclaration
+                     && eventDeclaration.Parent is EventFieldDeclarationSyntax eventField)
+            {
+                node = eventField;
+            }
+
+            nodes.Add(node);
+        }
+
+        nodes.Sort((left, right) =>
+        {
+            var byFile = string.CompareOrdinal(left.SyntaxTree.FilePath, right.SyntaxTree.FilePath);
+            return byFile != 0 ? byFile : left.SpanStart.CompareTo(right.SpanStart);
+        });
+
+        return nodes;
+    }
+
     /// <summary>One declaration as a card, in the shape of the map.</summary>
     public SymbolInfo ToCard(ISymbol symbol, LoadedProject project, CancellationToken cancellationToken = default)
     {
@@ -696,20 +728,43 @@ public sealed class SymbolQuery : ISymbolQuery
 
         var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
         var spans = new List<string>();
-        foreach (var location in symbol.Locations)
+        var nodes = DeclarationNodes(symbol);
+        if (nodes.Count > 0)
         {
-            if (!location.IsInSource)
+            // The map records the span of the declaration and not the span of the name written in it,
+            // so a card that named the identifier would disagree with the map about the same code.
+            foreach (var node in nodes)
             {
-                continue;
+                var lineSpan = node.GetLocation().GetLineSpan();
+                var file = _services.Paths.Relative(baseDirectory, lineSpan.Path);
+                var span = ToSpan(lineSpan);
+                spans.Add(span);
+                if (info.File.Length == 0)
+                {
+                    info.File = file;
+                    info.Span = span;
+                }
             }
-
-            var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
-            var span = ToSpan(location.GetLineSpan());
-            spans.Add(span);
-            if (info.File.Length == 0)
+        }
+        else
+        {
+            // A symbol with no syntax of its own, such as one of a package or a local that declares no
+            // map entry, keeps the location the compiler reports for it.
+            foreach (var location in symbol.Locations)
             {
-                info.File = file;
-                info.Span = span;
+                if (!location.IsInSource)
+                {
+                    continue;
+                }
+
+                var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+                var span = ToSpan(location.GetLineSpan());
+                spans.Add(span);
+                if (info.File.Length == 0)
+                {
+                    info.File = file;
+                    info.Span = span;
+                }
             }
         }
 
@@ -1720,18 +1775,15 @@ public sealed class SymbolQuery : ISymbolQuery
             Documentation = DescribeInOneSentence(symbol, compilation, cancellationToken)
         };
 
-        var location = symbol.Locations.FirstOrDefault(location => location.IsInSource);
-        if (location == null)
+        var nodes = DeclarationNodes(symbol);
+        if (nodes.Count == 0)
         {
             return entry;
         }
 
-        var span = location.GetLineSpan();
+        var span = nodes[0].GetLocation().GetLineSpan();
         entry.File = _services.Paths.Relative(_session.Root, span.Path);
-        entry.Span = (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                     + ":" + (span.StartLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                     + "-" + (span.EndLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                     + ":" + (span.EndLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        entry.Span = ToSpan(span);
         return entry;
     }
     private SymbolInfo ToInfo(SymbolEntry entry) => new()

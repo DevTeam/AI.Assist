@@ -326,11 +326,12 @@ public sealed class RoslynQuery : IRoslynQuery
                            && info.Type != null
                            && !SymbolEqualityComparer.Default.Equals(info.Type, info.ConvertedType);
 
-        var location = type.OriginalDefinition.Locations.FirstOrDefault(candidate => candidate.IsInSource);
-        if (location != null)
+        var declaration = _symbols.DeclarationNodes(type.OriginalDefinition).FirstOrDefault();
+        if (declaration != null)
         {
-            result.DeclaredIn = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
-            result.DeclaredAt = ToSpan(location.GetLineSpan());
+            var location = declaration.GetLocation().GetLineSpan();
+            result.DeclaredIn = _services.Paths.Relative(baseDirectory, location.Path);
+            result.DeclaredAt = ToSpan(location);
         }
 
         return Mark(projects, result);
@@ -389,13 +390,14 @@ public sealed class RoslynQuery : IRoslynQuery
                 continue;
             }
 
-            var location = member.Locations.FirstOrDefault(candidate => candidate.IsInSource);
-            if (location == null)
+            var declaration = _symbols.DeclarationNodes(member).FirstOrDefault();
+            if (declaration == null)
             {
                 continue;
             }
 
-            var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
+            var lineSpan = declaration.GetLocation().GetLineSpan();
+            var file = _services.Paths.Relative(baseDirectory, lineSpan.Path);
             if (!files.Contains(file))
             {
                 files.Add(file);
@@ -409,7 +411,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 Signature = _services.SymbolFormat.Compact(member),
                 Accessibility = _services.SymbolFormat.AccessibilityOf(member.DeclaredAccessibility),
                 File = file,
-                Span = ToSpan(location.GetLineSpan()),
+                Span = ToSpan(lineSpan),
                 IsStatic = member.IsStatic,
                 IsAbstract = member.IsAbstract,
                 IsVirtual = member.IsVirtual,
@@ -1575,16 +1577,25 @@ public sealed class RoslynQuery : IRoslynQuery
             return;
         }
 
-        var location = member.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        var declaration = _symbols.DeclarationNodes(member).FirstOrDefault();
         var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        var file = string.Empty;
+        var span = string.Empty;
+        if (declaration != null)
+        {
+            var location = declaration.GetLocation().GetLineSpan();
+            file = _services.Paths.Relative(baseDirectory, location.Path);
+            span = ToSpan(location);
+        }
+
         entries.Add(new OverrideEntry
         {
             Id = id,
             Signature = _services.SymbolFormat.Compact(member),
             Kind = _services.SymbolFormat.KindOf(member),
             Relation = relation,
-            File = location == null ? string.Empty : _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path),
-            Span = location == null ? string.Empty : ToSpan(location.GetLineSpan())
+            File = file,
+            Span = span
         });
     }
 
@@ -1603,16 +1614,25 @@ public sealed class RoslynQuery : IRoslynQuery
         }
 
         var project = ProjectOf(other, projects);
-        var location = other.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+        var declaration = _symbols.DeclarationNodes(other).FirstOrDefault();
         var baseDirectory = project?.Request?.BaseDirectory ?? _session.Root;
+        var file = string.Empty;
+        var span = string.Empty;
+        if (declaration != null)
+        {
+            var location = declaration.GetLocation().GetLineSpan();
+            file = _services.Paths.Relative(baseDirectory, location.Path);
+            span = ToSpan(location);
+        }
+
         entries.Add(new OverrideEntry
         {
             Id = id,
             Signature = _services.SymbolFormat.Compact(other),
             Kind = _services.SymbolFormat.KindOf(other),
             Relation = relation,
-            File = location == null ? string.Empty : _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path),
-            Span = location == null ? string.Empty : ToSpan(location.GetLineSpan())
+            File = file,
+            Span = span
         });
     }
 
