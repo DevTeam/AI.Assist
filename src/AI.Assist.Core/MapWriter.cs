@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using AI.Assist.Abstractions;
 
 namespace AI.Assist.Core;
@@ -43,10 +45,19 @@ public interface IMapWriter
     /// </summary>
     string WorkDirectory(string repositoryRoot, string projectName, string framework);
 
-    /// <summary>Reads the work directory of one project back; used by the CLI and by tests.</summary>
+    /// <summary>
+    /// Reads the work directory of one project back; used by the CLI and by tests. A map written by
+    /// another version of the schema is not read: its records may mean something else, so an empty
+    /// result means "not indexed" until a build of this schema rewrites it.
+    /// </summary>
     IndexResult Read(string workDirectory);
 
-    /// <summary>Every project work directory of a repository, in ordinal order of its name.</summary>
+    /// <summary>
+    /// Every project work directory of a repository, in ordinal order of its name. When the root holds
+    /// a solution file, only the projects that solution lists are returned: the snapshot describes the
+    /// solution, and a sample or a scratch project built next to it is outside the map. A work
+    /// directory of another schema version is never returned.
+    /// </summary>
     List<string> EnumerateWorkDirectories(string repositoryRoot);
 }
 
@@ -166,7 +177,7 @@ public sealed class MapWriter : IMapWriter
         }
 
         var manifest = _ndJson.Read<ProjectManifest>(manifestPath);
-        if (manifest.Length == 0)
+        if (manifest.Length == 0 || manifest[0].SchemaVersion != IMapSchema.SchemaVersion)
         {
             return result;
         }
@@ -226,6 +237,7 @@ public sealed class MapWriter : IMapWriter
         // Each project writes obj/ai/<Project> next to its own project file, and a project built for
         // several frameworks writes one directory per framework below it, so a solution keeps one map
         // per compilation and the map of a nested folder stays where it belongs.
+        var scope = SolutionScope(repositoryRoot);
         var result = new List<string>();
         foreach (var obj in EnumerateDirectories(repositoryRoot, 0))
         {
@@ -244,7 +256,7 @@ public sealed class MapWriter : IMapWriter
             children.Sort(StringComparer.Ordinal);
             foreach (var child in children)
             {
-                if (File.Exists(Path.Combine(child, IMapSchema.ProjectManifestFileName)))
+                if (IsInScope(repositoryRoot, child, scope))
                 {
                     result.Add(child);
                 }
@@ -256,7 +268,7 @@ public sealed class MapWriter : IMapWriter
                 frameworks.Sort(StringComparer.Ordinal);
                 foreach (var framework in frameworks)
                 {
-                    if (File.Exists(Path.Combine(framework, IMapSchema.ProjectManifestFileName)))
+                    if (IsInScope(repositoryRoot, framework, scope))
                     {
                         result.Add(framework);
                     }
@@ -266,6 +278,145 @@ public sealed class MapWriter : IMapWriter
 
         result.Sort(StringComparer.Ordinal);
         return result;
+    }
+
+    /// <summary>
+    /// True when a work directory holds a map of this schema version and, when the root has a solution,
+    /// the project the map describes is one of the projects of that solution. A sample built with its
+    /// own solution next to the repository solution, or a map left by an older schema, is not part of
+    /// the snapshot.
+    /// </summary>
+    private bool IsInScope(string repositoryRoot, string directory, HashSet<string>? scope)
+    {
+        var manifestPath = Path.Combine(directory, IMapSchema.ProjectManifestFileName);
+        if (!File.Exists(manifestPath))
+        {
+            return false;
+        }
+
+        var manifest = _ndJson.Read<ProjectManifest>(manifestPath);
+        if (manifest.Length == 0 || manifest[0].SchemaVersion != IMapSchema.SchemaVersion)
+        {
+            return false;
+        }
+
+        if (scope == null)
+        {
+            return true;
+        }
+
+        var projectPath = manifest[0].ProjectPath;
+        if (string.IsNullOrEmpty(projectPath))
+        {
+            return false;
+        }
+
+        return scope.Contains(PathKey(repositoryRoot, projectPath));
+    }
+
+    /// <summary>
+    /// The projects of the solution files of a root, as canonical project paths; <c>null</c> when the
+    /// root has no solution file and every map below it belongs to the root.
+    /// </summary>
+    private HashSet<string>? SolutionScope(string repositoryRoot)
+    {
+        if (string.IsNullOrEmpty(repositoryRoot) || !Directory.Exists(repositoryRoot))
+        {
+            return null;
+        }
+
+        var files = Directory.GetFiles(repositoryRoot, "*.slnx");
+        if (files.Length == 0)
+        {
+            files = Directory.GetFiles(repositoryRoot, "*.sln");
+        }
+
+        if (files.Length == 0)
+        {
+            return null;
+        }
+
+        Array.Sort(files, StringComparer.Ordinal);
+        var scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (file.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+            {
+                AddSlnxProjects(repositoryRoot, text, scope);
+            }
+            else
+            {
+                AddSlnProjects(repositoryRoot, text, scope);
+            }
+        }
+
+        return scope;
+    }
+
+    private void AddSlnxProjects(string repositoryRoot, string text, HashSet<string> scope)
+    {
+        XDocument document;
+        try
+        {
+            document = XDocument.Parse(text);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return;
+        }
+
+        foreach (var element in document.Descendants())
+        {
+            if (!string.Equals(element.Name.LocalName, "Project", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var path = element.Attribute("Path");
+            if (path != null && path.Value.Length > 0)
+            {
+                scope.Add(PathKey(repositoryRoot, path.Value));
+            }
+        }
+    }
+
+    private void AddSlnProjects(string repositoryRoot, string text, HashSet<string> scope)
+    {
+        // Project("{type-guid}") = "Name", "relative\path\To.csproj", "{guid}"
+        var project = new Regex("^Project\\(\\\"\\{[^}]+\\}\\\"\\)\\s*=\\s*\\\"[^\\\"]*\\\",\\s*\\\"(?<path>[^\\\"]+)\\\"", RegexOptions.CultureInvariant);
+        foreach (var raw in text.Split('\n'))
+        {
+            var match = project.Match(raw.Trim());
+            if (match.Success)
+            {
+                var path = match.Groups["path"].Value;
+                if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase))
+                {
+                    scope.Add(PathKey(repositoryRoot, path));
+                }
+            }
+        }
+    }
+
+    private string PathKey(string repositoryRoot, string projectPath)
+    {
+        return _paths.Canonicalize(_paths.ToFull(_paths.Canonicalize(repositoryRoot), projectPath.Replace('\\', '/')));
     }
 
     private ProjectManifest Manifest(IndexResult result, string generatorVersion, out string symbols, out string files)
