@@ -98,6 +98,24 @@ public class BuildTargetsTests
         (prepare.Attribute("Condition")?.Value ?? string.Empty).ShouldContain("_AI_AssistSelfMap");
     }
 
+    /// <summary>
+    /// The tool step installs the command line into a directory of the repository, and the README lists
+    /// the step among the build commands. That directory was not ignored: the first run of the step left
+    /// the whole extracted package as untracked files of the work tree.
+    /// </summary>
+    [Fact]
+    public void ShouldIgnoreTheToolDirectoryTheToolStepInstallsInto()
+    {
+        var source = File.ReadAllText(Path.Combine(Root, "build", "Core", "Targets", "BuildTargets.cs"));
+        var match = Regex.Match(source, "\"--tool-path\",\\s*Path\\.Combine\\(root,\\s*\"(?<name>[^\"]+)\"\\)");
+        match.Success.ShouldBeTrue("The tool step of the build no longer names a tool directory next to the solution.");
+        var directory = match.Groups["name"].Value;
+
+        var ignore = File.ReadAllLines(Path.Combine(Root, ".gitignore"));
+        ignore.ShouldContain(line => line.Trim() == directory + "/" || line.Trim() == directory,
+            "The tool directory '" + directory + "' that `build tool` writes is not ignored by git.");
+    }
+
     private static string Value(string project, string name)
     {
         var match = Regex.Match(project, "<" + name + ">(?<value>[^<]*)</" + name + ">");

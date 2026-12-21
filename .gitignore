@@ -10,6 +10,7 @@
 .idea
 .vscode
 .packages/
+.tools/
 _ReSharper.Caches/
 
 # Generated code maps of the sample projects are build output, not sources.
