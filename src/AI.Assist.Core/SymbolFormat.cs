@@ -3,7 +3,11 @@ using Microsoft.CodeAnalysis;
 
 namespace AI.Assist.Core;
 
-/// <summary>The single display shape of a signature: qualified, with modifiers, types and parameters.</summary>
+/// <summary>
+/// The single display shape of a signature: qualified, with modifiers, types and parameters. Default
+/// values are left out on purpose: the display format would print the literal of a parameter, and
+/// the map is an index of declarations, never a copy of the code.
+/// </summary>
 public sealed class SymbolFormat : ISymbolFormat
 {
     public SymbolDisplayFormat Signature { get; } = new(
@@ -19,8 +23,7 @@ public sealed class SymbolFormat : ISymbolFormat
             SymbolDisplayParameterOptions.IncludeExtensionThis
             | SymbolDisplayParameterOptions.IncludeType
             | SymbolDisplayParameterOptions.IncludeParamsRefOut
-            | SymbolDisplayParameterOptions.IncludeName
-            | SymbolDisplayParameterOptions.IncludeDefaultValue,
+            | SymbolDisplayParameterOptions.IncludeName,
         delegateStyle: SymbolDisplayDelegateStyle.NameAndSignature,
         propertyStyle: SymbolDisplayPropertyStyle.ShowReadWriteDescriptor,
         kindOptions: SymbolDisplayKindOptions.IncludeMemberKeyword | SymbolDisplayKindOptions.IncludeTypeKeyword,

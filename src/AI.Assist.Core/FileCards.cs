@@ -4,6 +4,8 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using AI.Assist.Abstractions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace AI.Assist.Core;
 
@@ -184,12 +186,71 @@ public sealed class FileCards : IFileCards
                 break;
             }
 
+            firstCode = Redact(firstCode);
             if (firstCode.Length > 160)
             {
                 firstCode = firstCode.Substring(0, 157) + "...";
             }
 
             return firstCode;
+        }
+    }
+
+    /// <summary>
+    /// Replaces every string and character literal of a line with a placeholder. The map is an index
+    /// of declarations, never a copy of the code: a head that carried the literal of a first line
+    /// would put a secret or a message into files.ndjson, which the format promises never to hold.
+    /// The line is read with the lexer of Roslyn, so every spelling of a literal is covered: regular,
+    /// verbatim, interpolated, raw, UTF-8, and one left unterminated at the end of the line.
+    /// </summary>
+    private string Redact(string line)
+    {
+        var tokens = SyntaxFactory.ParseTokens(line);
+        var builder = new StringBuilder(line.Length);
+        var position = 0;
+        foreach (var token in tokens)
+        {
+            if (token.Span.Length == 0 || token.Span.Start < position)
+            {
+                continue;
+            }
+
+            builder.Append(line, position, token.Span.Start - position);
+            if (IsLiteral(token.Kind()))
+            {
+                builder.Append("<literal>");
+            }
+            else
+            {
+                builder.Append(line, token.Span.Start, token.Span.Length);
+            }
+
+            position = token.Span.End;
+        }
+
+        if (position < line.Length)
+        {
+            builder.Append(line, position, line.Length - position);
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsLiteral(SyntaxKind kind)
+    {
+        switch (kind)
+        {
+            case SyntaxKind.StringLiteralToken:
+            case SyntaxKind.InterpolatedStringToken:
+            case SyntaxKind.SingleLineRawStringLiteralToken:
+            case SyntaxKind.MultiLineRawStringLiteralToken:
+            case SyntaxKind.Utf8StringLiteralToken:
+            case SyntaxKind.Utf8SingleLineRawStringLiteralToken:
+            case SyntaxKind.Utf8MultiLineRawStringLiteralToken:
+            case SyntaxKind.CharacterLiteralToken:
+                return true;
+            default:
+                return false;
         }
     }
 }
