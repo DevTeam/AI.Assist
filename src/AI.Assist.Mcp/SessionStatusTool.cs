@@ -67,6 +67,33 @@ public sealed class SessionStatusTool
             // compiled, exactly as every other answer does.
             status.Generation = lease.Session.Generation;
             status.Stale = lease.Session.LoadedProjects.Any(project => project.IsStale());
+
+            // The tier is the level this session can answer at right now, not only the level of the
+            // files on disk: a loaded compilation raises it, and the reason says what would reach the
+            // higher tier when one is still missing.
+            if (lease.Session.LoadedProjects.Count > 0)
+            {
+                status.Tier = SessionTiers.Compilation;
+                status.Reason = status.Stale
+                    ? "A source file changed after this compilation was built, so the answer describes the "
+                      + "code as it was loaded. Call session_load to compile the code as it is now."
+                    : string.Empty;
+            }
+            else if (!lease.Session.MapFallback)
+            {
+                status.Tier = SessionTiers.Refused;
+                status.Reason = (status.Reason.Length > 0 ? status.Reason + " " : string.Empty)
+                                + "This server was started with --no-map-fallback, so it refuses instead of "
+                                + "describing the map of the last build. Call session_load to compile a project.";
+            }
+            else
+            {
+                status.Reason = (status.Reason.Length > 0 ? status.Reason + " " : string.Empty)
+                                + "No project of this session is loaded, so the answers come from the map of "
+                                + "the last build. Call session_load to compile a project and answer from a "
+                                + "compilation.";
+            }
+
             return status;
         });
 
