@@ -174,6 +174,24 @@
         BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
         Condition="'$(AI_AssistEnabled)' == 'true'">
 
+        <!--
+        A consumer of the package never sets AI_AssistGeneratorVersion. An MSBuild property function
+        cannot read a file version, so the version of the map's writer comes from the identity of the
+        task assembly the package carries. It is read here, before the editor config is written, so the
+        generator and the task receive one value: with an empty property both wrote 0.0.0 and an
+        upgrade of the package could not tell a map of another generator from its own. A repository
+        that sets the property keeps its value.
+        -->
+        <GetAssemblyIdentity
+            AssemblyFiles="$(AI_AssistTasksAssembly)"
+            Condition="'$(AI_AssistGeneratorVersion)' == '' AND '$(AI_AssistTasksAssembly)' != '' AND Exists('$(AI_AssistTasksAssembly)')">
+            <Output TaskParameter="Assemblies" ItemName="_AI_AssistTasksIdentity"/>
+        </GetAssemblyIdentity>
+
+        <PropertyGroup Condition="'$(AI_AssistGeneratorVersion)' == '' AND '@(_AI_AssistTasksIdentity)' != ''">
+            <AI_AssistGeneratorVersion>@(_AI_AssistTasksIdentity->'%(Version)')</AI_AssistGeneratorVersion>
+        </PropertyGroup>
+
         <ItemGroup>
             <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/.editorconfig" Condition="Exists('$(MSBuildProjectDirectory)/.editorconfig')"/>
             <_AI_AssistConfigurationFile Include="$(MSBuildProjectDirectory)/.globalconfig" Condition="Exists('$(MSBuildProjectDirectory)/.globalconfig')"/>

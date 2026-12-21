@@ -54,7 +54,7 @@ public sealed class PublishTask : Task
                 Log.LogMessage(MessageImportance.Low, "AI.Assist: {0}", diagnostic);
             }
 
-            var version = string.IsNullOrEmpty(GeneratorVersion) ? "0.0.0" : GeneratorVersion;
+            var version = IndexTask.ResolveGeneratorVersion(GeneratorVersion);
             var manifest = services.SnapshotWriter.Write(RepositoryRoot, map, version, Budget);
             SnapshotDirectory = Path.Combine(RepositoryRoot, IMapSchema.SnapshotDirectory);
 

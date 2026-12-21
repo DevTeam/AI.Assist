@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
@@ -117,7 +118,7 @@ public sealed class IndexTask : Task
                 return true;
             }
 
-            var generatorVersion = string.IsNullOrEmpty(GeneratorVersion) ? "0.0.0" : GeneratorVersion;
+            var generatorVersion = ResolveGeneratorVersion(GeneratorVersion);
             ProjectManifest? existing;
             if (services.IndexCache.IsUpToDate(WorkDirectory, request, generatorVersion, out existing))
             {
@@ -235,6 +236,23 @@ public sealed class IndexTask : Task
         {
             // A locked directory is skipped for the same reason: a stale map never fails a build.
         }
+    }
+
+    /// <summary>The version of the map's writer, as the manifest and the generator read it.</summary>
+    internal static string ResolveGeneratorVersion(string configured)
+    {
+        if (!string.IsNullOrEmpty(configured))
+        {
+            return configured;
+        }
+
+        // A consumer never sets AI_AssistGeneratorVersion: MSBuild property functions cannot read a file
+        // version, so the targets read the version of the task assembly with GetAssemblyIdentity and
+        // this fallback does the same when the task is called without the targets. Without it every
+        // consumer map claimed 0.0.0 and an upgrade of the package could not tell a map of another
+        // generator from its own.
+        var version = typeof(IndexTask).Assembly.GetName().Version;
+        return version == null ? "0.0.0" : version.ToString();
     }
 
     private static void RemoveMapFiles(string directory)
