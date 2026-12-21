@@ -40,7 +40,7 @@ public class IndexCacheTests
         // text of a syntax tree, which has no mark. Hashing the raw bytes made the task see a change
         // after every build and rebuild a map that had not changed.
         var text = File.ReadAllText(file);
-        var bytes = new System.Collections.Generic.List<byte>(new UTF8Encoding(true).GetPreamble());
+        var bytes = new List<byte>(new UTF8Encoding(true).GetPreamble());
         bytes.AddRange(new UTF8Encoding(false).GetBytes(text));
         File.WriteAllBytes(file, bytes.ToArray());
 

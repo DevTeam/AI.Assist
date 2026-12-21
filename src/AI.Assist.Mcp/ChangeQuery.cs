@@ -93,7 +93,6 @@ public sealed class ChangeQuery : IChangeQuery
         var plan = new ChangePlan
         {
             PlanId = Guid.NewGuid().ToString("N"),
-            Kind = "rename",
             Id = preview.Id,
             Old = preview.Old,
             New = preview.New
@@ -193,7 +192,6 @@ public sealed class ChangeQuery : IChangeQuery
         var plan = new ChangePlan
         {
             PlanId = Guid.NewGuid().ToString("N"),
-            Kind = "format",
             Id = preview.Id
         };
 
@@ -284,7 +282,6 @@ public sealed class ChangeQuery : IChangeQuery
         var plan = new ChangePlan
         {
             PlanId = Guid.NewGuid().ToString("N"),
-            Kind = "using",
             Id = preview.Id,
             New = preview.New
         };
@@ -436,7 +433,6 @@ public sealed class ChangeQuery : IChangeQuery
         var undo = new ChangePlan
         {
             PlanId = Guid.NewGuid().ToString("N"),
-            Kind = "undo",
             Id = plan.Id,
             Old = plan.New,
             New = plan.Old

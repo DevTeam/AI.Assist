@@ -10,11 +10,8 @@ internal sealed class OptionsProvider : AnalyzerConfigOptionsProvider
 
     public OptionsProvider(IReadOnlyDictionary<string, string> properties)
     {
-        Properties = properties;
         _global = new Options(properties);
     }
-
-    public IReadOnlyDictionary<string, string> Properties { get; }
 
     public override AnalyzerConfigOptions GlobalOptions => _global;
 

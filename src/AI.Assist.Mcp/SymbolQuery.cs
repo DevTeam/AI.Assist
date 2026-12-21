@@ -883,8 +883,7 @@ public sealed class SymbolQuery : ISymbolQuery
                     {
                         File = file,
                         Start = location.SourceSpan.Start,
-                        Length = location.SourceSpan.Length,
-                        IsDeclaration = true
+                        Length = location.SourceSpan.Length
                     });
                 }
             }
@@ -917,8 +916,7 @@ public sealed class SymbolQuery : ISymbolQuery
                     {
                         File = file,
                         Start = node.Span.Start,
-                        Length = node.Span.Length,
-                        IsDeclaration = IsDeclarationName(candidate, node)
+                        Length = node.Span.Length
                     });
                 }
             }

@@ -21,7 +21,6 @@ public sealed class SessionLease
     internal SessionLease(
         SessionRoot root,
         WorkspaceSession session,
-        MapIndex map,
         SymbolQuery symbols,
         RoslynQuery semantic,
         ChangeQuery changes,
@@ -31,7 +30,6 @@ public sealed class SessionLease
         Root = root.Root;
         MayWrite = root.MayWrite;
         Session = session;
-        Map = map;
         Symbols = symbols;
         Semantic = semantic;
         Changes = changes;
@@ -48,8 +46,6 @@ public sealed class SessionLease
     public bool MayWrite { get; }
 
     public IWorkspaceSession Session { get; }
-
-    public IMapIndex Map { get; }
 
     public ISymbolQuery Symbols { get; }
 
@@ -329,7 +325,7 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
 
         _stdErr.Write("AI.Assist: opened the session " + root.Id + " for " + root.Root + ".");
 
-        return new SessionLease(root, session, map, symbols, semantic, changes, plans);
+        return new SessionLease(root, session, symbols, semantic, changes, plans);
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using AI.Assist.Abstractions;
 using AI.Assist.Common;
 using AI.Assist.Cli;
 using AI.Assist.Core;

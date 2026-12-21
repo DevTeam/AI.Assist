@@ -13,7 +13,4 @@ public sealed class NameOccurrence
     public int Start { get; init; }
 
     public int Length { get; init; }
-
-    /// <summary>True when this occurrence is the name written in a declaration rather than a use of it.</summary>
-    public bool IsDeclaration { get; init; }
 }

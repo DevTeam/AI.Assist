@@ -269,7 +269,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         request.ConfigurationFiles.Add(canonical);
     }
 
-    private bool ContainsPath(System.Collections.Generic.List<string> paths, string path)
+    private bool ContainsPath(List<string> paths, string path)
     {
         foreach (var existing in paths)
         {

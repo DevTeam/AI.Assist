@@ -246,7 +246,7 @@ public sealed class CliCommandTests : IDisposable
 
         var manifest = _services.SnapshotWriter.Read(_repo.Root);
         manifest.ShouldNotBeNull();
-        manifest!.Revision.ShouldBe("nogit");
+        manifest.Revision.ShouldBe("nogit");
         manifest.Projects.ShouldHaveSingleItem().Project.ShouldBe("App");
 
         _console.Clear();
@@ -490,7 +490,7 @@ public sealed class CliCommandTests : IDisposable
     [Fact]
     public void ShouldStartTheRealMcpServerFromASubdirectoryWithTheFlagsOfTheDefaultRoot()
     {
-        var nested = System.IO.Path.Combine(_repo.Root, "src", "Sub");
+        var nested = Path.Combine(_repo.Root, "src", "Sub");
         Directory.CreateDirectory(nested);
         _repo.Write("Sample.slnx", "<Solution></Solution>");
 
@@ -794,10 +794,11 @@ public sealed class CliCommandTests : IDisposable
         using var process = Process.Start(startInfo)!;
         var standardError = process.StandardError.ReadToEndAsync();
         var standardOutput = new StringBuilder();
+        var standardOutputReader = process.StandardOutput;
         var reader = Task.Run(() =>
         {
             string? line;
-            while ((line = process.StandardOutput.ReadLine()) != null)
+            while ((line = standardOutputReader.ReadLine()) != null)
             {
                 lock (standardOutput)
                 {

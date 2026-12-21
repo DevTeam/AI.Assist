@@ -32,9 +32,6 @@ public sealed class ChangePlan
 {
     public string PlanId { get; init; } = string.Empty;
 
-    /// <summary><c>rename</c> or <c>format</c>.</summary>
-    public string Kind { get; init; } = string.Empty;
-
     /// <summary>The declaration a rename is about, or the file a format is about.</summary>
     public string Id { get; init; } = string.Empty;
 
