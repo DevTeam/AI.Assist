@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using AI.Assist.Abstractions;
 
@@ -318,8 +319,10 @@ public sealed class Watcher : IWatcher
         {
             _console.WriteLine("AI.Assist: " + project.Name + " updated.");
         }
-        else if (verbose)
+        else if (verbose && output.Value.ExitCode == 0)
         {
+            // A build that failed proves nothing about the map, so a project whose manifest did not
+            // move is not called up to date: the error above is the only true statement about it.
             _console.WriteLine("AI.Assist: " + project.Name + " is already up to date.");
         }
     }
@@ -327,17 +330,61 @@ public sealed class Watcher : IWatcher
     /// <summary>The manifest text of a project, used only to tell whether this save changed anything.</summary>
     private string? Manifest(Project project)
     {
-        try
+        // A project built for several frameworks writes one map per framework beneath its work
+        // directory; a project of one framework writes one map there. Comparing all of them tells a
+        // change of any framework apart from a save that left every map as it was.
+        var text = new StringBuilder();
+        foreach (var path in project.Manifests)
         {
-            return File.Exists(project.Manifest) ? File.ReadAllText(project.Manifest) : null;
+            try
+            {
+                if (File.Exists(path))
+                {
+                    text.Append(path).Append('\n').Append(File.ReadAllText(path)).Append('\n');
+                }
+            }
+            catch (IOException)
+            {
+                return null;
+            }
         }
-        catch (IOException)
-        {
-            return null;
-        }
+
+        return text.Length == 0 ? null : text.ToString();
     }
 
     private (int ExitCode, string Text)? Build(Project project)
+    {
+        // The design-time build of a project that names several frameworks needs one of them: without
+        // a framework MSBuild knows no Compile target and answers MSB4057, so the project ran no build
+        // and wrote no map while the watcher called it up to date. A project of one framework runs the
+        // command exactly as documented, without choosing its framework.
+        if (project.Frameworks.Length == 0)
+        {
+            return Build(project, string.Empty);
+        }
+
+        var exitCode = 0;
+        var text = new StringBuilder();
+        foreach (var framework in project.Frameworks)
+        {
+            var result = Build(project, framework);
+            if (result == null)
+            {
+                return null;
+            }
+
+            if (result.Value.ExitCode != 0 && exitCode == 0)
+            {
+                exitCode = result.Value.ExitCode;
+            }
+
+            text.Append(result.Value.Text);
+        }
+
+        return (exitCode, text.ToString());
+    }
+
+    private (int ExitCode, string Text)? Build(Project project, string framework)
     {
         try
         {
@@ -363,6 +410,11 @@ public sealed class Watcher : IWatcher
                      })
             {
                 info.ArgumentList.Add(argument);
+            }
+
+            if (framework.Length > 0)
+            {
+                info.ArgumentList.Add("-p:TargetFramework=" + framework);
             }
 
             using var process = Process.Start(info);
@@ -420,12 +472,108 @@ public sealed class Watcher : IWatcher
 
             var name = Path.GetFileNameWithoutExtension(path);
             var directory = Path.GetDirectoryName(path)!;
-            result.Add(new Project(path, name, directory, Path.Combine(directory, "obj", "ai", name, "manifest.json")));
+            var frameworks = Frameworks(path);
+            result.Add(new Project(path, name, directory, frameworks));
         }
 
         result.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         return result;
     }
 
-    private sealed record Project(string Path, string Name, string Directory, string Manifest);
+    /// <summary>
+    /// The frameworks a project names, in the order the project lists them; empty for a project of one
+    /// framework. The value is read from MSBuild rather than from the project file, because a
+    /// Directory.Build.props or an imported file can declare it just as well as the project itself.
+    /// </summary>
+    private string[] Frameworks(string projectPath)
+    {
+        try
+        {
+            var info = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = Path.GetDirectoryName(projectPath)!,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            foreach (var argument in new[] { "msbuild", projectPath, "-getProperty:TargetFrameworks", "-nologo" })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(info);
+            if (process == null)
+            {
+                return [];
+            }
+
+            var text = process.StandardOutput.ReadToEnd();
+            process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                return [];
+            }
+
+            var frameworks = new List<string>();
+            foreach (var part in text.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var name = part.Trim();
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                var seen = false;
+                foreach (var known in frameworks)
+                {
+                    if (string.Equals(known, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+
+                if (!seen)
+                {
+                    frameworks.Add(name);
+                }
+            }
+
+            return frameworks.ToArray();
+        }
+        catch (Exception exception) when (exception is IOException
+                                          || exception is System.ComponentModel.Win32Exception
+                                          || exception is InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    private sealed record Project(string Path, string Name, string Directory, string[] Frameworks)
+    {
+        /// <summary>
+        /// The manifests of the project, one per framework when it names several and one in its work
+        /// directory otherwise, exactly as the map task writes them.
+        /// </summary>
+        public IEnumerable<string> Manifests
+        {
+            get
+            {
+                var work = System.IO.Path.Combine(Directory, "obj", "ai", Name);
+                if (Frameworks.Length == 0)
+                {
+                    yield return System.IO.Path.Combine(work, "manifest.json");
+                    yield break;
+                }
+
+                foreach (var framework in Frameworks)
+                {
+                    yield return System.IO.Path.Combine(work, framework, "manifest.json");
+                }
+            }
+        }
+    }
 }
