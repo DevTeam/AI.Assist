@@ -130,9 +130,34 @@ public sealed class MapRenderer : IMapRenderer
             if (cut)
             {
                 // A cut listing says it is cut: a reader must not take a missing type for an absent one.
+                // A project of several frameworks publishes one symbol file per framework, so the notice
+                // names those files: the name of the project alone is a path that does not exist there.
                 builder.Append("> Listed within the budget: the other ").Append(Invariant(listing.Named - named))
-                    .Append(" exported declarations of this project are in `.ai/symbols/")
-                    .Append(Escape(listing.Project)).Append(".ndjson`.\n");
+                    .Append(" exported declarations of this project are in ");
+                var files = new List<string>();
+                if (listing.Frameworks.Count == 0)
+                {
+                    files.Add(SymbolFile(listing.Project, string.Empty));
+                }
+                else
+                {
+                    foreach (var framework in listing.Frameworks)
+                    {
+                        files.Add(SymbolFile(listing.Project, framework));
+                    }
+                }
+
+                for (var file = 0; file < files.Count; file++)
+                {
+                    if (file > 0)
+                    {
+                        builder.Append(file == files.Count - 1 ? " and " : ", ");
+                    }
+
+                    builder.Append("`.ai/symbols/").Append(Escape(files[file])).Append('`');
+                }
+
+                builder.Append(".\n");
             }
 
             builder.Append('\n');
@@ -564,6 +589,22 @@ public sealed class MapRenderer : IMapRenderer
     /// </summary>
     private string Invariant(int value) =>
         value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The name of the symbol file of one map as <c>publish</c> writes it: the project, and the
+    /// framework when the project was built for several. The two must agree, or the notice of a cut
+    /// listing names a file the snapshot does not hold.
+    /// </summary>
+    private string SymbolFile(string project, string framework)
+    {
+        var name = _paths.Sanitize(project);
+        if (!string.IsNullOrEmpty(framework))
+        {
+            name += "." + _paths.Sanitize(framework);
+        }
+
+        return name + ".ndjson";
+    }
 
     /// <summary>The exported types of one project as the lines of the map, and how many types they name.</summary>
     private sealed class ProjectListing
