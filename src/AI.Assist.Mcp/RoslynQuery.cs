@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using AI.Assist.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -80,6 +82,12 @@ public sealed class RoslynQuery : IRoslynQuery
     private readonly ISymbolQuery _symbols;
     private readonly IResponseBudget _budget;
     private readonly ISemanticModels _models;
+
+    /// <summary>The shape an answer is measured in: the same one the tool serializes it with.</summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public RoslynQuery(
         IServices services,
@@ -816,20 +824,39 @@ public sealed class RoslynQuery : IRoslynQuery
 
         var page = new List<object>();
         var keys = new List<string>();
-        var used = 0;
         var cutByBudget = false;
         for (var i = start; i < records.Count && page.Count < limit; i++)
         {
-            var cost = System.Text.Json.JsonSerializer.Serialize(records[i].Info).Length;
-            if (used + cost > _budget.Characters && page.Count > 0)
+            page.Add(records[i].Info);
+            keys.Add(records[i].Key);
+
+            // The budget bounds the text of the whole answer, so the envelope around the records is
+            // measured with them: records that sum to the budget on their own still exceed it once the
+            // answer is serialized. The flags a continued answer carries are part of that text as well,
+            // so the candidate is measured with them set the way the answer would carry them.
+            assign(result, page);
+            var more = start + page.Count < records.Count;
+            result.Truncated = more;
+            result.CutBy = more ? "budget" : string.Empty;
+            result.NextCursor = more ? keys[keys.Count - 1] : null;
+            if (TextLength(result) <= _budget.Characters)
             {
-                cutByBudget = true;
+                continue;
+            }
+
+            if (page.Count == 1)
+            {
+                // The first record always fits: an answer that held nothing because its one record was
+                // long would have no way to say what its text is.
+                cutByBudget = records.Count > start + 1;
                 break;
             }
 
-            used += cost;
-            page.Add(records[i].Info);
-            keys.Add(records[i].Key);
+            page.RemoveAt(page.Count - 1);
+            keys.RemoveAt(keys.Count - 1);
+            assign(result, page);
+            cutByBudget = true;
+            break;
         }
 
         assign(result, page);
@@ -841,6 +868,12 @@ public sealed class RoslynQuery : IRoslynQuery
 
         return Mark(projects, result);
     }
+
+    /// <summary>
+    /// The characters of one answer as the client receives them: the whole serialized answer, envelope
+    /// included, in the shape the tool writes it.
+    /// </summary>
+    private static int TextLength<T>(T answer) => JsonSerializer.Serialize(answer, Json).Length;
 
     /// <summary>The order of two spans of the map, which is the order of their first line and column.</summary>
     private static int CompareSpans(string left, string right)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
@@ -31,7 +32,10 @@ public sealed class SymbolQuery : ISymbolQuery
     private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The shape a record is measured in: the same one the tool serializes the answer with.</summary>
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public SymbolQuery(
         IServices services,
@@ -263,20 +267,39 @@ public sealed class SymbolQuery : ISymbolQuery
 
         var page = new List<object>();
         var keys = new List<string>();
-        var used = 0;
         var cutByBudget = false;
         for (var i = start; i < records.Count && page.Count < limit; i++)
         {
-            var cost = Measure(records[i].Info);
-            if (used + cost > _budget.Characters && page.Count > 0)
+            page.Add(records[i].Info);
+            keys.Add(records[i].Key);
+
+            // The budget bounds the text of the whole answer, so the envelope around the records is
+            // measured with them: records that sum to the budget on their own still exceed it once the
+            // answer is serialized. The flags a continued answer carries are part of that text as well,
+            // so the candidate is measured with them set the way the answer would carry them.
+            assign(result, page);
+            var more = start + page.Count < records.Count;
+            result.Truncated = more;
+            result.CutBy = more ? "budget" : string.Empty;
+            result.NextCursor = more ? keys[keys.Count - 1] : null;
+            if (TextLength(result) <= _budget.Characters)
             {
-                cutByBudget = true;
+                continue;
+            }
+
+            if (page.Count == 1)
+            {
+                // The first record always fits: an answer that held nothing because its one record was
+                // long would have no way to say what its text is.
+                cutByBudget = records.Count > start + 1;
                 break;
             }
 
-            used += cost;
-            page.Add(records[i].Info);
-            keys.Add(records[i].Key);
+            page.RemoveAt(page.Count - 1);
+            keys.RemoveAt(keys.Count - 1);
+            assign(result, page);
+            cutByBudget = true;
+            break;
         }
 
         assign(result, page);
@@ -288,6 +311,12 @@ public sealed class SymbolQuery : ISymbolQuery
 
         return result;
     }
+
+    /// <summary>
+    /// The characters of one answer as the client receives them: the whole serialized answer, envelope
+    /// included, in the shape the tool writes it.
+    /// </summary>
+    private static int TextLength<T>(T answer) => JsonSerializer.Serialize(answer, Json).Length;
 
     /// <summary>
     /// What one record costs in the answer: the characters of its JSON, which is what the client
