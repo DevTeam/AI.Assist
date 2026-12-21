@@ -138,6 +138,11 @@ public class TaskStaleMapsTests
             CreateNoWindow = true
         };
 
+        // The build loads the task assembly from this repository's bin directory. A reused MSBuild
+        // node keeps that assembly loaded after the build, and the next build of the solution then
+        // cannot overwrite it.
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+
         foreach (var argument in new[] { "build", Path.GetFileName(project[0]), "-c", "Release", "-v", "minimal", "--nologo" })
         {
             startInfo.ArgumentList.Add(argument);
