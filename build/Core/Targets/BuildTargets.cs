@@ -106,7 +106,7 @@ class ToolTarget(Commands commands, Env env, ProcessRunner runner)
         var packages = env.GetPath(PathType.PackagesDirectory);
         var result = runner.Run(
             "dotnet",
-            new[] { "tool", "update", "ai-assist", "--tool-path", Path.Combine(root, ".tools"), "--add-source", packages, "--prerelease" },
+            new[] { "tool", "update", "AI.Assist.Cli", "--tool-path", Path.Combine(root, ".tools"), "--add-source", packages, "--prerelease" },
             root);
 
         Console.WriteLine(result.ExitCode == 0 ? result.Output.Trim() : result.Error.Trim());
