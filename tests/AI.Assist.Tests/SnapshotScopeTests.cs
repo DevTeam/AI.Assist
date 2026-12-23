@@ -130,7 +130,7 @@ public class SnapshotScopeTests
         result.Symbols.Add(new SymbolEntry
         {
             Id = id,
-            Name = id.Substring(id.LastIndexOf('.', StringComparison.Ordinal) + 1),
+            Name = id.Substring(id.LastIndexOf(".", StringComparison.Ordinal) + 1),
             Namespace = "App",
             Kind = "class",
             Signature = "public class Order",

@@ -186,7 +186,7 @@ public sealed class McpSession : IDisposable
     /// </summary>
     private static string CommandLineExecutable()
     {
-        var beside = Path.Combine(AppContext.BaseDirectory, "AI.Assist.Cli.exe");
+        var beside = CliExecutable.File;
         if (File.Exists(beside))
         {
             return beside;

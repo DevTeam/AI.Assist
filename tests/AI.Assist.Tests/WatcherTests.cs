@@ -22,7 +22,7 @@ public class WatcherTests
         var project = WriteProject(repo, "App");
         Restore(project);
 
-        var executable = Path.Combine(AppContext.BaseDirectory, "AI.Assist.Cli.exe");
+        var executable = CliExecutable.File;
         File.Exists(executable).ShouldBeTrue(executable);
 
         var startInfo = new ProcessStartInfo(executable)

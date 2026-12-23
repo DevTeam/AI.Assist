@@ -784,7 +784,7 @@ public sealed class CliCommandTests : IDisposable
     /// <summary>Runs a JSON-RPC exchange against the built executable and returns its standard output.</summary>
     private string CallMcp(string workingDirectory, string arguments, params string[] requests)
     {
-        var executable = Path.Combine(AppContext.BaseDirectory, "AI.Assist.Cli.exe");
+        var executable = CliExecutable.File;
         File.Exists(executable).ShouldBeTrue(executable);
 
         var startInfo = new ProcessStartInfo(executable)
