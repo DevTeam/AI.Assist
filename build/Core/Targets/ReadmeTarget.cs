@@ -203,7 +203,9 @@ class ReadmeTarget(
         }
 
         var found = new List<ReadmeCommand>();
-        foreach (Match match in Regex.Matches(source, "case \"(?<name>[a-z][a-z-]*)\":"))
+        // A command is a case of the switch, or a branch named by an early check before it, as mcp
+        // is: both spell out the name the usage text answers.
+        foreach (Match match in Regex.Matches(source, "(?:case |if \\(command == )\"(?<name>[a-z][a-z-]*)\"(?::|\\))"))
         {
             var name = match.Groups["name"].Value;
             string description;

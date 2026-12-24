@@ -27,7 +27,9 @@ public class ReadmeTests
         var source = File.ReadAllText(Path.Combine(_locations.Root, "src", "AI.Assist.Cli", "CommandLine.cs"));
 
         // The switch is the list of commands that exist; the README is the list a person reads.
-        var commands = Regex.Matches(source, "case \"(?<name>[a-z][a-z-]*)\":")
+        // A command is a case of the switch, or a branch named by an early check before it, as mcp
+        // is: both spell out the name the usage text answers.
+        var commands = Regex.Matches(source, "(?:case |if \\(command == )\"(?<name>[a-z][a-z-]*)\"(?::|\\))")
             .Select(match => match.Groups["name"].Value)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal);
