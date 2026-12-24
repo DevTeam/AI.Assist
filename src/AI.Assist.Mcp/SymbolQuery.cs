@@ -1223,7 +1223,8 @@ public sealed class SymbolQuery : ISymbolQuery
         // The key names the compilation and not only the project: a reload replaces the compilation of
         // a project, and an index built from the text as it was would answer for code that is no longer
         // there. A generation changes on every load, so it is the part that makes the key differ.
-        var key = project.ProjectPath + "|" + project.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var prefix = project.ProjectPath + "|";
+        var key = prefix + project.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
         lock (_gate)
         {
             IndexResult cached;
@@ -1237,6 +1238,28 @@ public sealed class SymbolQuery : ISymbolQuery
 
         lock (_gate)
         {
+            // A session lives as long as its client and a reload changes the generation on every load,
+            // so an entry of the previous generation is unreachable the moment this one is stored. It
+            // is dropped here: otherwise the cache keeps one index per generation forever, and the
+            // dictionary grows with every reload of the session to the cap of the whole server.
+            List<string>? stale = null;
+            foreach (var existing in _indexes.Keys)
+            {
+                if (!string.Equals(existing, key, StringComparison.OrdinalIgnoreCase)
+                    && existing.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    (stale ??= new List<string>()).Add(existing);
+                }
+            }
+
+            if (stale != null)
+            {
+                foreach (var existing in stale)
+                {
+                    _indexes.Remove(existing);
+                }
+            }
+
             _indexes[key] = index;
         }
 
