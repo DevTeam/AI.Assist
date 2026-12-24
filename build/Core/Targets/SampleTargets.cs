@@ -40,6 +40,63 @@ class SampleTarget(Commands commands, Env env, ProcessRunner runner)
     }
 }
 
+/// <summary>
+/// Checks that the snapshot in <c>.ai/</c> matches the sources, without writing it: the same two builds
+/// <c>index</c> performs, then <c>ai-assist verify</c>, whose exit code is the answer of the step.
+/// </summary>
+class VerifyTarget(Commands commands, Settings settings, Env env, ProcessRunner runner)
+    : IInitializable, ITarget<int>
+{
+    public Task InitializeAsync(CancellationToken cancellationToken) =>
+        commands.RegisterAsync(this, "verify", "Verify that the .ai/ snapshot matches the sources");
+
+    public Task<int> RunAsync(CancellationToken cancellationToken)
+    {
+        var root = env.GetPath(PathType.SolutionDirectory);
+
+        // The same two builds as `index`: the first produces the binaries, the second turns the map
+        // on for the projects of the solution. Nothing here publishes, so a stale `.ai/` stays stale
+        // and the verify below has something to report.
+        var build = runner.Run(
+            "dotnet",
+            new[] { "build", "AI.Assist.slnx", "-c", "Release", "-v", "quiet", "--nologo", "-nr:false" },
+            root);
+
+        build.EnsureSuccess("build");
+
+        var map = runner.Run(
+            "dotnet",
+            new[] { "build", "AI.Assist.slnx", "-c", "Release", "-v", "quiet", "--nologo", "-nr:false", "-p:_AI_AssistSelfMap=true" },
+            root);
+
+        map.EnsureSuccess("map of the repository");
+
+        var verify = runner.Run(
+            "dotnet",
+            new[] { "run", "--project", "src/AI.Assist.Cli/AI.Assist.Cli.csproj", "-c", "Release", "--no-build", "-f", settings.ToolFramework, "--", "verify", "--root", root },
+            root);
+
+        // A stale or missing snapshot is exit code 1 of the tool: that is the answer of the step, not
+        // a failure of the process, so it is printed and passed on as is.
+        if (verify.ExitCode != 0 && verify.ExitCode != 1)
+        {
+            verify.EnsureSuccess("verify");
+        }
+
+        if (!string.IsNullOrWhiteSpace(verify.Output))
+        {
+            Console.WriteLine(verify.Output.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(verify.Error))
+        {
+            Console.Error.WriteLine(verify.Error.Trim());
+        }
+
+        return Task.FromResult(verify.ExitCode);
+    }
+}
+
 /// <summary>Indexes the repository itself, so the map of the tool can be read by an agent.</summary>
 class IndexTarget(Commands commands, Settings settings, Env env, ProcessRunner runner)
     : IInitializable, ITarget<int>

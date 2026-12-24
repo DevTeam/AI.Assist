@@ -8,8 +8,12 @@ same command. The list below is the set of commands the build registers:
 
 **Check** (`main.yml`) runs on every push to `master` and on every pull request: the solution
 builds and its tests run once per framework of the tool (`net10.0` and `net11.0`, in parallel, one
-job per framework), then the packages pack once, the sample consumer builds against them and their
-identity and contents are validated, kept as the `nuget-packages` artifact.
+job per framework on `ubuntu-latest`), and the `net11.0` job also runs `verify` as a gate that
+fails when `.ai/` no longer matches the sources. A separate `check-windows` job builds and tests
+the `net11.0` framework on `windows-latest`, so the task, the command line and the watcher are
+checked on the platform most of their users work on. Then the packages pack once, the sample
+consumer builds against them and their identity and contents are validated, kept as the
+`nuget-packages` artifact.
 
 **Release** (`packages.yml`) runs on a version tag such as `1.0.0` or `1.0.0-preview.1` — canonical
 SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in

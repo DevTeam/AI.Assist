@@ -116,6 +116,41 @@ public class BuildTargetsTests
             "The tool directory '" + directory + "' that `build tool` writes is not ignored by git.");
     }
 
+    /// <summary>
+    /// <c>verify</c> checks that the committed snapshot matches the sources without writing it, so it
+    /// reads the work directories of the last build and hands their freshness to the command line. The
+    /// step used to exist only as a tool command, and CI never ran it: the snapshot of the repository
+    /// was stale while every check was green.
+    /// </summary>
+    [Fact]
+    public void ShouldVerifyTheSnapshotInItsOwnBuildStep()
+    {
+        var source = File.ReadAllText(Path.Combine(Root, "build", "Core", "Targets", "SampleTargets.cs"));
+        var start = source.IndexOf("class VerifyTarget", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(-1, "The build registers no verify step.");
+        var end = source.IndexOf("class IndexTarget", start, StringComparison.Ordinal);
+        end.ShouldBeGreaterThan(start, "The verify step is not a target of its own.");
+        var verify = source.Substring(start, end - start);
+
+        verify.ShouldContain("\"verify\"");
+        verify.ShouldContain("\"-p:_AI_AssistSelfMap=true\"");
+        verify.ShouldContain("\"--\", \"verify\", \"--root\", root");
+        verify.ShouldContain("settings.ToolFramework");
+        verify.ShouldContain("verify.ExitCode");
+        verify.ShouldNotContain("\"publish\"");
+
+        var root = File.ReadAllText(Path.Combine(Root, "build", "Core", "Targets", "RootTarget.cs"));
+        root.ShouldContain("VerifyTarget verify");
+        root.ShouldContain("verify,");
+
+        var readme = File.ReadAllText(Path.Combine(Root, "README.md"));
+        readme.ShouldContain("dotnet run --project ./build -- verify");
+
+        var template = File.ReadAllText(Path.Combine(Root, "readme", "BuildAndPackagesTemplate.md"));
+        template.ShouldContain("check-windows");
+        template.ShouldContain("`verify`");
+    }
+
     private static string Value(string project, string name)
     {
         var match = Regex.Match(project, "<" + name + ">(?<value>[^<]*)</" + name + ">");

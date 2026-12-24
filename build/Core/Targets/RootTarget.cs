@@ -14,6 +14,7 @@ class RootTarget(
     ToolTarget tool,
     SampleTarget sample,
     IndexTarget index,
+    VerifyTarget verify,
     ReadmeTarget readme,
     WatchTarget watch)
     : ITarget<int>
@@ -22,7 +23,7 @@ class RootTarget(
     {
         // The order decides the order of the commands in the help text; a command of its own keeps
         // that order in the README it generates.
-        foreach (var target in new IInitializable[] { build, test, pack, tool, sample, index, readme, watch })
+        foreach (var target in new IInitializable[] { build, test, pack, tool, sample, index, verify, readme, watch })
         {
             await target.InitializeAsync(cancellationToken);
         }
