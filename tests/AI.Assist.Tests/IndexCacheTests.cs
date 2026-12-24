@@ -49,6 +49,31 @@ public class IndexCacheTests
     }
 
     [Fact]
+    public void ShouldNotHashAGeneratedFileOfTheIntermediateDirectory()
+    {
+        using var repo = new TempRepo();
+        var request = Request(repo, "namespace Sample.Core; public class Order { }");
+
+        // The SDK writes the commit hash into obj/.../AssemblyInfo.cs. A file the build generates is
+        // not described by the map, so its text must not enter the fingerprint either: hashing it
+        // made every map differ after every commit and a snapshot published and committed at once
+        // read as stale.
+        var generated = repo.Write(
+            "obj/Debug/net11.0/Sample.Core.AssemblyInfo.cs",
+            "[assembly: System.Reflection.AssemblyInformationalVersionAttribute(\"1.0.0+1111111111111111111111111111111111111111\")]");
+        request.SourceFiles.Add(generated);
+        request.IntermediateDirectory = Path.Combine(repo.Root, "obj");
+
+        var before = _services.FingerprintBuilder.Build(request);
+
+        repo.Write(
+            "obj/Debug/net11.0/Sample.Core.AssemblyInfo.cs",
+            "[assembly: System.Reflection.AssemblyInformationalVersionAttribute(\"1.0.0+2222222222222222222222222222222222222222\")]");
+
+        _services.FingerprintBuilder.Build(request).ShouldBe(before);
+    }
+
+    [Fact]
     public void ShouldRebuildWhenASourceChanged()
     {
         using var repo = new TempRepo();
