@@ -461,6 +461,17 @@ public sealed class CliCommandTests : IDisposable
     }
 
     [Fact]
+    public void ShouldSkipMissingWritableRootAndKeepReadableSession()
+    {
+        _repo.Write("Sample.slnx", "<Solution></Solution>");
+        Run("mcp", "--writable-root", _repo.PathOf("missing"), "--root", _repo.Root, "--root", _repo.PathOf("missing-last")).ShouldBe(0);
+        _console.Error.ShouldContain("missing");
+        var root = _mcp.Last.ShouldNotBeNull().Roots.Single();
+        root.Root.ShouldBe(_services.Paths.Canonicalize(_repo.Root));
+        root.MayWrite.ShouldBeFalse();
+    }
+
+    [Fact]
     public void ShouldPassTheBudgetToTheServerAndResolveEveryRoot()
     {
         // A second repository of its own: a directory under the first one would resolve to the root of the

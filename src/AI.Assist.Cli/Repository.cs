@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using AI.Assist.Abstractions;
 using AI.Assist.Core;
 
@@ -69,18 +70,20 @@ public sealed class RepositoryLocator : IRepositoryLocator
             // ago; an enumeration of a missing directory throws instead of walking on.
             if (Directory.Exists(current))
             {
-                var solutions = Directory.GetFiles(current, "*.slnx");
-                if (solutions.Length == 0)
+                try
                 {
-                    solutions = Directory.GetFiles(current, "*.sln");
+                    if (Directory.EnumerateFiles(current, "*.slnx").Any() || Directory.EnumerateFiles(current, "*.sln").Any())
+                    {
+                        return _services.Paths.Canonicalize(current);
+                    }
                 }
-
-                if (solutions.Length > 0)
+                catch (Exception error) when (current != directory && error is UnauthorizedAccessException or IOException)
                 {
-                    return _services.Paths.Canonicalize(current);
+                    // A readable directory can sit below a parent that denies enumeration.
+                    // Never search beyond that boundary for a broader repository.
+                    return directory;
                 }
             }
-
             var parent = Path.GetDirectoryName(current);
             if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
             {

@@ -151,6 +151,12 @@ public sealed class CommandLine : ICommandLine
             }
         }
 
+        // MCP validates each root independently. Checking the last --root here would reject the entire set.
+        if (command == "mcp")
+        {
+            return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : Mcp.ResponseBudget.Default, mapFallback);
+        }
+
         var start = root == null ? _services.Paths.Canonicalize(Environment.CurrentDirectory) : _services.Paths.Canonicalize(root);
         if (!System.IO.Directory.Exists(start))
         {
@@ -174,10 +180,6 @@ public sealed class CommandLine : ICommandLine
                 return _commands.Verify(repositoryRoot);
             case "watch":
                 return _watchers.Create(repositoryRoot).Run(verbose);
-            case "mcp":
-                // No usage text, no banner and no verbose output above this line: everything the
-                // command prints before the session starts would be read as a protocol message.
-                return Serve(roots, allowWrites, maxSessions, budgetGiven ? budget : Mcp.ResponseBudget.Default, mapFallback);
             default:
                 _console.WriteError("Unknown command: " + command);
                 _console.WriteLine(Usage);
@@ -218,18 +220,27 @@ public sealed class CommandLine : ICommandLine
         var resolved = new System.Collections.Generic.List<(string Root, bool MayWrite)>();
         foreach (var (directory, mayWrite) in named)
         {
-            var canonical = _services.Paths.Canonicalize(directory);
-            if (!System.IO.Directory.Exists(canonical))
+            try
             {
-                _console.WriteError("No such directory: " + canonical);
-                return 2;
-            }
+                var canonical = _services.Paths.Canonicalize(directory);
+                if (!System.IO.Directory.Exists(canonical))
+                {
+                    _console.WriteError("No such directory: " + canonical);
+                    continue;
+                }
 
-            // The root of a session is the repository of the directory, as every other command resolves
-            // it: a person names an arbitrary directory of a working copy and means the repository.
-            resolved.Add((_repository.FindRoot(canonical), mayWrite || allowWrites));
+                resolved.Add((_repository.FindRoot(canonical), mayWrite || allowWrites));
+            }
+            catch (Exception error) when (error is UnauthorizedAccessException or System.IO.IOException or ArgumentException)
+            {
+                _console.WriteError("Skipping inaccessible MCP root " + directory + ": " + error.Message);
+            }
         }
 
+        if (resolved.Count == 0)
+        {
+            return 2;
+        }
         return _mcp.Serve(Mcp.SessionPlan.Of(resolved, maxSessions, mapFallback), budget);
     }
 }
