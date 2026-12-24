@@ -65,10 +65,52 @@ jobs:
       - name: Test
         run: dotnet run --project ./build -c Release -- test
 
+      # .ai/ is a tracked snapshot: it has to describe the sources of this commit, so freshness is a
+      # gate of the check job. One framework is enough, because the snapshot is the same bytes for
+      # both: the verify step rebuilds the self map and compares it with the snapshot.
+      - name: Verify the snapshot
+        if: matrix.tool == 'net11.0'
+        run: dotnet run --project ./build -c Release -- verify
+
+  # The tool is an MSBuild task, a command line and an MCP server for .NET developers, so the tests
+  # run on Windows as well: file locks of obj/ai, path normalization and process start behave
+  # differently there. One framework is enough to cover them.
+  check-windows:
+    name: check (windows, net11.0)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      BaseTargetFramework: net11.0
+      ToolTargetFrameworks: net11.0
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-check-windows-${{ hashFiles('global.json', 'Directory.Build.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-check-windows-
+
+      - name: Build the solution
+        run: dotnet run --project ./build -c Release -- compile
+
+      - name: Test
+        run: dotnet run --project ./build -c Release -- test
+
   # A tool package carries every framework in one archive, so it is packed once, after the matrix
-  # built and tested each of them. The pack step builds the task the sample consumer loads.
+  # built and tested each of them and the Windows job checked the platform-dependent paths. The
+  # pack step builds the task the sample consumer loads.
   packages:
-    needs: check
+    needs: [ check, check-windows ]
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
