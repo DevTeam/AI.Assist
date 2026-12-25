@@ -30,6 +30,8 @@ public sealed class PlannedEdit
 /// <summary>A change that was previewed and can be applied by its identifier.</summary>
 public sealed class ChangePlan
 {
+    public int? Generation { get; init; }
+
     public string PlanId { get; init; } = string.Empty;
 
     /// <summary>The declaration a rename is about, or the file a format is about.</summary>
@@ -58,6 +60,8 @@ public interface IChangePlans
     void Add(ChangePlan plan);
 
     ChangePlan? Find(string planId);
+
+    bool Used(string planId);
 
     /// <summary>
     /// Drops a plan that was applied, so a second call with the same id cannot write the same edits
@@ -124,6 +128,13 @@ public sealed class ChangePlans : IChangePlans
         return null;
     }
 
+    private readonly Queue<string> _used = new();
+
+    public bool Used(string planId)
+    {
+        lock (_gate) return _used.Contains(planId);
+    }
+
     public void Remove(string planId)
     {
         lock (_gate)
@@ -132,6 +143,8 @@ public sealed class ChangePlans : IChangePlans
             {
                 if (string.Equals(_plans[i].PlanId, planId, StringComparison.Ordinal))
                 {
+                    _used.Enqueue(planId);
+                    if (_used.Count > Capacity) _used.Dequeue();
                     _plans.RemoveAt(i);
                     return;
                 }

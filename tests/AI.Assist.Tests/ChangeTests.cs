@@ -63,6 +63,7 @@ public class ChangeTests : IDisposable
         {
             preview.PlanId.ShouldNotBeEmpty(preview.Kind + " " + preview.Reason);
             preview.Count.ShouldBeGreaterThan(0);
+            changes.Validate(preview.PlanId).Valid.ShouldBeTrue();
         }
         var conflict = changes.Refactor("change_signature", "Hello.cs", "Missing count = null", "M:Fresh.Service.Run", 0, 0, default);
         conflict.PlanId.ShouldBeEmpty();

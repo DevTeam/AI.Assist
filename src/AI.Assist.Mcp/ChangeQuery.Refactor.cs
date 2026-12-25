@@ -21,7 +21,7 @@ public sealed partial class ChangeQuery
 
         using var workspace = new AdhocWorkspace();
         var solution = BuildSolution(workspace, projects, token);
-        var plan = new ChangePlan { PlanId = Guid.NewGuid().ToString("N"), Id = file };
+        var plan = new ChangePlan { PlanId = Guid.NewGuid().ToString("N"), Id = file, Generation = _session.Generation };
         var document = DocumentFor(solution, file);
         var unit = (CompilationUnitSyntax)document.GetSyntaxRootAsync(token).GetAwaiter().GetResult()!;
         var model = document.GetSemanticModelAsync(token).GetAwaiter().GetResult()!;

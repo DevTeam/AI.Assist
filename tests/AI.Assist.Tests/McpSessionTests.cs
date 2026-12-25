@@ -151,7 +151,7 @@ public class McpSessionTests
         // and an extra one is a capability the documentation does not describe. Both are failures.
         string[] documented =
         [
-            "extract_method_preview", "move_type_preview", "change_signature_preview", "organize_usings_preview",
+            "validate_change", "find_unused_symbols", "extract_method_preview", "move_type_preview", "change_signature_preview", "organize_usings_preview",
             "add_using_preview", "apply_change", "call_graph", "check_code", "data_flow", "diagnostics",
             "find_references", "find_symbol", "format_preview", "get_symbol", "impact", "infer_type", "members",
             "outline", "overrides", "rename_preview", "resolve_at", "session_load", "session_status",

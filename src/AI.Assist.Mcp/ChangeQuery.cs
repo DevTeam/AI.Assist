@@ -90,6 +90,7 @@ public sealed partial class ChangeQuery : IChangeQuery
         var plan = new ChangePlan
         {
             PlanId = Guid.NewGuid().ToString("N"),
+            Generation = _session.Generation,
             Id = preview.Id,
             Old = preview.Old,
             New = preview.New
@@ -275,7 +276,14 @@ public sealed partial class ChangeQuery : IChangeQuery
         return Finish(preview, _session.LoadedProjects);
     }
 
+    public ChangeApplied Validate(string planId) => Inspect(planId, false, default);
+
     public ChangeApplied Apply(string planId, CancellationToken cancellationToken = default)
+    {
+        lock (_plans) return Inspect(planId, true, cancellationToken);
+    }
+
+    private ChangeApplied Inspect(string planId, bool write, CancellationToken cancellationToken)
     {
         var applied = new ChangeApplied
         {
@@ -286,6 +294,11 @@ public sealed partial class ChangeQuery : IChangeQuery
         var plan = _plans.Find(applied.PlanId);
         if (plan == null)
         {
+            if (_plans.Used(planId))
+            {
+                applied.Reason = "No plan remains. This plan was already applied.";
+                return Finish(applied, _session.LoadedProjects);
+            }
             applied.Reason = "No plan with the id '" + applied.PlanId + "' is held by this session. A plan is made by "
                              + "rename_preview, format_preview or add_using_preview, and a session keeps only the most "
                              + "recent ones.";
@@ -334,6 +347,22 @@ public sealed partial class ChangeQuery : IChangeQuery
             edits[edit.File].Add(edit);
         }
 
+        if (plan.Generation is { } generation && (generation != _session.Generation || _session.LoadedProjects.Any(p => p.IsStale())))
+        {
+            applied.Reason = "The compilation changed after the plan was made. Preview again.";
+            return Finish(applied, _session.LoadedProjects);
+        }
+
+        applied.Valid = true;
+        if (!write)
+        {
+            applied.Files = edits.Count;
+            applied.Edits = plan.Edits.Count;
+            applied.Reason = "The plan still matches the session and its files. No changes were written.";
+            return Finish(applied, _session.LoadedProjects);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (var pair in edits)
         {
             var builder = new StringBuilder(contents[pair.Key]);

@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
@@ -50,7 +53,7 @@ public sealed class SemanticTools
     public McpServerTool[] Create() =>
     [
         ResolveTool(), CheckTool(), TypeTool(), MembersTool(), DataFlowTool(), UsingsTool(), CallGraphTool(),
-        OverridesTool()
+        OverridesTool(), UnusedTool()
     ];
 
     /// <summary>The calls the body of one member makes, followed to a depth.</summary>
@@ -234,6 +237,43 @@ public sealed class SemanticTools
             Idempotent = true,
             OpenWorld = false,
             UseStructuredContent = true
+        });
+
+    private McpServerTool UnusedTool() => McpServerTool.Create(Unused, new McpServerToolCreateOptions
+    {
+        Name = "find_unused_symbols", Title = "Find potentially unused private members",
+        Description = "Find private methods, fields and properties without bound references in a loaded project. Reflection and generated code may use them. Never delete based only on this list.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
+
+    private CallToolResult Unused(string project, int limit = 40, string? session = null, CancellationToken token = default) =>
+        Answer(() =>
+        {
+            var lease = _sessions.ForQuery(session);
+            var loaded = lease.Session.LoadedProjects.SingleOrDefault(p => p.Project == project)
+                ?? throw new ArgumentException("Call session_load for this project first.");
+            if (loaded.IsStale()) throw new InvalidOperationException("Project inputs changed. Call session_load.");
+            var compilation = loaded.Compilation!;
+            var used = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var declared = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var node in tree.GetRoot(token).DescendantNodes())
+                {
+                    if (node is SimpleNameSyntax && model.GetSymbolInfo(node, token).Symbol is { } reference)
+                        used.Add(((reference as IMethodSymbol)?.ReducedFrom ?? reference).OriginalDefinition);
+                    if (node is MethodDeclarationSyntax or PropertyDeclarationSyntax or VariableDeclaratorSyntax
+                        && model.GetDeclaredSymbol(node, token) is { DeclaredAccessibility: Accessibility.Private } member
+                        && member is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IFieldSymbol or IPropertySymbol
+                        && !member.IsOverride && member.GetAttributes().Length == 0)
+                        declared.Add(member.OriginalDefinition);
+                }
+            }
+            declared.ExceptWith(used);
+            var items = declared.OrderBy(symbol => symbol.GetDocumentationCommentId(), StringComparer.Ordinal)
+                .Take(Math.Clamp(limit, 1, 200)).Select(symbol => lease.Symbols.ToCard(symbol, loaded, token)).ToArray();
+            return new { project, generation = lease.Session.Generation, count = declared.Count, truncated = declared.Count > items.Length, items };
         });
 
     private McpServerTool CallGraphTool() => McpServerTool.Create(

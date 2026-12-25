@@ -56,6 +56,8 @@ public sealed class ChangeApplied : IAnswered
     public string PlanId { get; set; } = string.Empty;
 
     /// <summary>True once every edit of the plan is on disk.</summary>
+    public bool Valid { get; set; }
+
     public bool Applied { get; set; }
 
     public int Files { get; set; }
@@ -96,6 +98,8 @@ public interface IChangeQuery
     ChangePreview AddUsing(string file, string @namespace, CancellationToken cancellationToken = default);
 
     /// <summary>Applies a plan by its identifier, verifying the text it replaces.</summary>
+    ChangeApplied Validate(string planId);
+
     ChangeApplied Apply(string planId, CancellationToken cancellationToken = default);
 
     /// <summary>

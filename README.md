@@ -474,6 +474,8 @@ Every tool takes a `session` when the server serves several directories.
 | `find_symbol` | Find symbols |
 | `format_preview` | Preview a format |
 | `get_symbol` | Describe a declaration |
+| `validate_change` | Recheck all files and ranges of an outstanding plan without writing |
+| `find_unused_symbols` | Find private members without bound references in one loaded project |
 | `impact` | References, implementations and affected test projects |
 | `extract_method_preview` | Extract a range of complete statements into a local function |
 | `move_type_preview` | Move a top-level type to an existing file of the same namespace and project |

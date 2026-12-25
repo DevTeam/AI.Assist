@@ -29,7 +29,7 @@ public sealed class ChangeTools
     }
 
     public McpServerTool[] Create() => [RenameTool(), FormatTool(), AddUsingTool(), ApplyTool(),
-        ExtractTool(), MoveTool(), SignatureTool(), OrganizeTool()];
+        ExtractTool(), MoveTool(), SignatureTool(), OrganizeTool(), ValidateTool()];
 
     /// <summary>A preview of a rename, which writes nothing.</summary>
     public CallToolResult Rename(
@@ -98,6 +98,16 @@ public sealed class ChangeTools
     {
         Name = "move_type_preview", Title = "Preview move type",
         Description = "Move a named top-level type between existing files of one project with the same namespace. Load the project first. Inspect the returned edits before calling apply_change with the planId.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
+
+    private CallToolResult Validate(string planId, string? session = null) =>
+        Answer(() => _sessions.Get(session).Changes.Validate(planId));
+
+    private McpServerTool ValidateTool() => McpServerTool.Create(Validate, new McpServerToolCreateOptions
+    {
+        Name = "validate_change", Title = "Validate a change plan",
+        Description = "Check whether the preview planId still matches the session and all file ranges. Writes nothing. Check valid before applying.",
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
     });
 
