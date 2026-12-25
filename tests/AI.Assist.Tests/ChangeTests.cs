@@ -32,6 +32,44 @@ public class ChangeTests : IDisposable
     private readonly List<string> _roots = new();
 
     [Fact]
+    public void RefactoringPlansCompileBeforeAnyWrite()
+    {
+        var root = Directory("Fresh", """
+            using System.Text;
+            using System;
+            namespace Fresh;
+            public class Service
+            {
+                public void Run()
+                {
+                    Console.WriteLine(42);
+                }
+            }
+            public class Extra {}
+            """);
+        File.WriteAllText(Path.Combine(root, "Target.cs"), "namespace Fresh;\n");
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None);
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+        foreach (var preview in new[]
+        {
+            changes.Refactor("extract_method", "Hello.cs", "Print", "", 8, 8, default),
+            changes.Refactor("move_type", "Hello.cs", "Target.cs", "Extra", 0, 0, default),
+            changes.Refactor("organize_usings", "Hello.cs", "", "", 0, 0, default),
+            changes.Refactor("change_signature", "Hello.cs", "int count = 1", "M:Fresh.Service.Run", 0, 0, default)
+        })
+        {
+            preview.PlanId.ShouldNotBeEmpty(preview.Kind + " " + preview.Reason);
+            preview.Count.ShouldBeGreaterThan(0);
+        }
+        var conflict = changes.Refactor("change_signature", "Hello.cs", "Missing count = null", "M:Fresh.Service.Run", 0, 0, default);
+        conflict.PlanId.ShouldBeEmpty();
+        File.ReadAllText(Path.Combine(root, "Target.cs")).ShouldBe("namespace Fresh;\n");
+    }
+
+    [Fact]
     public void RenameFollowsContractsAndKeepsInferredTypes()
     {
         var root = Directory("Fresh", """

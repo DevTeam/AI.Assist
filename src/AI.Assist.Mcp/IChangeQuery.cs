@@ -81,6 +81,8 @@ public sealed class ChangeApplied : IAnswered
 public interface IChangeQuery
 {
     /// <summary>A rename of one declaration with an exact list of the names it replaces.</summary>
+    ChangePreview Refactor(string kind, string file, string argument, string selector, int start, int end, CancellationToken token);
+
     ChangePreview Rename(string id, string newName, CancellationToken cancellationToken = default);
 
     /// <summary>A normalization of the whitespace of one file.</summary>

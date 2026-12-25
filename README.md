@@ -474,7 +474,11 @@ Every tool takes a `session` when the server serves several directories.
 | `find_symbol` | Find symbols |
 | `format_preview` | Preview a format |
 | `get_symbol` | Describe a declaration |
-| `impact` | Impact of a change |
+| `impact` | References, implementations and affected test projects |
+| `extract_method_preview` | Extract a range of complete statements into a local function |
+| `move_type_preview` | Move a top-level type to an existing file of the same namespace and project |
+| `change_signature_preview` | Add one optional parameter to a method |
+| `organize_usings_preview` | Sort simple file imports and remove compiler-reported unnecessary ones |
 | `infer_type` | Infer the type of an expression |
 | `members` | Members of a type |
 | `outline` | Outline of a file |

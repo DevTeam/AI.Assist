@@ -17,37 +17,8 @@ public sealed partial class ChangeQuery
         IReadOnlyList<LoadedProject> projects, ChangePlan plan, SymbolInfo card, CancellationToken token)
     {
         using var workspace = new AdhocWorkspace();
-        var solution = workspace.CurrentSolution;
-        var ids = projects.ToDictionary(p => p.AssemblyName, p => ProjectId.CreateNewId(p.Project), StringComparer.OrdinalIgnoreCase);
-        foreach (var project in projects)
-        {
-            var compilation = project.Compilation!;
-            var id = ids[project.AssemblyName];
-            solution = solution.AddProject(id, project.Project, project.AssemblyName, LanguageNames.CSharp)
-                .WithProjectCompilationOptions(id, compilation.Options);
-            if (compilation.SyntaxTrees.FirstOrDefault() is { } first)
-                solution = solution.WithProjectParseOptions(id, first.Options);
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                solution = solution.AddDocument(DocumentId.CreateNewId(id), Path.GetFileName(tree.FilePath),
-                    tree.GetText(token), filePath: tree.FilePath);
-            }
-        }
-
+        var solution = BuildSolution(workspace, projects, token);
         ISymbol? target = null;
-        foreach (var project in projects)
-        {
-            var id = ids[project.AssemblyName];
-            foreach (var reference in project.Compilation!.References)
-            {
-                if (reference is CompilationReference dependency &&
-                    ids.TryGetValue(dependency.Compilation.AssemblyName!, out var other))
-                    solution = solution.AddProjectReference(id, new ProjectReference(other));
-                else
-                    solution = solution.AddMetadataReference(id, reference);
-            }
-        }
-
         foreach (var project in solution.Projects)
         {
             var compilation = (await project.GetCompilationAsync(token).ConfigureAwait(false))!;
@@ -74,6 +45,47 @@ public sealed partial class ChangeQuery
 
         var renamed = await Renamer.RenameSymbolAsync(solution, target, new SymbolRenameOptions(), plan.New, token)
             .ConfigureAwait(false);
+        return await ValidateAsync(solution, renamed, plan, token).ConfigureAwait(false);
+    }
+
+    private Solution BuildSolution(AdhocWorkspace workspace, IReadOnlyList<LoadedProject> projects, CancellationToken token)
+    {
+        var solution = workspace.CurrentSolution;
+        var ids = projects.ToDictionary(p => p.AssemblyName, p => ProjectId.CreateNewId(p.Project), StringComparer.OrdinalIgnoreCase);
+        foreach (var project in projects)
+        {
+            var compilation = project.Compilation!;
+            var id = ids[project.AssemblyName];
+            solution = solution.AddProject(id, project.Project, project.AssemblyName, LanguageNames.CSharp)
+                .WithProjectCompilationOptions(id, compilation.Options);
+            if (compilation.SyntaxTrees.FirstOrDefault() is { } first)
+                solution = solution.WithProjectParseOptions(id, first.Options);
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                solution = solution.AddDocument(DocumentId.CreateNewId(id), Path.GetFileName(tree.FilePath),
+                    tree.GetText(token), filePath: tree.FilePath);
+            }
+        }
+
+
+        foreach (var project in projects)
+        {
+            var id = ids[project.AssemblyName];
+            foreach (var reference in project.Compilation!.References)
+            {
+                if (reference is CompilationReference dependency &&
+                    ids.TryGetValue(dependency.Compilation.AssemblyName!, out var other))
+                    solution = solution.AddProjectReference(id, new ProjectReference(other));
+                else
+                    solution = solution.AddMetadataReference(id, reference);
+            }
+        }
+
+        return solution;
+    }
+
+    private async Task<string?> ValidateAsync(Solution solution, Solution renamed, ChangePlan plan, CancellationToken token)
+    {
         var seen = new HashSet<(string File, int Start)>();
         foreach (var project in renamed.Projects)
         {
@@ -86,7 +98,7 @@ public sealed partial class ChangeQuery
             {
                 var key = (error.Id, error.Location.SourceTree?.FilePath, error.GetMessage());
                 if (!baseline.TryGetValue(key, out var count) || count == 0)
-                    return "Rename would introduce a compiler error in " + project.Name + ": " + error;
+                    return "Change would introduce a compiler error in " + project.Name + ": " + error;
                 baseline[key] = count - 1;
             }
 

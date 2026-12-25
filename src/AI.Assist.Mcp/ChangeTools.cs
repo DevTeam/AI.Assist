@@ -28,7 +28,8 @@ public sealed class ChangeTools
         _sessions = sessions;
     }
 
-    public McpServerTool[] Create() => [RenameTool(), FormatTool(), AddUsingTool(), ApplyTool()];
+    public McpServerTool[] Create() => [RenameTool(), FormatTool(), AddUsingTool(), ApplyTool(),
+        ExtractTool(), MoveTool(), SignatureTool(), OrganizeTool()];
 
     /// <summary>A preview of a rename, which writes nothing.</summary>
     public CallToolResult Rename(
@@ -69,6 +70,46 @@ public sealed class ChangeTools
 
             return lease.Changes.Apply(planId);
         });
+
+    private CallToolResult Organize(string file, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.ForQuery(session).Changes.Refactor("organize_usings", file, string.Empty, string.Empty, 0, 0, cancellationToken));
+
+    private McpServerTool OrganizeTool() => McpServerTool.Create(Organize, new McpServerToolCreateOptions
+    {
+        Name = "organize_usings_preview", Title = "Preview organize usings",
+        Description = "Remove compiler-reported unnecessary imports and sort simple file-level using directives. Load the project first. Inspect the returned edits before calling apply_change with the planId.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
+
+    private CallToolResult Signature(string file, string id, string parameter, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.ForQuery(session).Changes.Refactor("change_signature", file, parameter, id, 0, 0, cancellationToken));
+
+    private McpServerTool SignatureTool() => McpServerTool.Create(Signature, new McpServerToolCreateOptions
+    {
+        Name = "change_signature_preview", Title = "Preview change signature",
+        Description = "Add one optional parameter to an ordinary method by documentation id. Existing calls use the default value. Load the project first. Inspect the returned edits before calling apply_change with the planId.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
+
+    private CallToolResult Move(string file, string destination, string name, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.ForQuery(session).Changes.Refactor("move_type", file, destination, name, 0, 0, cancellationToken));
+
+    private McpServerTool MoveTool() => McpServerTool.Create(Move, new McpServerToolCreateOptions
+    {
+        Name = "move_type_preview", Title = "Preview move type",
+        Description = "Move a named top-level type between existing files of one project with the same namespace. Load the project first. Inspect the returned edits before calling apply_change with the planId.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
+
+    private CallToolResult Extract(string file, int startLine, int endLine, string name, string? session = null, CancellationToken cancellationToken = default) =>
+        Answer(() => _sessions.ForQuery(session).Changes.Refactor("extract_method", file, name, string.Empty, startLine, endLine, cancellationToken));
+
+    private McpServerTool ExtractTool() => McpServerTool.Create(Extract, new McpServerToolCreateOptions
+    {
+        Name = "extract_method_preview", Title = "Preview extract method",
+        Description = "Extract complete statements in a method block to a named local function. Lines are 1-based. Control transfers and escaping locals are unsupported. Load the project first. Inspect the returned edits before calling apply_change with the planId.",
+        ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true
+    });
 
     private McpServerTool RenameTool() => McpServerTool.Create(
         Rename,
