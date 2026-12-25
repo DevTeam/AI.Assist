@@ -38,6 +38,7 @@ public sealed class OrderManagementSessionTests
             }
             """;
         repo.Write("App/Service.cs", source);
+        var originalBytes = File.ReadAllBytes(repo.PathOf("App/Service.cs"));
         using var server = McpSession.Start(repo.Root, "--allow-writes");
         server.Request(1, "initialize", new
         {
@@ -71,11 +72,14 @@ public sealed class OrderManagementSessionTests
         File.ReadAllText(repo.PathOf("App/Service.cs")).ShouldContain("override int Calculate");
         Call("apply_change", new { planId = applied.GetProperty("undoPlanId").GetString() })
             .GetProperty("applied").GetBoolean().ShouldBeTrue();
-        File.ReadAllText(repo.PathOf("App/Service.cs")).ShouldBe(source);
+        File.ReadAllBytes(repo.PathOf("App/Service.cs")).ShouldBe(originalBytes);
 
         repo.Write("App/Probe.cs", "public class Probe { Missing field; }");
         Call("diagnostics", new { }).GetProperty("stale").GetBoolean().ShouldBeTrue();
         Call("session_load", new { });
-        Call("diagnostics", new { severity = "error" }).GetRawText().ShouldContain("CS0246");
+        var diagnostics = Call("diagnostics", new { severity = "error", includeGenerated = false });
+        diagnostics.GetProperty("countsById").GetProperty("CS0246").GetInt32().ShouldBeGreaterThan(0);
+        var check = Call("check_code", new { file = "App/Probe.cs", text = "public class Probe {}" });
+        check.GetProperty("resolved").GetRawText().ShouldContain("CS0246");
     }
 }

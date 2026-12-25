@@ -47,6 +47,8 @@ public sealed class DiagnosticsResult : IPagedResult, IAnswered
     /// <summary>How many of them are errors, over the whole set and not only over this page.</summary>
     public int Errors { get; set; }
 
+    public System.Collections.Generic.Dictionary<string, int> CountsById { get; set; } = new();
+
         public bool Truncated { get; set; }
 
     /// <summary>What cut the answer: the limit of records or the budget of characters.</summary>

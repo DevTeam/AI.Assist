@@ -187,10 +187,10 @@ public sealed class SymbolTools
         string? id = null,
         string? file = null,
         string? session = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, bool includeGenerated = true) =>
         Answer(() =>
             _sessions.ForQuery(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file,
-                cancellationToken));
+                cancellationToken, includeGenerated));
 
     /// <summary>What a change to one declaration reaches.</summary>
     public CallToolResult Impact(
@@ -275,7 +275,7 @@ public sealed class SymbolTools
             Description =
                 "Report the errors, warnings and infos the compiler finds in the projects this session loaded, "
                 + "each with its rule id, its file, its span and the text of its line, errors first. Pass a "
-                + "project name or assembly name to narrow the answer, or one of severity (error, warning, info), "
+                + "project name or assembly name to narrow the answer. The countsById summary covers all matches. Set includeGenerated=false to skip obj and generated files. Filter by severity (error, warning, info), "
                 + "id (an exact rule such as CS0103) and file (a path or the end of one) to narrow it further. "
                 + "Only the compiler runs: analyzers and "
                 + "source generators of the project do not, so a rule or a generated member they would add is "

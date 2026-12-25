@@ -95,6 +95,9 @@ public sealed class CheckResult : IAnswered
     /// </summary>
     public string Checked { get; set; } = string.Empty;
 
+    public DiagnosticItem[] Introduced { get; set; } = [];
+    public DiagnosticItem[] Resolved { get; set; } = [];
+
     public DiagnosticItem[] Diagnostics { get; set; } = Array.Empty<DiagnosticItem>();
 
     /// <summary>The number of problems in the whole answer, which is what a caller acts on.</summary>

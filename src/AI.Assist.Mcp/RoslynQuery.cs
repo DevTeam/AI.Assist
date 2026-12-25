@@ -247,6 +247,20 @@ public sealed class RoslynQuery : IRoslynQuery
 
                 result.Errors = errors;
                 result.Diagnostics = found.ToArray();
+                if (text != null)
+                {
+                    var previous = compilation.GetSemanticModel(tree).GetDiagnostics(cancellationToken: cancellationToken)
+                        .Where(d => d.Severity != DiagnosticSeverity.Hidden).Select(d => _symbols.ToItem(project, d)).ToList();
+                    var introduced = new List<DiagnosticItem>();
+                    foreach (var item in found)
+                    {
+                        var index = previous.FindIndex(old => old.Id == item.Id && old.Message == item.Message && old.Severity == item.Severity);
+                        if (index < 0) introduced.Add(item);
+                        else previous.RemoveAt(index);
+                    }
+                    result.Introduced = introduced.ToArray();
+                    result.Resolved = previous.ToArray();
+                }
                 result.Reason = text == null
                     ? "The answer describes the file as it is on disk. Only the compiler runs: an analyzer or a "
                       + "source generator of the project adds no diagnostic here."

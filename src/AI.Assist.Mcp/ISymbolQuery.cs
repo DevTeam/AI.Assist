@@ -195,7 +195,7 @@ public interface ISymbolQuery
         string? severity = null,
         string? id = null,
         string? file = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, bool includeGenerated = true);
 
     /// <summary>
     /// What a change to one declaration reaches: the projects that reference the one that declares it,

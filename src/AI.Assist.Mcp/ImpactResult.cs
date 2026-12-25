@@ -25,6 +25,9 @@ public sealed class ImpactEntry
     /// </summary>
     public bool IsTest { get; set; }
 
+    /// <summary>Test-project members referencing this contract or one of its implementations.</summary>
+    public string[] TestMembers { get; set; } = [];
+
     /// <summary>The places of this project that use the declaration.</summary>
     public int Uses { get; set; }
 

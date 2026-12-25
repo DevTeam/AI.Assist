@@ -1413,7 +1413,7 @@ public sealed class SymbolQuery : ISymbolQuery
         string? severity = null,
         string? id = null,
         string? file = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool includeGenerated = true)
     {
         var result = new DiagnosticsResult
         {
@@ -1470,6 +1470,9 @@ public sealed class SymbolQuery : ISymbolQuery
                 }
 
                 var item = ToItem(loaded, diagnostic);
+                if (!includeGenerated && (("/" + item.File).Contains("/obj/", StringComparison.OrdinalIgnoreCase)
+                    || item.File.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+                    || item.File.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))) continue;
                 if (!Selected(item, severity, id, file))
                 {
                     continue;
@@ -1493,6 +1496,7 @@ public sealed class SymbolQuery : ISymbolQuery
             return byFile != 0 ? byFile : string.CompareOrdinal(left.Span, right.Span);
         });
 
+        result.CountsById = found.GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.Count());
         result.Projects = names.ToArray();
         result.Count = found.Count;
         result.Errors = found.Count(item => item.Severity == "error");
@@ -1642,6 +1646,9 @@ public sealed class SymbolQuery : ISymbolQuery
                 AssemblyName = project.AssemblyName,
                 Via = ChainTo(projects, declaringAssembly, project.AssemblyName),
                 IsTest = IsTestProject(project),
+                TestMembers = IsTestProject(project)
+                    ? uses.Select(item => item.Id).Where(name => name.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray()
+                    : [],
                 Uses = uses.Count,
                 Files = files.ToArray()
             });

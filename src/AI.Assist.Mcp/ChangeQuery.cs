@@ -247,6 +247,30 @@ public sealed partial class ChangeQuery : IChangeQuery
                      + directiveText + newline;
         }
 
+        foreach (var project in _session.LoadedProjects)
+        {
+            var compilation = project.Compilation!;
+            var tree = compilation.SyntaxTrees.FirstOrDefault(t => _services.Paths.Canonicalize(t.FilePath) == PathOf(file));
+            if (tree == null) continue;
+            if (project.IsStale() || tree.GetText(cancellationToken).ToString() != text)
+            {
+                preview.Reason = "Project inputs changed. Call session_load before importing a namespace.";
+                return Finish(preview, _session.LoadedProjects);
+            }
+            var candidate = tree.WithChangedText(tree.GetText(cancellationToken).WithChanges(
+                new TextChange(new TextSpan(offset, 0), insert)));
+            var before = compilation.GetSemanticModel(tree).GetDiagnostics(cancellationToken: cancellationToken)
+                .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+                .Select(d => (d.Id, d.GetMessage())).ToList();
+            var after = compilation.ReplaceSyntaxTree(tree, candidate).GetSemanticModel(candidate);
+            foreach (var error in after.GetDiagnostics(cancellationToken: cancellationToken))
+            {
+                if (error.Severity != Microsoft.CodeAnalysis.DiagnosticSeverity.Error || before.Remove((error.Id, error.GetMessage()))) continue;
+                preview.Reason = "Import would introduce a compiler error: " + error;
+                return Finish(preview, _session.LoadedProjects);
+            }
+        }
+
         var edit = new PlannedEdit
         {
             File = preview.Id,
