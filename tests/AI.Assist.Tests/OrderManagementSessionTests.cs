@@ -1,0 +1,81 @@
+using System.Text.Json;
+using Shouldly;
+using Xunit;
+
+namespace AI.Assist.Tests;
+
+/// <summary>Regression of the OrderManagement workflow through the installed tool protocol.</summary>
+public sealed class OrderManagementSessionTests
+{
+    [Fact]
+    public void RenameAcrossProjectsAndDetectNewCompilerInputs()
+    {
+        using var repo = new TempRepo();
+        repo.Write("Orders.slnx", """<Solution><Project Path="Domain/Domain.csproj"/><Project Path="App/App.csproj"/></Solution>""");
+        repo.Write("Domain/Domain.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        repo.Write("Domain/Contracts.cs", """
+            public interface IDiscount { int Compute(); }
+            public class Policy : IDiscount { public virtual int Compute() => 1; }
+            public partial class Order { }
+            """);
+        repo.Write("Domain/Order.cs", "public partial class Order { public int Total { get; set; } }");
+        repo.Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Domain/Domain.csproj" /></ItemGroup>
+            </Project>
+            """);
+        const string source = """
+            public class Premium : Policy
+            {
+                public override int Compute() => 2;
+                public int Price() { var policy = new Premium(); return policy.Compute(); }
+                private int Unused() => 3;
+            }
+            """;
+        repo.Write("App/Service.cs", source);
+        using var server = McpSession.Start(repo.Root, "--allow-writes");
+        server.Request(1, "initialize", new
+        {
+            protocolVersion = "2025-06-18", capabilities = new { },
+            clientInfo = new { name = "order-management", version = "1" }
+        });
+        server.Notify("notifications/initialized");
+        var number = 1;
+        JsonElement Call(string name, object arguments)
+        {
+            var answer = server.Request(++number, "tools/call", new { name, arguments });
+            return answer.GetProperty("result").GetProperty("structuredContent");
+        }
+
+        var loaded = Call("session_load", new { project = "Orders.slnx" });
+        loaded.GetProperty("projects").GetArrayLength().ShouldBe(2);
+        var status = Call("session_status", new { });
+        status.GetProperty("projects").GetArrayLength().ShouldBe(2);
+        var order = Call("get_symbol", new { id = "T:Order" });
+        order.GetProperty("symbol").GetProperty("declarations").GetArrayLength().ShouldBe(2);
+        var unused = Call("find_unused_symbols", new { project = "App" });
+        unused.GetRawText().ShouldContain("Unused");
+        var overrides = Call("overrides", new { id = "M:Policy.Compute~System.Int32" });
+        overrides.GetRawText().ShouldContain("Premium.Compute");
+        var preview = Call("rename_preview", new { id = "M:IDiscount.Compute~System.Int32", newName = "Calculate" });
+        var plan = new { planId = preview.GetProperty("planId").GetString() };
+        preview.GetProperty("files").GetArrayLength().ShouldBe(2, preview.ToString());
+        Call("validate_change", plan).GetProperty("valid").GetBoolean().ShouldBeTrue();
+        var applied = Call("apply_change", plan);
+        applied.GetProperty("applied").GetBoolean().ShouldBeTrue(applied.ToString());
+        File.ReadAllText(repo.PathOf("App/Service.cs")).ShouldContain("override int Calculate");
+        Call("apply_change", new { planId = applied.GetProperty("undoPlanId").GetString() })
+            .GetProperty("applied").GetBoolean().ShouldBeTrue();
+        File.ReadAllText(repo.PathOf("App/Service.cs")).ShouldBe(source);
+
+        repo.Write("App/Probe.cs", "public class Probe { Missing field; }");
+        Call("diagnostics", new { }).GetProperty("stale").GetBoolean().ShouldBeTrue();
+        Call("session_load", new { });
+        Call("diagnostics", new { severity = "error" }).GetRawText().ShouldContain("CS0246");
+    }
+}
