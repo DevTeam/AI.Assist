@@ -73,6 +73,14 @@ public sealed class SessionStatusTool
             // higher tier when one is still missing.
             if (lease.Session.LoadedProjects.Count > 0)
             {
+                status.Projects = lease.Session.LoadedProjects.Select(project => new SessionProject
+                {
+                    Project = project.Project,
+                    Framework = project.TargetFramework,
+                    Files = project.Stamps.Keys.Count(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)),
+                    Declarations = project.Declarations,
+                    Role = project.Request?.Role ?? string.Empty
+                }).ToArray();
                 status.Tier = SessionTiers.Compilation;
                 status.Reason = status.Stale
                     ? "A source file changed after this compilation was built, so the answer describes the "

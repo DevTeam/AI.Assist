@@ -137,6 +137,54 @@ public sealed class LoadedProject
     /// files as they are is what lets an answer say that it may no longer describe the code.
     /// </summary>
     [JsonIgnore]
+    private HashSet<string>? _inputs;
+
+    internal void CaptureInputs()
+    {
+        _inputs = new HashSet<string>(Inputs(), StringComparer.Ordinal);
+        foreach (var path in _inputs)
+        {
+            if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && FileStamp.Of(path) is { } stamp)
+            {
+                Stamps[path] = stamp;
+            }
+        }
+    }
+
+    private IEnumerable<string> Inputs()
+    {
+        var directory = Path.GetDirectoryName(ProjectPath);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) yield break;
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            foreach (var path in Directory.EnumerateFileSystemEntries(current, "*", options))
+            {
+                if (Directory.Exists(path))
+                {
+                    if (Path.GetFileName(path) is not ("obj" or "bin" or ".git" or ".vs" or "node_modules"))
+                        pending.Push(path);
+                }
+                else if (Path.GetExtension(path).ToLowerInvariant() is ".cs" or ".csproj" or ".props" or ".targets" or ".slnx" or ".sln")
+                    yield return path;
+            }
+        }
+
+        var assets = Path.Combine(directory, "obj", "project.assets.json");
+        if (File.Exists(assets)) yield return assets;
+        for (var parent = Path.GetDirectoryName(directory); parent != null; parent = Path.GetDirectoryName(parent))
+        {
+            foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "global.json" })
+            {
+                var path = Path.Combine(parent, name);
+                if (File.Exists(path)) yield return path;
+            }
+        }
+    }
+
     public Dictionary<string, FileStamp> Stamps { get; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -145,6 +193,11 @@ public sealed class LoadedProject
     /// </summary>
     public bool IsStale()
     {
+        if (_inputs != null && !_inputs.SetEquals(Inputs()))
+        {
+            return true;
+        }
+
         foreach (var pair in Stamps)
         {
             var current = FileStamp.Of(pair.Key);

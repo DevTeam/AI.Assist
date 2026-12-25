@@ -1393,6 +1393,13 @@ public sealed class SymbolQuery : ISymbolQuery
                                  + "declarations and not their errors: call session_load first.");
         }
 
+        if (projects.Any(item => item.IsStale()))
+        {
+            result.Stale = true;
+            result.Generation = _session.Generation;
+            return Refuse(result, "Project inputs changed. Call session_load before requesting diagnostics.");
+        }
+
         var selected = new List<LoadedProject>();
         foreach (var loaded in projects)
         {

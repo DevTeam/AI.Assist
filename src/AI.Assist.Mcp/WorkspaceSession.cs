@@ -312,7 +312,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
         lock (_gate)
         {
             LoadedProject cached;
-            if (_loaded.TryGetValue(key, out cached!) && !cached.IsStale())
+            if (_loaded.TryGetValue(key, out cached!) && cached.Loaded && !cached.IsStale())
             {
                 return cached;
             }
@@ -404,6 +404,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             project.Compilation = compilation;
             project.Request = request;
             project.Declarations = CountDeclarations(compilation, cancellationToken);
+            project.CaptureInputs();
             project.Loaded = true;
 
             // The compilation is a statement about the files as they were at this moment. Recording

@@ -64,7 +64,7 @@ public sealed class SessionStatusReader : ISessionStatusReader
         if (projects.Count == 0)
         {
             status.Reason = manifest == null
-                ? "No map was found. Run a build to write obj/ai/, or dotnet ai-assist publish for the snapshot."
+                ? "No map was found. Call session_load for a trusted project, or build with AI.Assist indexing enabled."
                 : "The snapshot exists but the last build left no work directory, so the map of the current code is unknown.";
         }
 

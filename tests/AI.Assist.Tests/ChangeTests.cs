@@ -32,6 +32,22 @@ public class ChangeTests : IDisposable
     private readonly List<string> _roots = new();
 
     [Fact]
+    public void ReloadDetectsNewSourcesWithoutTouchingExistingFiles()
+    {
+        var root = Directory("Fresh", Source);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None);
+        var before = session.Generation;
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        File.WriteAllText(Path.Combine(root, "Added.cs"), "class Added { Missing value; }");
+        symbols.Diagnostics(null, 20).Stale.ShouldBeTrue();
+        session.Load("Fresh", CancellationToken.None);
+        session.Generation.ShouldBeGreaterThan(before);
+        session.LoadedProjects.Single().Compilation!.GetTypeByMetadataName("Added").ShouldNotBeNull();
+    }
+
+    [Fact]
     public void ShouldPreviewEveryWrittenFormOfTheName()
     {
         var (changes, _) = Loaded();
