@@ -196,88 +196,73 @@ public sealed class WorkspaceSession : IWorkspaceSession
         return result;
     }
 
-    public SessionLoadResult Refresh(IReadOnlyList<string> files, CancellationToken cancellationToken)
+    // Refresh known documents and their consumers without executing project targets.
+    // Changes to the input set or build settings require an explicitly approved session_load.
+    public void RefreshSources()
     {
-        var result = new SessionLoadResult { Root = Root };
-        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in files)
-        {
-            changed.Add(_services.Paths.Canonicalize(Path.Combine(Root, file.Replace('/', Path.DirectorySeparatorChar))));
-        }
-
-        // The projects to reload are the ones whose compilation holds a changed file, and their
-        // dependants: a project that references one of them compiled against the code before the write.
-        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var loaded = new List<LoadedProject>();
         lock (_gate)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var project in _loaded.Values)
+            var projects = LoadedProjects;
+            var replacements = new Dictionary<Compilation, Compilation>();
+            var updated = new List<LoadedProject>();
+            var pending = new List<LoadedProject>(projects);
+            while (pending.Count > 0)
             {
-                if (!project.Loaded || project.Request == null || !seen.Add(project.ProjectPath))
+                var project = pending.FirstOrDefault(p => !p.Compilation!.References.OfType<CompilationReference>()
+                    .Any(r => pending.Any(candidate => candidate.Compilation == r.Compilation)));
+                if (project == null) return;
+                pending.Remove(project);
+                var original = project.Compilation!;
+                var compilation = original;
+                var stamps = new Dictionary<string, FileStamp>(project.Stamps, project.Stamps.Comparer);
+                foreach (var tree in original.SyntaxTrees)
                 {
-                    continue;
+                    if (!stamps.TryGetValue(tree.FilePath, out var old)) continue;
+                    var current = FileStamp.Of(tree.FilePath);
+                    if (current == null || current.Value.Equals(old)) continue;
+                    var text = Microsoft.CodeAnalysis.Text.SourceText.From(File.ReadAllText(tree.FilePath), tree.Encoding);
+                    if (!current.Equals(FileStamp.Of(tree.FilePath))) return;
+                    compilation = compilation.ReplaceSyntaxTree(tree, tree.WithChangedText(text));
+                    stamps[tree.FilePath] = current.Value;
                 }
-
-                loaded.Add(project);
-                foreach (var source in project.Request.SourceFiles)
+                foreach (var reference in original.References.OfType<CompilationReference>())
                 {
-                    if (changed.Contains(_services.Paths.Canonicalize(source)))
-                    {
-                        targets.Add(_services.Paths.Canonicalize(project.ProjectPath));
-                        break;
-                    }
+                    if (replacements.TryGetValue(reference.Compilation, out var replacement))
+                        compilation = compilation.ReplaceReference(reference, replacement.ToMetadataReference(
+                            reference.Properties.Aliases, reference.Properties.EmbedInteropTypes));
                 }
+                if (original == compilation) continue;
+                if (project.InventoryChanged) return;
+                replacements.Add(original, compilation);
+                var copy = new LoadedProject
+                {
+                    ProjectPath = project.ProjectPath, Project = project.Project, AssemblyName = project.AssemblyName,
+                    TargetFramework = project.TargetFramework, Compilation = compilation, Request = project.Request,
+                    Loaded = true, Declarations = CountDeclarations(compilation, CancellationToken.None)
+                };
+                copy.ProjectReferencePaths.AddRange(project.ProjectReferencePaths);
+                copy.CaptureInputs();
+                foreach (var pair in stamps) copy.Stamps[pair.Key] = pair.Value;
+                updated.Add(copy);
+            }
+            foreach (var project in updated)
+            {
+                project.Generation = ++_generation;
+                _loaded[_services.Paths.Canonicalize(project.ProjectPath)] = project;
+                if (project.AssemblyName.Length > 0) _loaded[project.AssemblyName] = project;
             }
         }
+    }
 
-        // A project two steps away holds a reference to a compilation that was built before the write,
-        // so the dependants are followed until nothing new is reached. Without this a reload would leave
-        // every caller of the changed project describing the code as it was.
-        var grew = true;
-        while (grew)
-        {
-            grew = false;
-            foreach (var project in loaded)
-            {
-                var key = _services.Paths.Canonicalize(project.ProjectPath);
-                if (targets.Contains(key))
-                {
-                    continue;
-                }
-
-                foreach (var reference in project.ProjectReferencePaths)
-                {
-                    if (targets.Contains(reference))
-                    {
-                        targets.Add(key);
-                        grew = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (targets.Count == 0)
-        {
-            result.Tier = SessionTiers.Compilation;
-            result.Reason = "No loaded project compiles the file that changed, so nothing was reloaded.";
-            return Stamped(result);
-        }
-
-        Invalidate(targets);
-        foreach (var target in targets)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            result.Projects.Add(LoadProject(target, cancellationToken));
-        }
-
-        result.Tier = result.Projects.Any(item => item.Loaded) ? SessionTiers.Compilation : SessionTiers.Map;
-        if (result.Tier == SessionTiers.Map)
-        {
-            result.Reason = result.Projects.Count > 0 ? result.Projects[0].Error : string.Empty;
-        }
-
+    public SessionLoadResult Refresh(IReadOnlyList<string> files, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var generation = Generation;
+        RefreshSources();
+        var result = new SessionLoadResult { Root = Root, Tier = SessionTiers.Compilation };
+        result.Projects.AddRange(LoadedProjects.Where(project => project.Generation > generation));
+        if (result.Projects.Count == 0)
+            result.Reason = "No loaded source was refreshed. Call session_load to check project inputs.";
         return Stamped(result);
     }
 

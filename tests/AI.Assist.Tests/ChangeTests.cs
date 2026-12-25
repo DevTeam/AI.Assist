@@ -63,6 +63,11 @@ public class ChangeTests : IDisposable
         var services = new TestServices();
         var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
         session.Load("Fresh", CancellationToken.None);
+        var generation = session.Generation;
+        File.AppendAllText(Path.Combine(root, "Hello.cs"), "\nclass ExistingFileAddition {}");
+        session.RefreshSources();
+        session.Generation.ShouldBeGreaterThan(generation);
+        session.LoadedProjects.Single().Compilation!.GetTypeByMetadataName("ExistingFileAddition").ShouldNotBeNull();
         var before = session.Generation;
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
         File.WriteAllText(Path.Combine(root, "Added.cs"), "class Added { Missing value; }");

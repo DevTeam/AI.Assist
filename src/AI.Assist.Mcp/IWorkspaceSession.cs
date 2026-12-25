@@ -26,6 +26,8 @@ public interface IWorkspaceSession
     /// Loads the compilation of one project, or of every project the directory holds when the name is
     /// empty, and reports how many declarations each of them binds.
     /// </summary>
+    void RefreshSources();
+
     SessionLoadResult Load(string? project, System.Threading.CancellationToken cancellationToken, bool forceReload = false);
 
     /// <summary>
@@ -136,7 +138,6 @@ public sealed class LoadedProject
     /// time. A compilation is a statement about the files as they were, and comparing these with the
     /// files as they are is what lets an answer say that it may no longer describe the code.
     /// </summary>
-    [JsonIgnore]
     private HashSet<string>? _inputs;
 
     internal void CaptureInputs()
@@ -185,15 +186,18 @@ public sealed class LoadedProject
         }
     }
 
+    [JsonIgnore]
     public Dictionary<string, FileStamp> Stamps { get; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when a source file changed after this compilation was built. A deleted file is a change as
     /// well: the compilation still holds it, and the code in front of the person does not.
     /// </summary>
+    internal bool InventoryChanged => _inputs != null && !_inputs.SetEquals(Inputs());
+
     public bool IsStale()
     {
-        if (_inputs != null && !_inputs.SetEquals(Inputs()))
+        if (InventoryChanged)
         {
             return true;
         }

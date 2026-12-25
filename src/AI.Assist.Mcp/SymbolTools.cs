@@ -155,7 +155,7 @@ public sealed class SymbolTools
         bool inDocumentation = false,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Symbols.Find(query, Limit(limit), cursor, inDocumentation,
+            _sessions.ForQuery(session).Symbols.Find(query, Limit(limit), cursor, inDocumentation,
                 cancellationToken));
 
     private McpServerTool HierarchyTool() => McpServerTool.Create(
@@ -189,7 +189,7 @@ public sealed class SymbolTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file,
+            _sessions.ForQuery(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file,
                 cancellationToken));
 
     /// <summary>What a change to one declaration reaches.</summary>
@@ -199,7 +199,7 @@ public sealed class SymbolTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.Get(session).Symbols.Impact(id, Limit(limit), cursor, cancellationToken));
+        Answer(() => _sessions.ForQuery(session).Symbols.Impact(id, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The declarations of one file, in the order they are written.</summary>
     public CallToolResult Outline(
@@ -209,13 +209,13 @@ public sealed class SymbolTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Symbols.Outline(file, Limit(limit), cursor, cancellationToken));
+            _sessions.ForQuery(session).Symbols.Outline(file, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The card of one declaration, with the provenance of the answer.</summary>
     public CallToolResult Get(string id, string? session = null, CancellationToken cancellationToken = default) =>
         // The card itself carries the tier and the reason of an unknown id: a server started with
         // --no-map-fallback refuses with tier refused, and throwing it away here would report map instead.
-        Answer(() => _sessions.Get(session).Symbols.Get(id, cancellationToken));
+        Answer(() => _sessions.ForQuery(session).Symbols.Get(id, cancellationToken));
 
     /// <summary>The declaration at a position of a file.</summary>
     public CallToolResult At(
@@ -224,7 +224,7 @@ public sealed class SymbolTools
         int column,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.Get(session).Symbols.At(file, line, column, cancellationToken));
+        Answer(() => _sessions.ForQuery(session).Symbols.At(file, line, column, cancellationToken));
 
     /// <summary>The uses of one declaration.</summary>
     public CallToolResult References(
@@ -234,7 +234,7 @@ public sealed class SymbolTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Symbols.References(id, Limit(limit), cursor, cancellationToken));
+            _sessions.ForQuery(session).Symbols.References(id, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The family of one type.</summary>
     public CallToolResult Hierarchy(
@@ -244,7 +244,7 @@ public sealed class SymbolTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Symbols.Hierarchy(id, Limit(limit), cursor, cancellationToken));
+            _sessions.ForQuery(session).Symbols.Hierarchy(id, Limit(limit), cursor, cancellationToken));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
 

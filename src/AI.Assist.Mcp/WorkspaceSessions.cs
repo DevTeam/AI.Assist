@@ -128,6 +128,13 @@ public interface IWorkspaceSessions
     /// </summary>
     SessionLease Get(string? id);
 
+    SessionLease ForQuery(string? id)
+    {
+        var lease = Get(id);
+        lease.Session.RefreshSources();
+        return lease;
+    }
+
     /// <summary>What the server can serve, with the state of every session it holds.</summary>
     SessionsResult Describe();
 }
