@@ -66,7 +66,7 @@ public interface IRoslynQuery
     /// <summary>
     /// The calls the body of one member makes, followed to <paramref name="depth"/> edges.
     /// </summary>
-    CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default);
+    CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default, string direction = "outgoing");
 
     /// <summary>
     /// What implements and what overrides one declaration, from the symbol table of the compilation.
@@ -1175,7 +1175,7 @@ public sealed class RoslynQuery : IRoslynQuery
         return false;
     }
 
-    public CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default)
+    public CallGraphResult CallGraph(string id, int depth, CancellationToken cancellationToken = default, string direction = "outgoing")
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = new CallGraphResult
@@ -1208,41 +1208,60 @@ public sealed class RoslynQuery : IRoslynQuery
 
         result.Signature = _services.SymbolFormat.Compact(target);
 
+        if (direction is not ("outgoing" or "incoming" or "both"))
+            return Explain(result, "Direction must be outgoing, incoming or both.", projects);
+
         var calls = new List<CallEntry>();
-        var seen = new HashSet<string>(StringComparer.Ordinal) { result.Id };
-        var frontier = new List<ISymbol> { target };
-        for (var level = 1; level <= result.Depth && frontier.Count > 0; level++)
+        if (direction != "incoming")
         {
-            var next = new List<ISymbol>();
-            foreach (var member in frontier)
+            var pending = new Queue<(ISymbol Member, int Depth)>();
+            var visited = new HashSet<string>(StringComparer.Ordinal) { result.Id };
+            pending.Enqueue((target, 0));
+            while (pending.TryDequeue(out var next))
             {
-                foreach (var call in CallsOf(member, projects))
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (var call in CallsOf(next.Member, projects))
                 {
-                    call.Entry.Depth = level;
+                    if (next.Depth == result.Depth) { result.Truncated = true; break; }
+                    call.Entry.Depth = next.Depth + 1;
                     calls.Add(call.Entry);
-                    if (call.Symbol != null && seen.Add(call.Entry.Callee))
-                    {
-                        next.Add(call.Symbol);
-                    }
+                    if (call.Symbol != null && visited.Add(call.Entry.Callee))
+                        pending.Enqueue((Resolve(call.Entry.Callee, projects) ?? call.Symbol, call.Entry.Depth));
                 }
             }
-
-            // The depth bound is a bound of the answer and not of the code: a member reached at the last
-            // level is not followed. The answer says that the walk stopped only when following it would
-            // have found something, so a call to a leaf at the last level is not called a truncation.
-            frontier = next;
         }
 
-        if (frontier.Count > 0)
+        if (direction != "outgoing")
         {
-            foreach (var member in frontier)
+            var incoming = new Dictionary<string, List<CallEntry>>(StringComparer.Ordinal);
+            foreach (var project in projects)
+            foreach (var member in TypesOf(project).SelectMany(type => type.GetMembers()).Distinct(SymbolEqualityComparer.Default))
             {
-                if (CallsOf(member, projects).Count > 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (member == null || member.IsImplicitlyDeclared) continue;
+                foreach (var call in CallsOf(member, projects))
                 {
-                    result.Truncated = true;
-                    break;
+                    if (!incoming.TryGetValue(call.Entry.Callee, out var edges))
+                        incoming[call.Entry.Callee] = edges = new List<CallEntry>();
+                    edges.Add(call.Entry);
                 }
             }
+
+            var pending = new Queue<(string Id, int Depth)>();
+            var visited = new HashSet<string>(StringComparer.Ordinal) { result.Id };
+            pending.Enqueue((result.Id, 0));
+            while (pending.TryDequeue(out var next))
+            {
+                if (!incoming.TryGetValue(next.Id, out var edges)) continue;
+                if (next.Depth == result.Depth) { result.Truncated = true; continue; }
+                foreach (var edge in edges)
+                {
+                    edge.Depth = next.Depth + 1;
+                    calls.Add(edge);
+                    if (visited.Add(edge.Caller)) pending.Enqueue((edge.Caller, edge.Depth));
+                }
+            }
+            calls = calls.DistinctBy(edge => (edge.File, edge.Span, edge.Caller, edge.Callee)).ToList();
         }
 
         calls.Sort((left, right) =>
@@ -1299,17 +1318,21 @@ public sealed class RoslynQuery : IRoslynQuery
         var seen = new HashSet<(string Id, string Relation)>();
         foreach (var project in projects)
         {
+            // Bind in the consumer compilation. Its referenced assembly symbols need not
+            // be reference-equal to the symbols from the producer compilation.
+            var local = DocumentationCommentId.GetFirstSymbolForDeclarationId(result.Id, project.Compilation!);
+            if (local == null || local.ContainingAssembly?.Name != target.ContainingAssembly?.Name) continue;
             foreach (var type in TypesOf(project))
             {
                 if (target is INamedTypeSymbol)
                 {
-                    AddType(entries, seen, type, target, project);
+                    AddType(entries, seen, type, local, project);
                 }
                 else
                 {
                     foreach (var member in type.GetMembers())
                     {
-                        AddMember(entries, seen, member, target, project);
+                        AddMember(entries, seen, member, local, project);
                     }
                 }
             }
@@ -1383,7 +1406,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 {
                     Caller = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
                     CallerSignature = _services.SymbolFormat.Compact(member),
-                    Callee = DocumentationCommentId.CreateDeclarationId(callee.OriginalDefinition) ?? string.Empty,
+                    Callee = DocumentationCommentId.CreateDeclarationId(((callee as IMethodSymbol)?.ReducedFrom ?? callee).OriginalDefinition) ?? string.Empty,
                     CalleeSignature = _services.SymbolFormat.Compact(callee),
                     IsLocal = callee.Locations.Any(location => location.IsInSource)
                 };
@@ -1462,7 +1485,7 @@ public sealed class RoslynQuery : IRoslynQuery
 
     /// <summary>True when two members are the same member of two compilations.</summary>
     private static bool IsSameMember(ISymbol candidate, ISymbol target) =>
-        candidate.Name == target.Name
+        (candidate.Name == target.Name || ExplicitImplementations(candidate).Any(m => m.Name == target.Name))
         && candidate.Kind == target.Kind
         && (candidate is not IMethodSymbol method || target is not IMethodSymbol other || method.Arity == other.Arity);
 

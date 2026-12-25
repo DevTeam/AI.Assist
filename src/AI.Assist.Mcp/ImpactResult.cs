@@ -17,7 +17,7 @@ public sealed class ImpactEntry
     public string[] Via { get; set; } = Array.Empty<string>();
 
     /// <summary>True when this project uses the declaration itself rather than through another one.</summary>
-    public bool Direct => Via.Length == 1;
+    public bool Direct => Via.Length == 2;
 
     /// <summary>
     /// True when the project references a test framework. It is a statement about a reference, not

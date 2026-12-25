@@ -58,8 +58,8 @@ public sealed class SemanticTools
         string id,
         int depth = 2,
         string? session = null,
-        CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.Get(session).Semantic.CallGraph(id, depth, cancellationToken));
+        CancellationToken cancellationToken = default, string direction = "outgoing") =>
+        Answer(() => _sessions.Get(session).Semantic.CallGraph(id, depth, cancellationToken, direction));
 
     /// <summary>What implements and what overrides one declaration.</summary>
     public CallToolResult Overrides(string id, string? session = null, CancellationToken cancellationToken = default) =>
@@ -241,9 +241,9 @@ public sealed class SemanticTools
         new McpServerToolCreateOptions
         {
             Name = "call_graph",
-            Title = "What a member calls",
+            Title = "Calls to and from a member",
             Description =
-                "Report the calls the body of one member makes, by documentation id, followed to a depth of "
+                "Use direction outgoing (default), incoming for callers, or both. Follow a documentation id to a depth of "
                 + "edges: each call carries the member it is written in, the member it reaches with its "
                 + "signature, the file and span of the call, the depth it was reached at and whether the target "
                 + "belongs to this repository. find_references answers who names a declaration and this answers "

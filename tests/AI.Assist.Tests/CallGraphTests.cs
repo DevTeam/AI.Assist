@@ -106,6 +106,10 @@ public class CallGraphTests : IDisposable
             + "    }\n"
             + "}\n");
 
+        var incoming = semantic.CallGraph("M:Fresh.Chain.Third~System.Int32", 2, direction: "incoming");
+        incoming.Calls.Length.ShouldBe(2);
+        incoming.Calls[1].Caller.ShouldBe("M:Fresh.Chain.First~System.Int32");
+
         var one = semantic.CallGraph("M:Fresh.Chain.First~System.Int32", 1);
         var two = semantic.CallGraph("M:Fresh.Chain.First~System.Int32", 2);
 

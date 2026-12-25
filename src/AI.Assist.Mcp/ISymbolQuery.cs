@@ -41,6 +41,8 @@ public sealed class SymbolInfo
 
     /// <summary>Every place the declaration is written, for a partial type.</summary>
     public string[] Spans { get; set; } = Array.Empty<string>();
+
+    public List<DeclarationLocation> Declarations { get; } = new();
 }
 
 /// <summary>
@@ -244,3 +246,5 @@ public interface ISymbolQuery
     /// </summary>
     DiagnosticItem ToItem(LoadedProject project, Diagnostic diagnostic);
 }
+
+public sealed record DeclarationLocation(string File, string Span);

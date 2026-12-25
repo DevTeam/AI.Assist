@@ -742,6 +742,7 @@ public sealed class SymbolQuery : ISymbolQuery
     /// <summary>One declaration as a card, in the shape of the map.</summary>
     public SymbolInfo ToCard(ISymbol symbol, LoadedProject project, CancellationToken cancellationToken = default)
     {
+        if (symbol is IMethodSymbol { ReducedFrom: { } extension }) symbol = extension;
         var info = new SymbolInfo
         {
             Id = DocumentationCommentId.CreateDeclarationId(symbol.OriginalDefinition) ?? string.Empty,
@@ -768,6 +769,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 var file = _services.Paths.Relative(baseDirectory, lineSpan.Path);
                 var span = ToSpan(lineSpan);
                 spans.Add(span);
+                info.Declarations.Add(new DeclarationLocation(file, span));
                 if (info.File.Length == 0)
                 {
                     info.File = file;
@@ -789,6 +791,7 @@ public sealed class SymbolQuery : ISymbolQuery
                 var file = _services.Paths.Relative(baseDirectory, location.GetLineSpan().Path);
                 var span = ToSpan(location.GetLineSpan());
                 spans.Add(span);
+                info.Declarations.Add(new DeclarationLocation(file, span));
                 if (info.File.Length == 0)
                 {
                     info.File = file;
@@ -1109,7 +1112,7 @@ public sealed class SymbolQuery : ISymbolQuery
 
     private static bool IsSame(ISymbol candidate, ISymbol target)
     {
-        var left = candidate.OriginalDefinition;
+        var left = ((candidate as IMethodSymbol)?.ReducedFrom ?? candidate).OriginalDefinition;
         var right = target.OriginalDefinition;
         if (SymbolEqualityComparer.Default.Equals(left, right))
         {
@@ -1540,6 +1543,34 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
+        var related = new HashSet<string>(StringComparer.Ordinal) { id };
+        var declarations = new Dictionary<string, List<string>>();
+        if (id.StartsWith("M:", StringComparison.Ordinal) || id.StartsWith("P:", StringComparison.Ordinal)
+            || id.StartsWith("E:", StringComparison.Ordinal))
+        {
+            var semantic = new RoslynQuery(_services, _session, this, _budget, _models);
+            var queue = new Queue<string>();
+            queue.Enqueue(id);
+            while (queue.TryDequeue(out var current))
+            {
+                foreach (var entry in semantic.Overrides(current, cancellationToken).Entries)
+                {
+                    if (entry.Relation is not ("implements" or "implementsImplicitly" or "overrides")
+                        || !related.Add(entry.Id)) continue;
+                    queue.Enqueue(entry.Id);
+                    foreach (var owner in projects)
+                    {
+                        if (owner.Compilation == null) continue;
+                        var declared = DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, owner.Compilation);
+                        if (!SymbolEqualityComparer.Default.Equals(declared?.ContainingAssembly, owner.Compilation.Assembly)) continue;
+                        if (!declarations.TryGetValue(owner.Project, out var locations))
+                            declarations[owner.Project] = locations = new List<string>();
+                        locations.Add(entry.File);
+                    }
+                }
+            }
+        }
+
         var searched = new List<string>();
         var entries = new List<ImpactEntry>();
         foreach (var project in projects)
@@ -1551,7 +1582,9 @@ public sealed class SymbolQuery : ISymbolQuery
                 continue;
             }
 
-            var uses = CollectIn(project, id);
+            var uses = related.SelectMany(symbol => CollectIn(project, symbol)).DistinctBy(Key).ToList();
+            if (declarations.TryGetValue(project.Project, out var locations))
+                uses.AddRange(locations.Select(path => new ReferenceLocation { File = path }));
             if (uses.Count == 0)
             {
                 continue;
@@ -1590,7 +1623,7 @@ public sealed class SymbolQuery : ISymbolQuery
         result.Searched = searched.ToArray();
         result.Count = entries.Count;
         result.Tests = entries.Count(entry => entry.IsTest);
-        result.Reason = "Only the projects this session loaded, and only their textual uses: a project that binds the "
+        result.Reason = "Only the projects this session loaded, including overrides and implementations: a project that binds the "
                         + "declaration through reflection, and a project whose compilation is not loaded, are not part of "
                         + "this answer.";
 
