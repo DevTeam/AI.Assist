@@ -65,6 +65,7 @@ public sealed class SessionStatusTool
             // The status reads files only, yet it is still an answer of this session: it names the
             // generation of the code the session holds and whether that code moved on since it was
             // compiled, exactly as every other answer does.
+            status.DiscoveredProjects = lease.Session.Projects.ToArray();
             status.Generation = lease.Session.Generation;
             status.Stale = lease.Session.LoadedProjects.Any(project => project.IsStale());
 
@@ -77,6 +78,7 @@ public sealed class SessionStatusTool
                 {
                     Project = project.Project,
                     Framework = project.TargetFramework,
+                    References = project.ProjectReferencePaths.ToArray(),
                     Files = project.Stamps.Keys.Count(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)),
                     Declarations = project.Declarations,
                     Role = project.Request?.Role ?? string.Empty

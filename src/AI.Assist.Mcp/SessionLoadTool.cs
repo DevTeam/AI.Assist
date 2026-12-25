@@ -40,7 +40,7 @@ public sealed class SessionLoadTool
                 "Build the compilation of one project of this session, or of every project when no name is "
                 + "given, and report how many declarations each of them binds. This is the expensive call: it "
                 + "asks the installed SDK how the project is compiled, which takes seconds per project. A "
-                + "project already loaded is answered from memory and costs nothing. The answer names the tier "
+                + "cached project is reused unless inputs changed or forceReload is true. Pass a relative .sln or .slnx path to select a solution. The answer names the tier "
                 + "it reached and, when a project did not load, the reason a caller can act on. It writes no "
                 + "file of the repository. The parameter session names the directory to load: pass the id "
                 + "sessions_list reports, or omit it when the server serves one directory.",
@@ -54,11 +54,11 @@ public sealed class SessionLoadTool
     public CallToolResult Load(
         string? project = null,
         string? session = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool forceReload = false)
     {
         try
         {
-            var result = _sessions.Get(session).Session.Load(project, cancellationToken);
+            var result = _sessions.Get(session).Session.Load(project, cancellationToken, forceReload);
             var structured = JsonSerializer.SerializeToElement(result, Json);
             return new CallToolResult
             {

@@ -26,7 +26,7 @@ public interface IWorkspaceSession
     /// Loads the compilation of one project, or of every project the directory holds when the name is
     /// empty, and reports how many declarations each of them binds.
     /// </summary>
-    SessionLoadResult Load(string? project, System.Threading.CancellationToken cancellationToken);
+    SessionLoadResult Load(string? project, System.Threading.CancellationToken cancellationToken, bool forceReload = false);
 
     /// <summary>
     /// Reloads every project whose compilation holds one of the given files, and returns what the

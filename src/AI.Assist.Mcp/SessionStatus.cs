@@ -31,6 +31,8 @@ public sealed class SessionStatus
     /// </summary>
     public bool Stale { get; set; }
 
+    public string[] DiscoveredProjects { get; set; } = [];
+
     public SessionProject[] Projects { get; set; } = [];
 
     /// <summary>The published snapshot, or <c>null</c> when <c>.ai/</c> holds none.</summary>
@@ -46,6 +48,8 @@ public sealed class SessionProject
     public string Framework { get; set; } = string.Empty;
 
     public string Role { get; set; } = string.Empty;
+
+    public string[] References { get; set; } = [];
 
     public int Files { get; set; }
 

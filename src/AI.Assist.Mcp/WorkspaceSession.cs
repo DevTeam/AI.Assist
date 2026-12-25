@@ -112,7 +112,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
         }
     }
 
-    public SessionLoadResult Load(string? project, CancellationToken cancellationToken)
+    public SessionLoadResult Load(string? project, CancellationToken cancellationToken, bool forceReload = false)
     {
         var result = new SessionLoadResult { Root = Root };
         lock (_gate)
@@ -129,6 +129,22 @@ public sealed class WorkspaceSession : IWorkspaceSession
             return Stamped(result);
         }
 
+        var invalid = LoadedProjects.Where(item => item.IsStale() || forceReload && targets.Contains(item.ProjectPath, StringComparer.OrdinalIgnoreCase))
+            .Select(item => item.ProjectPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (invalid.Count > 0)
+        {
+            var cached = LoadedProjects;
+            int previous;
+            do
+            {
+                previous = invalid.Count;
+                foreach (var item in cached)
+                    if (item.ProjectReferencePaths.Any(path => invalid.Contains(Path.GetFullPath(path)))) invalid.Add(item.ProjectPath);
+            } while (invalid.Count > previous);
+            foreach (var item in invalid)
+                if (Projects.Contains(item) && !targets.Contains(item)) targets.Add(item);
+            Invalidate(invalid);
+        }
         foreach (var target in targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -249,6 +265,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             return Stamped(result);
         }
 
+        Invalidate(targets);
         foreach (var target in targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -277,6 +294,23 @@ public sealed class WorkspaceSession : IWorkspaceSession
         }
 
         var name = project.Trim();
+        if (Path.GetExtension(name).ToLowerInvariant() is ".sln" or ".slnx")
+        {
+            var solution = Path.GetFullPath(name, Root);
+            var relative = Path.GetRelativePath(Root, solution);
+            if (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal) || !File.Exists(solution))
+                return new List<string>();
+            for (var path = solution; path != null && path != Root; path = Path.GetDirectoryName(path))
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return new List<string>();
+            var entries = name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
+                ? System.Xml.Linq.XDocument.Load(solution).Descendants("Project").Select(item => (string?)item.Attribute("Path"))
+                : File.ReadLines(solution).Where(line => line.StartsWith("Project(", StringComparison.Ordinal))
+                    .Select(line => line.Split('"').ElementAtOrDefault(5));
+            var paths = entries.OfType<string>().Where(item => item.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                .Select(item => _services.Paths.Canonicalize(Path.GetFullPath(item.Replace((char)92, '/'), Path.GetDirectoryName(solution)!)))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return all.Where(path => paths.Contains(_services.Paths.Canonicalize(path))).ToList();
+        }
         var matches = new List<string>();
         foreach (var path in all)
         {
@@ -303,6 +337,15 @@ public sealed class WorkspaceSession : IWorkspaceSession
         }
 
         return matches;
+    }
+
+    private void Invalidate(HashSet<string> targets)
+    {
+        lock (_gate)
+        {
+            foreach (var key in _loaded.Where(pair => targets.Contains(pair.Value.ProjectPath) || targets.Contains(_services.Paths.Canonicalize(pair.Value.ProjectPath))).Select(pair => pair.Key).ToArray())
+                _loaded.Remove(key);
+        }
     }
 
     private LoadedProject LoadProject(string projectPath, CancellationToken cancellationToken)
@@ -559,7 +602,7 @@ public sealed class WorkspaceSession : IWorkspaceSession
             return result;
         }
 
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System };
         foreach (var path in Directory.EnumerateFiles(Root, "*.csproj", options))
         {
             if (IsIgnored(path))
