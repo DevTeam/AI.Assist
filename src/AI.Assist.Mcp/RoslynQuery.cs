@@ -305,7 +305,8 @@ public sealed class RoslynQuery : IRoslynQuery
 
         // A caret on the name of a method asks about the call: the name alone is a method group, which has
         // no type of its own, while the call has the type a reader is after.
-        var expression = Value(node);
+        var expression = node.FirstAncestorOrSelf<VariableDeclaratorSyntax>() is { } variable
+            && variable.Identifier.Span.Contains(node.SpanStart) ? variable.Initializer?.Value : Value(node);
         if (expression == null)
         {
             result.Expression = node.ToString();
@@ -499,7 +500,13 @@ public sealed class RoslynQuery : IRoslynQuery
         // not the first statement of it.
         var span = TextSpan.FromBounds(text.Lines[startLine - 1].Start, text.Lines[endLine - 1].End);
         var root = model.SyntaxTree.GetRoot();
-        var region = Smallest(root, span);
+        SyntaxNode? region = Smallest(root, span);
+        if (region == null)
+        {
+            var expressions = root.DescendantNodes().OfType<ArrowExpressionClauseSyntax>()
+                .Where(arrow => arrow.Span.IntersectsWith(span)).Take(2).ToArray();
+            if (expressions.Length == 1) region = expressions[0].Expression;
+        }
         if (region == null)
         {
             result.Region = SpanOf(text.Lines[startLine - 1], text.Lines[endLine - 1]);
@@ -520,7 +527,8 @@ public sealed class RoslynQuery : IRoslynQuery
             }
         }
 
-        var flow = model.AnalyzeDataFlow(region);
+        var flow = region is ExpressionSyntax expression
+            ? model.AnalyzeDataFlow(expression) : model.AnalyzeDataFlow((StatementSyntax)region);
         if (flow == null || !flow.Succeeded)
         {
             result.Reason = "The compiler could not analyze the flow of this region, which happens when the code "
@@ -552,7 +560,13 @@ public sealed class RoslynQuery : IRoslynQuery
 
         // Reachability is a property of the control flow and not of the data flow, so it is asked of the
         // analysis that owns it instead of inferred from the returned values.
-        var control = model.AnalyzeControlFlow(region);
+        if (region is ExpressionSyntax body)
+        {
+            result.Throws = body is ThrowExpressionSyntax;
+            result.ReturnsOnAllPaths = !result.Throws;
+            return Mark(projects, result);
+        }
+        var control = model.AnalyzeControlFlow((StatementSyntax)region);
         result.ReturnsOnAllPaths = control is { Succeeded: true, EndPointIsReachable: false };
         result.Unreachable = control is { Succeeded: true, StartPointIsReachable: false };
         result.Throws = region.DescendantNodes().OfType<ThrowStatementSyntax>().Any();

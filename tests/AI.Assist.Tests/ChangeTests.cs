@@ -45,6 +45,10 @@ public class ChangeTests : IDisposable
         session.Load("Fresh", CancellationToken.None);
         var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
         var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+        var local = symbols.At("Hello.cs", 4, 36).Symbol.ShouldNotBeNull();
+        local.Name.ShouldBe("x");
+        var localRename = changes.Rename(local.Id, "instance");
+        localRename.Count.ShouldBe(2, localRename.Reason);
         var contract = changes.Rename("M:I.Run", "Execute");
         contract.Count.ShouldBe(4, contract.Reason);
         var type = changes.Rename("T:D", "Derived");

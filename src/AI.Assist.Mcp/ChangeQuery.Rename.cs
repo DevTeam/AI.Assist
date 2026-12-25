@@ -14,7 +14,7 @@ public sealed partial class ChangeQuery
     // Reuse the design-time inputs. Opening the solution through MSBuildWorkspace here
     // would run project code during a read-only preview.
     private async Task<string?> PreviewRenameAsync(
-        IReadOnlyList<LoadedProject> projects, ChangePlan plan, CancellationToken token)
+        IReadOnlyList<LoadedProject> projects, ChangePlan plan, SymbolInfo card, CancellationToken token)
     {
         using var workspace = new AdhocWorkspace();
         var solution = workspace.CurrentSolution;
@@ -51,6 +51,20 @@ public sealed partial class ChangeQuery
         foreach (var project in solution.Projects)
         {
             var compilation = (await project.GetCompilationAsync(token).ConfigureAwait(false))!;
+            if (plan.Id.StartsWith("local:", StringComparison.Ordinal))
+            {
+                if (project.Name != card.Project) continue;
+                var tree = compilation.SyntaxTrees.FirstOrDefault(t => _services.Paths.Relative(_session.Root, t.FilePath) == card.File);
+                if (tree == null) continue;
+                var point = card.Span.Split('-')[0].Split(':');
+                var offset = tree.GetText(token).Lines[int.Parse(point[0], System.Globalization.CultureInfo.InvariantCulture) - 1].Start
+                    + int.Parse(point[1], System.Globalization.CultureInfo.InvariantCulture) - 1;
+                var node = tree.GetRoot(token).FindToken(offset).Parent;
+                if (node != null) target = compilation.GetSemanticModel(tree).GetDeclaredSymbol(node, token);
+                if (target is not (ILocalSymbol or IParameterSymbol) || target.Name != card.Name)
+                    return "The local declaration changed. Call symbol_at again.";
+                break;
+            }
             var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(plan.Id, compilation);
             if (symbol == null || !SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly)) continue;
             if (target != null) return "The declaration is ambiguous across loaded projects.";

@@ -28,6 +28,7 @@ public sealed class SymbolQuery : ISymbolQuery
     private readonly IMapIndex _map;
     private readonly IResponseBudget _budget;
     private readonly ISemanticModels _models;
+    private readonly Dictionary<string, (int Generation, SymbolInfo Card)> _locals = new();
     private readonly object _gate = new();
     private readonly Dictionary<string, IndexResult> _indexes = new(StringComparer.OrdinalIgnoreCase);
 
@@ -116,6 +117,16 @@ public sealed class SymbolQuery : ISymbolQuery
         };
 
         var projects = _session.LoadedProjects;
+        if (id.StartsWith("local:", StringComparison.Ordinal))
+        {
+            lock (_gate)
+            {
+                if (_locals.TryGetValue(id, out var cached) && cached.Generation == _session.Generation)
+                    result.Symbol = cached.Card;
+                else result.Reason = "Unknown or expired local. Call symbol_at in the current session.";
+            }
+            return Mark(projects, result);
+        }
         foreach (var project in projects)
         {
             var index = IndexOf(project, cancellationToken);
@@ -129,6 +140,9 @@ public sealed class SymbolQuery : ISymbolQuery
                 if (string.Equals(symbol.Id, id, StringComparison.Ordinal))
                 {
                     result.Symbol = ToInfo(symbol);
+                    var declared = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, project.Compilation!);
+                    if (declared != null)
+                        result.Symbol.Declarations.AddRange(ToCard(declared, project, cancellationToken).Declarations);
                     return Mark(projects, result);
                 }
             }
@@ -375,9 +389,10 @@ public sealed class SymbolQuery : ISymbolQuery
                 }
 
                 var text = tree.GetText();
-                if (line > text.Lines.Count)
+                if (line > text.Lines.Count || column > text.Lines[line - 1].Span.Length + 1)
                 {
-                    continue;
+                    result.Reason = "Position outside the file. Lines and columns are 1-based.";
+                    return Mark(projects, result);
                 }
 
                 var position = text.Lines[line - 1].Start + Math.Min(column - 1, text.Lines[line - 1].Span.Length);
@@ -394,6 +409,26 @@ public sealed class SymbolQuery : ISymbolQuery
                             + ":" + column.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 result.Text = text.Lines[line - 1].ToString().Trim();
 
+                var bound = model.GetDeclaredSymbol(node, cancellationToken) ?? model.GetSymbolInfo(node, cancellationToken).Symbol;
+                if (bound is ILocalSymbol or IParameterSymbol && bound.Locations.FirstOrDefault() is { IsInSource: true } source)
+                {
+                    var location = source.GetLineSpan();
+                    var card = new SymbolInfo
+                    {
+                        Id = "local:" + Guid.NewGuid().ToString("N"), Name = bound.Name,
+                        Project = project.Project, Kind = bound.Kind.ToString(), Signature = bound.ToDisplayString(),
+                        File = _services.Paths.Relative(baseDirectory, location.Path), Span = ToSpan(location)
+                    };
+                    card.Declarations.Add(new DeclarationLocation(card.File, card.Span));
+                    lock (_gate)
+                    {
+                        if (_locals.Count >= 512) _locals.Remove(_locals.Keys.First());
+                        _locals[card.Id] = (_session.Generation, card);
+                    }
+                    result.Symbol = card;
+                    result.Enclosing = ToCard(bound.ContainingSymbol, project, cancellationToken);
+                    return Mark(projects, result);
+                }
                 var member = Declaration(node, model);
                 var enclosing = member == null ? null : Enclosing(member, model);
                 result.Symbol = member == null ? null : ToCard(member, project, cancellationToken);

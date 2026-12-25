@@ -95,7 +95,7 @@ public sealed partial class ChangeQuery : IChangeQuery
             New = preview.New
         };
 
-        var conflict = PreviewRenameAsync(projects, plan, cancellationToken).GetAwaiter().GetResult();
+        var conflict = PreviewRenameAsync(projects, plan, card.Symbol, cancellationToken).GetAwaiter().GetResult();
         if (conflict != null)
         {
             preview.Reason = conflict;
@@ -204,6 +204,13 @@ public sealed partial class ChangeQuery : IChangeQuery
         }
 
         var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
+        if (unit.Members.Count == 1 && unit.Members[0] is Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax scope
+            && scope.Name.ToString() == preview.New)
+        {
+            preview.NoChanges = true;
+            preview.Reason = "The file already declares this namespace.";
+            return Finish(preview, _session.LoadedProjects);
+        }
         foreach (var directive in unit.Usings)
         {
             if (string.Equals(directive.NamespaceOrType.ToString(), preview.New, StringComparison.Ordinal))

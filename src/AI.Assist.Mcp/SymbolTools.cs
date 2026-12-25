@@ -134,7 +134,7 @@ public sealed class SymbolTools
             Name = "symbol_at",
             Title = "Declaration at a position",
             Description =
-                "Describe the declaration at a file, line and column, all 1-based: the member under that "
+                "For locals and parameters use the returned session-scoped id with get_symbol or rename_preview. Use resolve_at for calls. Describe the declaration at a file, line and column, all 1-based: the member under that "
                 + "position and the member that contains it, each with its documentation id, its signature "
                 + "and its span. A caller that has a caret and no id starts here. The line and the column "
                 + "address the code as this session compiled it; when a file changed since then the answer "
