@@ -115,6 +115,10 @@ public sealed class WorkspaceSession : IWorkspaceSession
     public SessionLoadResult Load(string? project, CancellationToken cancellationToken)
     {
         var result = new SessionLoadResult { Root = Root };
+        lock (_gate)
+        {
+            _projects = null;
+        }
         var targets = Targets(project);
 
         if (targets.Count == 0)
@@ -400,7 +404,17 @@ public sealed class WorkspaceSession : IWorkspaceSession
         try
         {
             var compilation = _services.Compiler.Compile(request, cancellationToken);
-            compilation = WithProjectReferences(compilation, answer, cancellationToken);
+            var options = compilation.Options;
+            var diagnostics = options.SpecificDiagnosticOptions;
+            foreach (var code in answer.NoWarn.Split([';', ',', ' '], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var id = int.TryParse(code, out var number) ? "CS" + number.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) : code;
+                diagnostics = diagnostics.SetItem(id, ReportDiagnostic.Suppress);
+            }
+            options = options.WithSpecificDiagnosticOptions(diagnostics);
+            if (Enum.TryParse<NullableContextOptions>(answer.Nullable, true, out var nullable))
+                options = options.WithNullableContextOptions(nullable);
+            compilation = WithProjectReferences(compilation.WithOptions(options), answer, cancellationToken);
             project.Compilation = compilation;
             project.Request = request;
             project.Declarations = CountDeclarations(compilation, cancellationToken);

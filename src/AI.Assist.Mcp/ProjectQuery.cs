@@ -32,7 +32,7 @@ public sealed class ProjectQuery : IProjectQuery
     /// the reading of it cannot drift apart.
     /// </summary>
     private const string Properties =
-        "AssemblyName,TargetFramework,TargetFrameworks,LangVersion,OutputType,DefineConstants,"
+        "AssemblyName,TargetFramework,TargetFrameworks,LangVersion,OutputType,DefineConstants,NoWarn,Nullable,"
         + "MSBuildProjectName,MSBuildProjectDirectory,BaseIntermediateOutputPath,IntermediateOutputPath";
 
     private readonly IMsBuild _msBuild;
@@ -157,6 +157,8 @@ public sealed class ProjectQuery : IProjectQuery
         {
             result.AssemblyName = Value(properties, "AssemblyName");
             result.TargetFramework = Value(properties, "TargetFramework");
+            result.NoWarn = Value(properties, "NoWarn");
+            result.Nullable = Value(properties, "Nullable");
             result.LangVersion = Empty(Value(properties, "LangVersion"), "latest");
             result.OutputType = Empty(Value(properties, "OutputType"), "Library");
 

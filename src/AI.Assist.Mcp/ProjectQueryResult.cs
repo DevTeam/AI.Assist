@@ -9,6 +9,9 @@ namespace AI.Assist.Mcp;
 /// </summary>
 public sealed class ProjectQueryResult
 {
+    public string NoWarn { get; set; } = string.Empty;
+    public string Nullable { get; set; } = string.Empty;
+
     /// <summary>The assembly name, which is what a reference to this project is named by.</summary>
     public string AssemblyName { get; set; } = string.Empty;
 
