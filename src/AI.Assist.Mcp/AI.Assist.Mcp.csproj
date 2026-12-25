@@ -21,6 +21,7 @@
         package are not needed: a command line serves one stdio session, and the host of the tool is the
         composition of the tool itself.
         -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="$(AnalyzerRoslynPackageVersion)"/>
         <PackageReference Include="ModelContextProtocol.Core" Version="$(ModelContextProtocolPackageVersion)"/>
         <!--
         The generator composes this graph at compile time and ships no assembly of its own, so the

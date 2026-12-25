@@ -32,6 +32,27 @@ public class ChangeTests : IDisposable
     private readonly List<string> _roots = new();
 
     [Fact]
+    public void RenameFollowsContractsAndKeepsInferredTypes()
+    {
+        var root = Directory("Fresh", """
+            public interface I { void Run(); }
+            public class B : I { public virtual void Run() {} }
+            public class D : B { public override void Run() {} }
+            public class C { void Test() { var x = new D(); x.Run(); } }
+            """);
+        var services = new TestServices();
+        var session = new WorkspaceSession(root, services, new ProjectQuery(new MsBuild()));
+        session.Load("Fresh", CancellationToken.None);
+        var symbols = new SymbolQuery(services, session, new MapIndex(root, services));
+        var changes = new ChangeQuery(services, session, symbols, new ChangePlans());
+        var contract = changes.Rename("M:I.Run", "Execute");
+        contract.Count.ShouldBe(4, contract.Reason);
+        var type = changes.Rename("T:D", "Derived");
+        type.Count.ShouldBe(2, type.Reason);
+        type.Edits.ShouldAllBe(edit => edit.Before != "var");
+    }
+
+    [Fact]
     public void ReloadDetectsNewSourcesWithoutTouchingExistingFiles()
     {
         var root = Directory("Fresh", Source);

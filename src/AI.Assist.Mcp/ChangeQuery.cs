@@ -21,7 +21,7 @@ namespace AI.Assist.Mcp;
 /// write time, and every range still holds the text the plan predicted. If either fails nothing is
 /// written, because a half-applied plan leaves code that nobody previewed.
 /// </remarks>
-public sealed class ChangeQuery : IChangeQuery
+public sealed partial class ChangeQuery : IChangeQuery
 {
     private readonly IServices _services;
     private readonly IWorkspaceSession _session;
@@ -81,12 +81,9 @@ public sealed class ChangeQuery : IChangeQuery
             return Finish(preview, projects);
         }
 
-        var occurrences = _symbols.Names(preview.Id);
-        if (occurrences.Count == 0)
+        if (projects.Any(project => project.IsStale()))
         {
-            preview.NoChanges = true;
-            preview.Reason = "The name of " + preview.Id + " is written nowhere the session can see, so the plan "
-                             + "changes nothing.";
+            preview.Reason = "Project inputs changed. Call session_load before renaming.";
             return Finish(preview, projects);
         }
 
@@ -98,38 +95,11 @@ public sealed class ChangeQuery : IChangeQuery
             New = preview.New
         };
 
-        var edits = new List<PlannedEdit>();
-        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var occurrence in occurrences)
+        var conflict = PreviewRenameAsync(projects, plan, cancellationToken).GetAwaiter().GetResult();
+        if (conflict != null)
         {
-            if (!texts.TryGetValue(occurrence.File, out var text))
-            {
-                text = Read(occurrence.File);
-                if (text == null)
-                {
-                    continue;
-                }
-
-                texts[occurrence.File] = text;
-            }
-
-            if (occurrence.Start + occurrence.Length > text.Length)
-            {
-                continue;
-            }
-
-            var edit = new PlannedEdit
-            {
-                File = occurrence.File,
-                Start = occurrence.Start,
-                Length = occurrence.Length,
-                Before = text.Substring(occurrence.Start, occurrence.Length),
-                After = preview.New,
-                Span = SpanOf(text, occurrence.Start, occurrence.Length)
-            };
-
-            plan.Edits.Add(edit);
-            edits.Add(edit);
+            preview.Reason = conflict;
+            return Finish(preview, projects);
         }
 
         if (plan.Edits.Count == 0)
@@ -144,7 +114,7 @@ public sealed class ChangeQuery : IChangeQuery
         _plans.Add(plan);
 
         preview.PlanId = plan.PlanId;
-        preview.Edits = edits.ToArray();
+        preview.Edits = plan.Edits.ToArray();
         preview.Files = Files(plan);
         preview.Reason = "A preview writes no file. Pass this planId to apply_change to write these edits. A rename of "
                          + "a public declaration also changes what other projects see: check impact before applying.";
