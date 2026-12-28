@@ -318,17 +318,19 @@ public sealed partial class ChangeQuery : IChangeQuery
         var plan = _plans.Find(applied.PlanId);
         if (plan == null)
         {
-            if (_plans.Used(planId))
+            applied.NextAction = "preview_again";
+            applied.Code = _plans.Used(planId) ? "plan_applied" : _plans.Evicted(planId) ? "plan_evicted" : "plan_unknown";
+            applied.Reason = applied.Code switch
             {
-                applied.Reason = "No plan remains. This plan was already applied.";
-                return Finish(applied, _session.LoadedProjects);
-            }
-            applied.Reason = "No plan with the id '" + applied.PlanId + "' is held by this session. A plan is made by "
-                             + "rename_preview, format_preview or add_using_preview, and a session keeps only the most "
-                             + "recent ones.";
+                "plan_applied" => "No plan remains. This plan was already applied.",
+                "plan_evicted" => "The plan was evicted after newer previews. Preview again.",
+                _ => "No plan with this id is held by this session. Preview the change first."
+            };
             return Finish(applied, _session.LoadedProjects);
         }
 
+        applied.Code = "plan_stale";
+        applied.NextAction = "preview_again";
         // Every file is read and checked before any of them is written.
         var contents = new Dictionary<string, string>(StringComparer.Ordinal);
         var edits = new Dictionary<string, List<PlannedEdit>>(StringComparer.Ordinal);
@@ -377,6 +379,7 @@ public sealed partial class ChangeQuery : IChangeQuery
             return Finish(applied, _session.LoadedProjects);
         }
 
+        applied.Code = applied.NextAction = string.Empty;
         applied.Valid = true;
         if (!write)
         {
@@ -513,6 +516,7 @@ public sealed partial class ChangeQuery : IChangeQuery
             new ChangeApplied
             {
                 Root = _session.Root,
+                Code = "write_denied", NextAction = "check_permissions",
                 PlanId = planId,
                 Reason = reason
             },

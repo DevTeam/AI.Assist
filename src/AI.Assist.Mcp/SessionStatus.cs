@@ -31,6 +31,9 @@ public sealed class SessionStatus
     /// </summary>
     public bool Stale { get; set; }
 
+    public string Code { get; set; } = "compilation_not_loaded";
+    public string NextAction { get; set; } = "session_load";
+
     public string[] DiscoveredProjects { get; set; } = [];
 
     public SessionProject[] Projects { get; set; } = [];
@@ -42,6 +45,8 @@ public sealed class SessionStatus
 /// <summary>One map the last build of the repository wrote.</summary>
 public sealed class SessionProject
 {
+    public int Generation { get; set; }
+
     public string Project { get; set; } = string.Empty;
 
     /// <summary>The target framework, or an empty string for a project that names one framework.</summary>

@@ -62,6 +62,7 @@ public interface IChangePlans
     ChangePlan? Find(string planId);
 
     bool Used(string planId);
+    bool Evicted(string planId);
 
     /// <summary>
     /// Drops a plan that was applied, so a second call with the same id cannot write the same edits
@@ -102,6 +103,8 @@ public sealed class ChangePlans : IChangePlans
             _plans.Add(plan);
             if (_plans.Count > Capacity)
             {
+                _evicted.Enqueue(_plans[0].PlanId);
+                if (_evicted.Count > Capacity) _evicted.Dequeue();
                 _plans.RemoveAt(0);
             }
         }
@@ -126,6 +129,13 @@ public sealed class ChangePlans : IChangePlans
         }
 
         return null;
+    }
+
+    private readonly Queue<string> _evicted = new();
+
+    public bool Evicted(string planId)
+    {
+        lock (_gate) return _evicted.Contains(planId);
     }
 
     private readonly Queue<string> _used = new();

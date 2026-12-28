@@ -232,7 +232,8 @@ public sealed class WorkspaceSession : IWorkspaceSession
                             reference.Properties.Aliases, reference.Properties.EmbedInteropTypes));
                 }
                 if (original == compilation) continue;
-                if (project.InventoryChanged) return;
+                if (project.InventoryChanged || project.Stamps.Any(pair => !pair.Key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    && !pair.Value.Equals(FileStamp.Of(pair.Key)))) return;
                 replacements.Add(original, compilation);
                 var copy = new LoadedProject
                 {
@@ -245,9 +246,10 @@ public sealed class WorkspaceSession : IWorkspaceSession
                 foreach (var pair in stamps) copy.Stamps[pair.Key] = pair.Value;
                 updated.Add(copy);
             }
+            if (updated.Count > 0) _generation++;
             foreach (var project in updated)
             {
-                project.Generation = ++_generation;
+                project.Generation = _generation;
                 _loaded[_services.Paths.Canonicalize(project.ProjectPath)] = project;
                 if (project.AssemblyName.Length > 0) _loaded[project.AssemblyName] = project;
             }

@@ -59,7 +59,7 @@ public sealed class SessionStatusTool
     public CallToolResult Status(string? session = null) =>
         Answer(() =>
         {
-            var lease = _sessions.Get(session);
+            var lease = _sessions.ForQuery(session);
             var status = _status.Read(lease.Root);
 
             // The status reads files only, yet it is still an answer of this session: it names the
@@ -76,7 +76,7 @@ public sealed class SessionStatusTool
             {
                 status.Projects = lease.Session.LoadedProjects.Select(project => new SessionProject
                 {
-                    Project = project.Project,
+                    Project = project.Project, Generation = project.Generation,
                     Framework = project.TargetFramework,
                     References = project.ProjectReferencePaths.ToArray(),
                     Files = project.Stamps.Keys.Count(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)),
@@ -84,9 +84,10 @@ public sealed class SessionStatusTool
                     Role = project.Request?.Role ?? string.Empty
                 }).ToArray();
                 status.Tier = SessionTiers.Compilation;
+                status.Code = lease.Session.LoadedProjects.Select(p => p.ChangeCode()).FirstOrDefault(code => code.Length > 0) ?? string.Empty;
+                status.NextAction = status.Stale ? "session_load" : string.Empty;
                 status.Reason = status.Stale
-                    ? "A source file changed after this compilation was built, so the answer describes the "
-                      + "code as it was loaded. Call session_load to compile the code as it is now."
+                    ? "Project inputs changed (" + status.Code + "). Call session_load for trusted projects."
                     : string.Empty;
             }
             else if (!lease.Session.MapFallback)

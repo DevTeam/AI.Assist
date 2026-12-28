@@ -10,6 +10,8 @@ public sealed class ChangePreview : IAnswered
 
     public string Tier { get; set; } = SessionTiers.Compilation;
 
+    public string Code { get; set; } = string.Empty;
+    public string NextAction { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
     public int Generation { get; set; }
@@ -47,6 +49,8 @@ public sealed class ChangeApplied : IAnswered
 
     public string Tier { get; set; } = SessionTiers.Compilation;
 
+    public string Code { get; set; } = string.Empty;
+    public string NextAction { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
     public int Generation { get; set; }

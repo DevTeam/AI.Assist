@@ -195,23 +195,23 @@ public sealed class LoadedProject
     /// </summary>
     internal bool InventoryChanged => _inputs != null && !_inputs.SetEquals(Inputs());
 
-    public bool IsStale()
+    public bool IsStale() => ChangeCode().Length != 0;
+
+    internal string ChangeCode()
     {
-        if (InventoryChanged)
-        {
-            return true;
-        }
+        if (InventoryChanged) return "input_set_changed";
 
         foreach (var pair in Stamps)
         {
             var current = FileStamp.Of(pair.Key);
             if (current == null || !current.Equals(pair.Value))
             {
-                return true;
+                return pair.Key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    ? "source_changed" : "build_input_changed";
             }
         }
 
-        return false;
+        return string.Empty;
     }
 }
 

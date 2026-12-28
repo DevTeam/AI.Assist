@@ -38,11 +38,11 @@ public sealed class ChangeTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Changes.Rename(id, newName, cancellationToken));
+            _sessions.ForQuery(session).Changes.Rename(id, newName, cancellationToken));
 
     /// <summary>A preview of a format, which writes nothing.</summary>
     public CallToolResult Format(string file, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.Get(session).Changes.Format(file, cancellationToken));
+        Answer(() => _sessions.ForQuery(session).Changes.Format(file, cancellationToken));
 
     /// <summary>A preview of a using directive, which writes nothing.</summary>
     public CallToolResult AddUsing(
@@ -51,13 +51,13 @@ public sealed class ChangeTools
         string? session = null,
         CancellationToken cancellationToken = default) =>
         Answer(() =>
-            _sessions.Get(session).Changes.AddUsing(file, @namespace, cancellationToken));
+            _sessions.ForQuery(session).Changes.AddUsing(file, @namespace, cancellationToken));
 
     /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
     public CallToolResult Apply(string planId, string? session = null, CancellationToken cancellationToken = default) =>
         Answer(() =>
         {
-            var lease = _sessions.Get(session);
+            var lease = _sessions.ForQuery(session);
             if (!lease.MayWrite)
             {
                 return lease.Changes.Refused(
@@ -102,7 +102,7 @@ public sealed class ChangeTools
     });
 
     private CallToolResult Validate(string planId, string? session = null) =>
-        Answer(() => _sessions.Get(session).Changes.Validate(planId));
+        Answer(() => _sessions.ForQuery(session).Changes.Validate(planId));
 
     private McpServerTool ValidateTool() => McpServerTool.Create(Validate, new McpServerToolCreateOptions
     {

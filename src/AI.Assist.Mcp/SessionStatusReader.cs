@@ -64,7 +64,7 @@ public sealed class SessionStatusReader : ISessionStatusReader
         if (projects.Count == 0)
         {
             status.Reason = manifest == null
-                ? "No map was found. Call session_load for a trusted project, or build with AI.Assist indexing enabled."
+                ? "No map was found. Call session_load for a trusted project. No indexing package is required."
                 : "The snapshot exists but the last build left no work directory, so the map of the current code is unknown.";
         }
 
