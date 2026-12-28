@@ -275,6 +275,9 @@ public sealed class VariableEntry
 /// </remarks>
 public sealed class DataFlowResult : IAnswered
 {
+    public string Code { get; set; } = string.Empty;
+    public string NextAction { get; set; } = string.Empty;
+
     public string Root { get; set; } = string.Empty;
 
     public string Tier { get; set; } = SessionTiers.Compilation;

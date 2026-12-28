@@ -222,7 +222,7 @@ public sealed class ChangeTools
         {
             // A refusal of a change names its reason in one field. The tool of a change answers with a
             // plan rather than with a question, so it has no level and no generation to report here.
-            var failure = JsonSerializer.SerializeToElement(new { error = exception.Message }, Json);
+            var failure = JsonSerializer.SerializeToElement(new { error = exception.Message, code = "request_failed", nextAction = "review_reason" }, Json);
             return new CallToolResult
             {
                 StructuredContent = failure,

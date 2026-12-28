@@ -308,6 +308,8 @@ public sealed class SymbolTools
             var failure = JsonSerializer.SerializeToElement(new
             {
                 tier = SessionTiers.Map,
+                code = "request_failed",
+                nextAction = "review_reason",
                 reason = exception.Message
             }, Json);
 

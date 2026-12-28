@@ -75,6 +75,8 @@ public sealed class SessionLoadTool
             var failure = JsonSerializer.SerializeToElement(new
             {
                 tier = SessionTiers.Map,
+                code = "request_failed",
+                nextAction = "review_reason",
                 reason = exception.GetType().Name + ": " + exception.Message
             }, Json);
 

@@ -496,13 +496,20 @@ Every tool takes a `session` when the server serves several directories.
 
 ### What you gain
 
-- **Answers from the code as it is.** `tier` says where an answer came from — `map` (the files of the
-  last build) or `compilation` — and `reason` says why a higher tier was not reached, naming
-  `session_load` when that is what the caller is missing. `stale` is `true` when a source changed
-  after the compilation was built, and `generation` goes up with every load, so two answers of the
-  same generation describe the same code.
-- **A cheap start.** `initialize`, `tools/list` and `session_status` read files only: the server starts
-  in milliseconds and the expensive call is the one the caller chooses.
+- **Freshness.** After the initial load, semantic queries and `session_status` refresh known
+  source edits and dependent compilations in memory. A source batch advances the session
+  generation once. Unaffected projects retain their previous generation. Compare generations
+  only within the same live session. A repeated load can reuse unchanged projects.
+- **Build inputs.** New or removed inputs and changes to build settings require explicit
+  `session_load` on a trusted project. Loading can execute MSBuild targets. Check `code`,
+  `nextAction` and `stale`. A refused diagnostic response is not a clean build.
+- **Navigation.** Use `get_symbol.locations` for all partial declarations and `outline` for
+  top-level Program files. For expression-bodied members, request one member at a time.
+  A range across multiple expression bodies reports `ambiguous_region`.
+- **Plan lifetime.** A plan belongs to a live session. Check `valid` before applying it.
+  Inspect results for `plan_applied`. Preview again for `plan_stale`, `plan_evicted` or
+  `plan_unknown`. The server remembers the last 32 evictions and 32 consumed IDs.
+  Older IDs and IDs from a previous session can be unknown.
 - **Previews instead of writes.** A change is previewed as an exact list of ranges and applied only if
   every file is unchanged since the preview and every range still holds the text the plan predicted;
   otherwise nothing is written at all. An applied plan returns `undoPlanId`, and the undo is a plan

@@ -514,13 +514,17 @@ public sealed class RoslynQuery : IRoslynQuery
         // not the first statement of it.
         var span = TextSpan.FromBounds(text.Lines[startLine - 1].Start, text.Lines[endLine - 1].End);
         var root = model.SyntaxTree.GetRoot();
-        SyntaxNode? region = Smallest(root, span);
-        if (region == null)
+        var expressions = root.DescendantNodes().OfType<ArrowExpressionClauseSyntax>()
+            .Where(arrow => arrow.Span.IntersectsWith(span)).ToArray();
+        if (expressions.Count(arrow => arrow.Parent is MemberDeclarationSyntax or AccessorDeclarationSyntax) > 1)
         {
-            var expressions = root.DescendantNodes().OfType<ArrowExpressionClauseSyntax>()
-                .Where(arrow => arrow.Span.IntersectsWith(span)).Take(2).ToArray();
-            if (expressions.Length == 1) region = expressions[0].Expression;
+            result.Code = "ambiguous_region";
+            result.NextAction = "select_one_expression";
+            result.Reason = "The range spans multiple expression bodies. Select one member at a time.";
+            return Mark(projects, result);
         }
+        SyntaxNode? region = Smallest(root, span);
+        if (region == null && expressions.Length == 1) region = expressions[0].Expression;
         if (region == null)
         {
             result.Region = SpanOf(text.Lines[startLine - 1], text.Lines[endLine - 1]);

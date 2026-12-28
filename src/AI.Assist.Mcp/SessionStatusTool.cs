@@ -95,12 +95,13 @@ public sealed class SessionStatusTool
                                 + "This server was started with --no-map-fallback, so it refuses instead of "
                                 + "describing the map of the last build. Call session_load to compile a project.";
             }
-            else
+            else if (status.Projects.Length > 0)
             {
-                status.Reason = (status.Reason.Length > 0 ? status.Reason + " " : string.Empty)
-                                + "No project of this session is loaded, so the answers come from the map of "
-                                + "the last build. Call session_load to compile a project and answer from a "
-                                + "compilation.";
+                status.Reason = "Only indexed declarations are available. Call session_load for a trusted project to compile it.";
+            }
+            else if (status.Snapshot != null)
+            {
+                status.Reason = "A snapshot is available without a compiled project. Call session_load for a trusted project.";
             }
 
             return status;
@@ -126,6 +127,8 @@ public sealed class SessionStatusTool
             var failure = JsonSerializer.SerializeToElement(new
             {
                 tier = SessionTiers.Map,
+                code = "request_failed",
+                nextAction = "review_reason",
                 reason = exception.Message
             }, Json);
 

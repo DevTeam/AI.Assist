@@ -63,6 +63,8 @@ public sealed class OrderManagementSessionTests
         Call("get_symbol", new { id = "T:Program" }).GetProperty("file").GetString()!.ShouldContain("Program.cs");
         var flow = Call("data_flow", new { file = "App/Service.cs", startLine = 3, endLine = 3 });
         flow.GetProperty("returns").GetArrayLength().ShouldBe(1, flow.ToString());
+        Call("data_flow", new { file = "App/Service.cs", startLine = 3, endLine = 5 })
+            .GetProperty("code").GetString().ShouldBe("ambiguous_region");
         var generation = status.GetProperty("generation").GetInt32();
         repo.Write("Domain/Order.cs", "public partial class Order { public long Total { get; set; } }");
         status = Call("session_status", new { });
