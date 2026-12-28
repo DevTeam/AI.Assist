@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using AI.Assist.Abstractions;
@@ -360,6 +361,11 @@ public sealed class CompilationIndexer : ICompilationIndexer
             switch (node)
             {
                 case CompilationUnitSyntax unit:
+                    // Roslyn gives top-level statements a synthesized Program type.
+                    if (unit.Members.Any(member => member is GlobalStatementSyntax)
+                        && model.Compilation.GetEntryPoint(default) is { } entry
+                        && entry.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == unit.SyntaxTree))
+                        Add(model, unit, entry.ContainingType, relativePath, project, declarations);
                     foreach (var member in unit.Members)
                     {
                         queue.Enqueue(member);

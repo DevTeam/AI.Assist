@@ -77,7 +77,7 @@ public sealed class SymbolTools
             Title = "Describe a declaration",
             Description =
                 "Describe one declaration by its documentation id: kind, signature, accessibility, file, span, "
-                + "every span of a partial type and the description its comment renders to. The id, the "
+                + "locations[] with file and span for each partial declaration (file is the primary location) and the description its comment renders to. The id, the "
                 + "signature and the span are the ones a line of the published map carries." + SessionHelp,
             ReadOnly = true,
             Destructive = false,
@@ -273,7 +273,7 @@ public sealed class SymbolTools
             Name = "diagnostics",
             Title = "Diagnostics",
             Description =
-                "Report the errors, warnings and infos the compiler finds in the projects this session loaded, "
+                "For stale inputs tier=refused means no current diagnostics: call session_load on trusted projects. Report the errors, warnings and infos the compiler finds in the projects this session loaded, "
                 + "each with its rule id, its file, its span and the text of its line, errors first. Pass a "
                 + "project name or assembly name to narrow the answer. The countsById summary covers all matches. Set includeGenerated=false to skip obj and generated files. Filter by severity (error, warning, info), "
                 + "id (an exact rule such as CS0103) and file (a path or the end of one) to narrow it further. "

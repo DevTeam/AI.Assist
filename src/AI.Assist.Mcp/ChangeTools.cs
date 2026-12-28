@@ -128,7 +128,7 @@ public sealed class ChangeTools
             Name = "rename_preview",
             Title = "Preview a rename",
             Description =
-                "Preview a rename of one declaration by its documentation id: every written form of its name, "
+                "Edits are minimal text changes: length 0 inserts at start, and an empty after deletes. Preview a rename of one declaration by its documentation id: every written form of its name, "
                 + "from the syntax the session compiled and not from a search for the text, with the file, the "
                 + "span and the text each edit replaces. Writes no file and returns a planId. The name has to be "
                 + "one C# identifier. A name written outside this session, in a comment or in a string, is not "
@@ -188,7 +188,7 @@ public sealed class ChangeTools
             Name = "apply_change",
             Title = "Apply a previewed change",
             Description =
-                "Write the edits of a plan made by rename_preview, format_preview or add_using_preview. This is "
+                "Apply a single-use plan from any *_preview tool or undoPlanId. Check code and nextAction on failure. This is "
                 + "the only tool of the session that changes a file, and it works only for a directory the server "
                 + "was started with as a writable root; for a read-only directory it answers with that reason and "
                 + "writes nothing. Before it writes, it checks that every file of the plan is unchanged since the "

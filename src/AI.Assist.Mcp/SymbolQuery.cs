@@ -430,6 +430,8 @@ public sealed class SymbolQuery : ISymbolQuery
                     return Mark(projects, result);
                 }
                 var member = Declaration(node, model);
+                if (member == null && node.AncestorsAndSelf().Any(part => part is GlobalStatementSyntax))
+                    member = compilation.GetEntryPoint(cancellationToken)?.ContainingType;
                 var enclosing = member == null ? null : Enclosing(member, model);
                 result.Symbol = member == null ? null : ToCard(member, project, cancellationToken);
                 result.Enclosing = enclosing == null ? null : ToCard(enclosing, project, cancellationToken);
@@ -444,7 +446,7 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
-        result.Reason = "No loaded project compiles a file named '" + file + ". The answer names no declaration "
+        result.Reason = "No loaded project compiles a file named '" + file + "'. The answer names no declaration "
                         + "rather than guessing one from a similar path.";
         return Mark(projects, result);
     }
@@ -493,6 +495,17 @@ public sealed class SymbolQuery : ISymbolQuery
                 var root = tree.GetRoot();
                 if (root is CompilationUnitSyntax unit)
                 {
+                    if (unit.Members.OfType<GlobalStatementSyntax>().Any()
+                        && compilation.GetEntryPoint(cancellationToken) is { } entry
+                        && entry.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == tree))
+                    {
+                        entries.Add(new OutlineEntry
+                        {
+                            Name = entry.ContainingType.Name, Kind = "class", Signature = "Program (top-level statements)",
+                            Id = DocumentationCommentId.CreateDeclarationId(entry.ContainingType) ?? string.Empty,
+                            Span = ToSpan(unit.GetLocation().GetLineSpan())
+                        });
+                    }
                     Members(unit.Members, model, 0, string.Empty, entries, cancellationToken);
                 }
 
@@ -508,7 +521,7 @@ public sealed class SymbolQuery : ISymbolQuery
             }
         }
 
-        result.Reason = "No loaded project compiles a file named '" + result.File + ". The answer names no declaration "
+        result.Reason = "No loaded project compiles a file named '" + result.File + "'. The answer names no declaration "
                         + "rather than guessing one from a similar path.";
         return Mark(projects, result);
     }
@@ -1424,6 +1437,8 @@ public sealed class SymbolQuery : ISymbolQuery
         var projects = _session.LoadedProjects;
         if (projects.Count == 0)
         {
+            result.Code = "compilation_not_loaded";
+            result.NextAction = "session_load";
             return _session.MapFallback
                 ? NotFound(result, "No project of this session is loaded, so no diagnostic is known. A map holds "
                                    + "declarations and not their errors: call session_load first.")
@@ -1431,8 +1446,10 @@ public sealed class SymbolQuery : ISymbolQuery
                                  + "declarations and not their errors: call session_load first.");
         }
 
-        if (projects.Any(item => item.IsStale()))
+        if (projects.Select(item => item.ChangeCode()).FirstOrDefault(code => code.Length > 0) is { } change)
         {
+            result.Code = change;
+            result.NextAction = "session_load";
             result.Stale = true;
             result.Generation = _session.Generation;
             return Refuse(result, "Project inputs changed. Call session_load before requesting diagnostics.");

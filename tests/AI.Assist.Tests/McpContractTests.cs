@@ -76,7 +76,12 @@ public class McpContractTests : IDisposable
         File.AppendAllText(Path.Combine(root, "Hello.cs"), "\n// edited after the load\n");
 
         var changed = new SessionStatusTool(sessions, new SessionStatusReader(new TestServices())).Status();
-        changed.StructuredContent!.Value.GetProperty("stale").GetBoolean().ShouldBeTrue();
+        changed.StructuredContent!.Value.GetProperty("stale").GetBoolean().ShouldBeFalse();
+        changed.StructuredContent.Value.GetProperty("generation").GetInt32().ShouldBe(loaded.Generation + 1);
+        File.AppendAllText(Path.Combine(root, "Fresh.csproj"), "\n");
+        var structural = new SessionStatusTool(sessions, new SessionStatusReader(new TestServices())).Status();
+        structural.StructuredContent!.Value.GetProperty("code").GetString().ShouldBe("build_input_changed");
+        structural.StructuredContent.Value.GetProperty("nextAction").GetString().ShouldBe("session_load");
     }
 
     [Fact]

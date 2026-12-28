@@ -25,10 +25,12 @@ public sealed class OrderManagementSessionTests
         repo.Write("Domain/Order.cs", "public partial class Order { public int Total { get; set; } }");
         repo.Write("App/App.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
               <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
               <ItemGroup><ProjectReference Include="../Domain/Domain.csproj" /></ItemGroup>
             </Project>
             """);
+        repo.Write("App/Program.cs", "System.Console.WriteLine(new Premium().Price());");
         const string source = """
             public class Premium : Policy
             {
@@ -57,8 +59,22 @@ public sealed class OrderManagementSessionTests
         loaded.GetProperty("projects").GetArrayLength().ShouldBe(2);
         var status = Call("session_status", new { });
         status.GetProperty("projects").GetArrayLength().ShouldBe(2);
+        Call("outline", new { file = "App/Program.cs" }).GetRawText().ShouldContain("T:Program");
+        Call("get_symbol", new { id = "T:Program" }).GetProperty("file").GetString()!.ShouldContain("Program.cs");
+        var flow = Call("data_flow", new { file = "App/Service.cs", startLine = 3, endLine = 3 });
+        flow.GetProperty("returns").GetArrayLength().ShouldBe(1, flow.ToString());
+        var generation = status.GetProperty("generation").GetInt32();
+        repo.Write("Domain/Order.cs", "public partial class Order { public long Total { get; set; } }");
+        status = Call("session_status", new { });
+        status.GetProperty("stale").GetBoolean().ShouldBeFalse();
+        status.GetProperty("generation").GetInt32().ShouldBe(generation + 1);
+        foreach (var project in status.GetProperty("projects").EnumerateArray())
+            project.GetProperty("generation").GetInt32().ShouldBe(generation + 1);
         var order = Call("get_symbol", new { id = "T:Order" });
         order.GetProperty("symbol").GetProperty("declarations").GetArrayLength().ShouldBe(2);
+        order.GetProperty("locations").GetArrayLength().ShouldBe(2);
+        order.GetProperty("file").GetString().ShouldNotBeNullOrEmpty();
+        Call("validate_change", new { planId = "unknown" }).GetProperty("code").GetString().ShouldBe("plan_unknown");
         var unused = Call("find_unused_symbols", new { project = "App" });
         unused.GetRawText().ShouldContain("Unused");
         var overrides = Call("overrides", new { id = "M:Policy.Compute~System.Int32" });
@@ -69,12 +85,15 @@ public sealed class OrderManagementSessionTests
         Call("validate_change", plan).GetProperty("valid").GetBoolean().ShouldBeTrue();
         var applied = Call("apply_change", plan);
         applied.GetProperty("applied").GetBoolean().ShouldBeTrue(applied.ToString());
+        Call("apply_change", plan).GetProperty("code").GetString().ShouldBe("plan_applied");
+        Call("session_status", new { }).GetProperty("stale").GetBoolean().ShouldBeFalse();
         File.ReadAllText(repo.PathOf("App/Service.cs")).ShouldContain("override int Calculate");
         Call("apply_change", new { planId = applied.GetProperty("undoPlanId").GetString() })
             .GetProperty("applied").GetBoolean().ShouldBeTrue();
         File.ReadAllBytes(repo.PathOf("App/Service.cs")).ShouldBe(originalBytes);
 
         repo.Write("App/Probe.cs", "public class Probe { Missing field; }");
+        Call("session_status", new { }).GetProperty("code").GetString().ShouldBe("input_set_changed");
         Call("diagnostics", new { }).GetProperty("stale").GetBoolean().ShouldBeTrue();
         Call("session_load", new { });
         var diagnostics = Call("diagnostics", new { severity = "error", includeGenerated = false });

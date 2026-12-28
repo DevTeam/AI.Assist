@@ -625,8 +625,16 @@ public sealed class RoslynQuery : IRoslynQuery
     /// </summary>
     private string[] ReturnTypes(SyntaxNode region, SemanticModel model)
     {
+        if (region is ExpressionSyntax expression)
+        {
+            var info = model.GetTypeInfo(expression);
+            var value = info.ConvertedType ?? info.Type;
+            return expression is ThrowExpressionSyntax || value == null || value.SpecialType == SpecialType.System_Void
+                ? [] : [_services.SymbolFormat.Compact(value)];
+        }
+
         var types = new List<string>();
-        foreach (var statement in region.DescendantNodes().OfType<ReturnStatementSyntax>())
+        foreach (var statement in region.DescendantNodesAndSelf().OfType<ReturnStatementSyntax>())
         {
             if (statement.Expression == null)
             {

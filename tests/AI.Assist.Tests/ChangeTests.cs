@@ -184,6 +184,17 @@ public class ChangeTests : IDisposable
     }
 
     [Fact]
+    public void ShouldDistinguishEvictedAndUnknownPlans()
+    {
+        var plans = new ChangePlans();
+        for (var i = 0; i <= 32; i++) plans.Add(new ChangePlan { PlanId = $"plan-{i}" });
+        plans.Evicted("plan-0").ShouldBeTrue();
+        plans.Evicted("missing").ShouldBeFalse();
+        plans.Used("plan-0").ShouldBeFalse();
+        plans.Find("plan-0").ShouldBeNull();
+    }
+
+    [Fact]
     public void ShouldRefuseAPlanWhoseFileChangedAfterThePreview()
     {
         var (changes, root) = Loaded();
@@ -196,6 +207,7 @@ public class ChangeTests : IDisposable
         var applied = changes.Apply(preview.PlanId);
 
         applied.Applied.ShouldBeFalse();
+        applied.Code.ShouldBe("plan_stale");
         applied.Reason.ShouldContain("changed after the plan");
         File.ReadAllText(Path.Combine(root, "Hello.cs")).ShouldContain("public string Text()");
     }

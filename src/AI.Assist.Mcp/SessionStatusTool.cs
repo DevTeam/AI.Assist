@@ -42,12 +42,10 @@ public sealed class SessionStatusTool
             Name = "session_status",
             Title = "Session status",
             Description =
-                "Report the directory this session serves, the code maps the last build wrote into obj/ai/, "
-                + "the snapshot in .ai/, and the tier the session can answer at with the reason it is not at a "
-                + "higher one. Reads files only: it starts no compiler, no project evaluation and no restore, "
-                + "so it is cheap to call before asking a question about the code. The parameter session names "
-                + "the directory to report: pass the id sessions_list reports, or omit it when the server "
-                + "serves one directory.",
+                "Report tier, stale, code, nextAction, discoveredProjects and projects with references, files, role "
+                + "and generation. Fingerprint is available for indexed maps only. Known sources refresh in memory. "
+                + "New or removed inputs and build changes require session_load on a trusted project. "
+                + "Pass the session ID from sessions_list when more than one directory is served.",
             ReadOnly = true,
             Destructive = false,
             Idempotent = true,

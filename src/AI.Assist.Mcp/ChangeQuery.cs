@@ -320,6 +320,7 @@ public sealed partial class ChangeQuery : IChangeQuery
         {
             applied.NextAction = "preview_again";
             applied.Code = _plans.Used(planId) ? "plan_applied" : _plans.Evicted(planId) ? "plan_evicted" : "plan_unknown";
+            if (applied.Code == "plan_applied") applied.NextAction = "check_results";
             applied.Reason = applied.Code switch
             {
                 "plan_applied" => "No plan remains. This plan was already applied.",
@@ -532,11 +533,21 @@ public sealed partial class ChangeQuery : IChangeQuery
         where T : IAnswered
     {
         answer.Generation = _session.Generation;
+        if (answer is ChangePreview { PlanId.Length: 0, NoChanges: false } preview)
+        {
+            preview.Code = projects.Count == 0 ? "compilation_not_loaded" : "preview_refused";
+            preview.NextAction = projects.Count == 0 ? "session_load" : "review_reason";
+        }
         foreach (var project in projects)
         {
             if (project.IsStale())
             {
                 answer.Stale = true;
+                if (answer is ChangeApplied { Applied: true } written)
+                {
+                    written.Code = "refresh_required";
+                    written.NextAction = "session_load";
+                }
                 break;
             }
         }

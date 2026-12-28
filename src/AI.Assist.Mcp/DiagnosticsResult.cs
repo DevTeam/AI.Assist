@@ -34,6 +34,8 @@ public sealed class DiagnosticsResult : IPagedResult, IAnswered
 
     public string Tier { get; set; } = SessionTiers.Compilation;
 
+    public string Code { get; set; } = string.Empty;
+    public string NextAction { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
     /// <summary>The projects the answer covers.</summary>

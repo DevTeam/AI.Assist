@@ -205,7 +205,7 @@ public sealed class SemanticTools
             Name = "data_flow",
             Title = "What a region reads and writes",
             Description =
-                "Report what the statements of a line range read, write and capture, and how the region leaves "
+                "For expression bodies the region covers the expression and returns reports its converted type, empty for void or throw. Report what the statements of a line range read, write and capture, and how the region leaves "
                 + "the flow of its method: each variable with its type and whether the region reads it, writes it "
                 + "or both, which variables are captured from outside, the types the region returns, whether every "
                 + "path returns, whether it is unreachable and whether it can throw. The range is widened to the "

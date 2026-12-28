@@ -48,7 +48,12 @@ public sealed class SymbolCardResult : IAnswered
     public SymbolInfo? Symbol { get; set; }
 
     /// <summary>The file the question named, relative to the root of the session.</summary>
-    public string File { get; set; } = string.Empty;
+    private string? _file;
+    public string File { get => _file ?? Symbol?.File ?? string.Empty; set => _file = value; }
+
+    public System.Collections.Generic.IReadOnlyList<DeclarationLocation> Locations =>
+        Symbol is { Declarations.Count: > 0 } card ? card.Declarations :
+        Symbol is { File.Length: > 0 } single ? [new DeclarationLocation(single.File, single.Span)] : [];
 
     /// <summary>1-based <c>line:column</c> the question pointed at, or an empty string for a card by id.</summary>
     public string At { get; set; } = string.Empty;
