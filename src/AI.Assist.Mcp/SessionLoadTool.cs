@@ -1,6 +1,4 @@
 using System;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -18,15 +16,13 @@ namespace AI.Assist.Mcp;
 /// </remarks>
 public sealed class SessionLoadTool
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
 
-    public SessionLoadTool(IWorkspaceSessions sessions)
+    public SessionLoadTool(IMcpReplies replies, IWorkspaceSessions sessions)
     {
+        _replies = replies;
         _sessions = sessions;
     }
 
@@ -54,38 +50,6 @@ public sealed class SessionLoadTool
     public CallToolResult Load(
         string? project = null,
         string? session = null,
-        CancellationToken cancellationToken = default, bool forceReload = false)
-    {
-        try
-        {
-            var result = _sessions.Get(session).Session.Load(project, cancellationToken, forceReload);
-            var structured = JsonSerializer.SerializeToElement(result, Json);
-            return new CallToolResult
-            {
-                StructuredContent = structured,
-                Content = [new TextContentBlock { Text = structured.GetRawText() }],
-                IsError = false
-            };
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // A session that cannot load one project still serves the rest of the repository, so a
-            // failure is an answer with the reason in it and not a broken server: the client learns
-            // what happened and can ask about another project or fall back to the map.
-            var failure = JsonSerializer.SerializeToElement(new
-            {
-                tier = SessionTiers.Map,
-                code = "request_failed",
-                nextAction = "review_reason",
-                reason = exception.GetType().Name + ": " + exception.Message
-            }, Json);
-
-            return new CallToolResult
-            {
-                StructuredContent = failure,
-                Content = [new TextContentBlock { Text = failure.GetRawText() }],
-                IsError = true
-            };
-        }
-    }
+        CancellationToken cancellationToken = default, bool forceReload = false) =>
+        _replies.Answer(() => _sessions.Get(session).Session.Load(project, cancellationToken, forceReload));
 }

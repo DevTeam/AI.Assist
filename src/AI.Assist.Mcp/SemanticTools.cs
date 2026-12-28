@@ -2,8 +2,6 @@ using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -38,15 +36,13 @@ public sealed class SemanticTools
 
     private const int MaxLimit = 200;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
 
-    public SemanticTools(IWorkspaceSessions sessions)
+    public SemanticTools(IMcpReplies replies, IWorkspaceSessions sessions)
     {
+        _replies = replies;
         _sessions = sessions;
     }
 
@@ -62,11 +58,11 @@ public sealed class SemanticTools
         int depth = 2,
         string? session = null,
         CancellationToken cancellationToken = default, string direction = "outgoing") =>
-        Answer(() => _sessions.ForQuery(session).Semantic.CallGraph(id, depth, cancellationToken, direction));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.CallGraph(id, depth, cancellationToken, direction));
 
     /// <summary>What implements and what overrides one declaration.</summary>
     public CallToolResult Overrides(string id, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Overrides(id, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Overrides(id, cancellationToken));
 
     /// <summary>What the compiler bound at a position of a file.</summary>
     public CallToolResult Resolve(
@@ -75,7 +71,7 @@ public sealed class SemanticTools
         int column,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Resolve(file, line, column, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Resolve(file, line, column, cancellationToken));
 
     /// <summary>The problems of a file, over caller-supplied text when it is given.</summary>
     public CallToolResult Check(
@@ -83,7 +79,7 @@ public sealed class SemanticTools
         string? text = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Check(file, text, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Check(file, text, cancellationToken));
 
     /// <summary>The type of the expression at a position and the conversion its context applies.</summary>
     public CallToolResult Type(
@@ -92,7 +88,7 @@ public sealed class SemanticTools
         int column,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Type(file, line, column, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Type(file, line, column, cancellationToken));
 
     /// <summary>The members a type declares, across every file of a partial type.</summary>
     public CallToolResult Members(
@@ -101,7 +97,7 @@ public sealed class SemanticTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Members(id, Limit(limit), cursor, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Members(id, Limit(limit), cursor, cancellationToken));
 
     /// <summary>What a range of statements reads, writes and captures.</summary>
     public CallToolResult DataFlow(
@@ -110,12 +106,12 @@ public sealed class SemanticTools
         int endLine,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Semantic.DataFlow(file, startLine, endLine, cancellationToken));
 
     /// <summary>The using directives of a file and the namespaces that would make its names bind.</summary>
     public CallToolResult Usings(string file, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Semantic.Usings(file, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Semantic.Usings(file, cancellationToken));
 
     private McpServerTool ResolveTool() => McpServerTool.Create(
         Resolve,
@@ -247,12 +243,18 @@ public sealed class SemanticTools
     });
 
     private CallToolResult Unused(string project, int limit = 40, string? session = null, CancellationToken token = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
         {
             var lease = _sessions.ForQuery(session);
-            var loaded = lease.Session.LoadedProjects.SingleOrDefault(p => p.Project == project)
-                ?? throw new ArgumentException("Call session_load for this project first.");
-            if (loaded.IsStale()) throw new InvalidOperationException("Project inputs changed. Call session_load.");
+            var loaded = lease.Session.LoadedProjects.SingleOrDefault(p => p.Project == project);
+            if (loaded == null || loaded.IsStale())
+                return (object)new
+                {
+                    project, tier = SessionTiers.Refused, generation = lease.Session.Generation,
+                    stale = loaded != null, code = loaded?.ChangeCode() ?? "compilation_not_loaded",
+                    reason = "Load the current project inputs before checking unused symbols.",
+                    nextAction = "session_load", count = 0, truncated = false, items = Array.Empty<SymbolInfo>()
+                };
             var compilation = loaded.Compilation!;
             var used = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var declared = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -273,7 +275,7 @@ public sealed class SemanticTools
             declared.ExceptWith(used);
             var items = declared.OrderBy(symbol => symbol.GetDocumentationCommentId(), StringComparer.Ordinal)
                 .Take(Math.Clamp(limit, 1, 200)).Select(symbol => lease.Symbols.ToCard(symbol, loaded, token)).ToArray();
-            return new { project, generation = lease.Session.Generation, count = declared.Count, truncated = declared.Count > items.Length, items };
+            return new { project, tier = SessionTiers.Compilation, generation = lease.Session.Generation, count = declared.Count, truncated = declared.Count > items.Length, items };
         });
 
     private McpServerTool CallGraphTool() => McpServerTool.Create(
@@ -321,38 +323,4 @@ public sealed class SemanticTools
         });
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-
-    private static CallToolResult Answer<T>(Func<T> answer)
-    {
-        try
-        {
-            var value = answer();
-            var structured = JsonSerializer.SerializeToElement(value, Json);
-            return new CallToolResult
-            {
-                StructuredContent = structured,
-                Content = [new TextContentBlock { Text = structured.GetRawText() }],
-                IsError = false
-            };
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            // A question a session cannot answer is an answer with the reason in it: a caller learns what
-            // to do next, and the session keeps serving the rest of the repository.
-            var failure = JsonSerializer.SerializeToElement(new
-            {
-                tier = SessionTiers.Map,
-                code = "request_failed",
-                nextAction = "review_reason",
-                reason = exception.Message
-            }, Json);
-
-            return new CallToolResult
-            {
-                StructuredContent = failure,
-                Content = [new TextContentBlock { Text = failure.GetRawText() }],
-                IsError = true
-            };
-        }
-    }
 }

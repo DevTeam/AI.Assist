@@ -23,28 +23,28 @@ public sealed class McpHost : IMcpHost
     public McpHost(
         IWorkspaceSessions sessions,
         ISessionStatusReader status,
-        IStdErr stdErr)
+        IStdErr stdErr, IMcpReplies replies)
     {
         // A protocol owns standard output: a single sentence printed there breaks the session, so the
         // server of this process is given no console at all and its own diagnostics go to stderr.
         var tools = new McpServerPrimitiveCollection<McpServerTool>
         {
-            new SessionsTool(sessions).Create(),
-            new SessionStatusTool(sessions, status).Create(),
-            new SessionLoadTool(sessions).Create()
+            new SessionsTool(replies, sessions).Create(),
+            new SessionStatusTool(replies, sessions, status).Create(),
+            new SessionLoadTool(replies, sessions).Create()
         };
 
-        foreach (var tool in new SymbolTools(sessions).Create())
+        foreach (var tool in new SymbolTools(replies, sessions).Create())
         {
             tools.Add(tool);
         }
 
-        foreach (var tool in new SemanticTools(sessions).Create())
+        foreach (var tool in new SemanticTools(replies, sessions).Create())
         {
             tools.Add(tool);
         }
 
-        foreach (var tool in new ChangeTools(sessions).Create())
+        foreach (var tool in new ChangeTools(replies, sessions).Create())
         {
             tools.Add(tool);
         }
@@ -54,7 +54,30 @@ public sealed class McpHost : IMcpHost
             new McpServerOptions
             {
                 ServerInfo = new Implementation { Name = ServerName, Version = Version() },
-                ToolCollection = tools
+                ToolCollection = tools,
+                Filters = new McpServerFilters
+                {
+                    Request = new McpRequestFilters
+                    {
+                        CallToolFilters = [next => async (context, token) =>
+                        {
+                            CallToolResult result;
+                            try
+                            {
+                                result = await next(context, token).ConfigureAwait(false);
+                            }
+                            catch (System.Exception error) when (error is System.ArgumentException or System.Text.Json.JsonException
+                                or ModelContextProtocol.McpException)
+                            {
+                                return replies.InvalidArguments(error.Message);
+                            }
+                            // Binding failures occur before the tool delegate can format its reply.
+                            return result is { IsError: true, StructuredContent: null, Content: [TextContentBlock text] }
+                                ? replies.InvalidArguments(text.Text ?? "Invalid arguments.")
+                                : result;
+                        }]
+                    }
+                }
             });
 
         var plan = sessions.Plan;

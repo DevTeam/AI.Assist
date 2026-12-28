@@ -332,7 +332,7 @@ public class ChangeTests : IDisposable
 
         // A session of a directory that was declared read-only answers with the reason and writes
         // nothing: a client cannot talk its way into changing a file.
-        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
+        var answer = new ChangeTools(new McpReplies(), sessions).Apply(preview.PlanId);
         answer.IsError.ShouldBe(false);
 
         // The refusal names the option that would allow the write, so a caller can tell the person
@@ -350,7 +350,7 @@ public class ChangeTests : IDisposable
         var (sessions, lease) = Open(mayWrite: true);
         var preview = lease.Changes.Rename("M:Fresh.Hello.Text~System.String", "Label");
 
-        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
+        var answer = new ChangeTools(new McpReplies(), sessions).Apply(preview.PlanId);
 
         answer.IsError.ShouldBe(false);
         File.ReadAllText(Path.Combine(lease.Root, "Hello.cs")).ShouldContain("public string Label()");
@@ -361,7 +361,7 @@ public class ChangeTests : IDisposable
     {
         var (sessions, _) = Open(mayWrite: false);
 
-        var answer = new ChangeTools(sessions).Rename("M:Fresh.Hello.Text~System.String", "Label");
+        var answer = new ChangeTools(new McpReplies(), sessions).Rename("M:Fresh.Hello.Text~System.String", "Label");
 
         // A preview needs no write flag: it reads the code and reports what a change would do.
         answer.IsError.ShouldBe(false);
@@ -474,7 +474,7 @@ public class ChangeTests : IDisposable
 
         // A refusal is still an answer about this session: it carries the root and the generation of
         // every other answer, so a client can tell which session and which code it describes.
-        var answer = new ChangeTools(sessions).Apply(preview.PlanId);
+        var answer = new ChangeTools(new McpReplies(), sessions).Apply(preview.PlanId);
         var structured = answer.StructuredContent!.Value;
 
         structured.GetProperty("applied").GetBoolean().ShouldBeFalse();

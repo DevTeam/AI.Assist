@@ -1,6 +1,4 @@
 using System;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -16,15 +14,13 @@ namespace AI.Assist.Mcp;
 /// </remarks>
 public sealed class ChangeTools
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
 
-    public ChangeTools(IWorkspaceSessions sessions)
+    public ChangeTools(IMcpReplies replies, IWorkspaceSessions sessions)
     {
+        _replies = replies;
         _sessions = sessions;
     }
 
@@ -37,12 +33,12 @@ public sealed class ChangeTools
         string newName,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Changes.Rename(id, newName, cancellationToken));
 
     /// <summary>A preview of a format, which writes nothing.</summary>
     public CallToolResult Format(string file, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Format(file, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Format(file, cancellationToken));
 
     /// <summary>A preview of a using directive, which writes nothing.</summary>
     public CallToolResult AddUsing(
@@ -50,12 +46,12 @@ public sealed class ChangeTools
         string @namespace,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Changes.AddUsing(file, @namespace, cancellationToken));
 
     /// <summary>Applies a previewed plan of the session when the directory allows writing.</summary>
     public CallToolResult Apply(string planId, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
         {
             var lease = _sessions.ForQuery(session);
             if (!lease.MayWrite)
@@ -72,7 +68,7 @@ public sealed class ChangeTools
         });
 
     private CallToolResult Organize(string file, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Refactor("organize_usings", file, string.Empty, string.Empty, 0, 0, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Refactor("organize_usings", file, string.Empty, string.Empty, 0, 0, cancellationToken));
 
     private McpServerTool OrganizeTool() => McpServerTool.Create(Organize, new McpServerToolCreateOptions
     {
@@ -82,7 +78,7 @@ public sealed class ChangeTools
     });
 
     private CallToolResult Signature(string file, string id, string parameter, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Refactor("change_signature", file, parameter, id, 0, 0, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Refactor("change_signature", file, parameter, id, 0, 0, cancellationToken));
 
     private McpServerTool SignatureTool() => McpServerTool.Create(Signature, new McpServerToolCreateOptions
     {
@@ -92,7 +88,7 @@ public sealed class ChangeTools
     });
 
     private CallToolResult Move(string file, string destination, string name, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Refactor("move_type", file, destination, name, 0, 0, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Refactor("move_type", file, destination, name, 0, 0, cancellationToken));
 
     private McpServerTool MoveTool() => McpServerTool.Create(Move, new McpServerToolCreateOptions
     {
@@ -102,7 +98,7 @@ public sealed class ChangeTools
     });
 
     private CallToolResult Validate(string planId, string? session = null) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Validate(planId));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Validate(planId));
 
     private McpServerTool ValidateTool() => McpServerTool.Create(Validate, new McpServerToolCreateOptions
     {
@@ -112,7 +108,7 @@ public sealed class ChangeTools
     });
 
     private CallToolResult Extract(string file, int startLine, int endLine, string name, string? session = null, CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Changes.Refactor("extract_method", file, name, string.Empty, startLine, endLine, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Changes.Refactor("extract_method", file, name, string.Empty, startLine, endLine, cancellationToken));
 
     private McpServerTool ExtractTool() => McpServerTool.Create(Extract, new McpServerToolCreateOptions
     {
@@ -204,31 +200,4 @@ public sealed class ChangeTools
             OpenWorld = false,
             UseStructuredContent = true
         });
-
-    private static CallToolResult Answer<T>(Func<T> answer)
-    {
-        try
-        {
-            var value = answer();
-            var structured = JsonSerializer.SerializeToElement(value, Json);
-            return new CallToolResult
-            {
-                StructuredContent = structured,
-                Content = [new TextContentBlock { Text = structured.GetRawText() }],
-                IsError = false
-            };
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            // A refusal of a change names its reason in one field. The tool of a change answers with a
-            // plan rather than with a question, so it has no level and no generation to report here.
-            var failure = JsonSerializer.SerializeToElement(new { error = exception.Message, code = "request_failed", nextAction = "review_reason" }, Json);
-            return new CallToolResult
-            {
-                StructuredContent = failure,
-                Content = [new TextContentBlock { Text = failure.GetRawText() }],
-                IsError = true
-            };
-        }
-    }
 }

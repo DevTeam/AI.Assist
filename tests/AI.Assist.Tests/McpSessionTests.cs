@@ -18,6 +18,37 @@ public class McpSessionTests
     private readonly RepositoryLocations _locations = new();
 
     [Fact]
+    public void EveryToolReturnsTheSameJsonContractEvenWhenBindingFails()
+    {
+        using var repo = new TempRepo();
+        using var session = McpSession.Start(repo.Root);
+        session.Request(1, "initialize", new
+        {
+            protocolVersion = "2025-06-18", capabilities = new { },
+            clientInfo = new { name = "contract", version = "1" }
+        });
+        session.Notify("notifications/initialized");
+        var tools = session.Request(2, "tools/list", new { }).GetProperty("result").GetProperty("tools");
+        var id = 2;
+        foreach (var tool in tools.EnumerateArray())
+        {
+            var name = tool.GetProperty("name").GetString();
+            var result = session.Request(++id, "tools/call", new { name, arguments = new { } }).GetProperty("result");
+            result.TryGetProperty("structuredContent", out var body).ShouldBeTrue($"{name}: {result}");
+            var text = result.GetProperty("content")[0].GetProperty("text").GetString();
+            JsonElement.DeepEquals(body, JsonElement.Parse(text!)).ShouldBeTrue(name);
+            foreach (var key in new[] { "status", "code", "reason", "nextAction", "tier" })
+                body.GetProperty(key).ValueKind.ShouldBe(JsonValueKind.String, name);
+            body.GetProperty("generation").GetInt32().ShouldBeGreaterThanOrEqualTo(0);
+            body.GetProperty("stale").GetBoolean().ShouldBeFalse();
+            var status = body.GetProperty("status").GetString();
+            (result.TryGetProperty("isError", out var error) && error.GetBoolean()).ShouldBe(status == "error");
+            if (name == "get_symbol") body.GetProperty("code").GetString().ShouldBe("invalid_arguments");
+            if (name == "sessions_list") status.ShouldBe("ok");
+        }
+    }
+
+    [Fact]
     public void ShouldAnswerTheHandshakeOfAClient()
     {
         using var session = Start();

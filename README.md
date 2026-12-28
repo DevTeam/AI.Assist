@@ -522,6 +522,42 @@ Every tool takes a `session` when the server serves several directories.
   rather than reported as unused, and `diagnostics` runs the compiler alone, so a clean answer is not
   a project without analyzer warnings.
 
+### MCP response contract
+
+Each tool returns a JSON object in `structuredContent` and the same JSON in its text block.
+Existing tool fields stay at the top level. For example, a rejected plan can return the
+following fields alongside its edit counts and project information.
+
+```json
+{
+  "status": "refused",
+  "code": "plan_stale",
+  "reason": "The compilation changed after the plan was made. Preview again.",
+  "nextAction": "preview_again",
+  "tier": "compilation",
+  "generation": 12,
+  "stale": false,
+  "applied": false,
+  "valid": false
+}
+```
+
+| status | Meaning |
+| --- | --- |
+| `ok` | The request completed. An empty list can be a valid result. |
+| `not_found` | The requested symbol, type or location could not be identified. |
+| `partial` | Some data is unavailable, ambiguous or stale. Check the domain fields before retrying. |
+| `refused` | The request could not proceed under the current conditions. |
+| `error` | Invalid arguments, session selection or execution failure. MCP sets `isError`. |
+
+Use `code` and `nextAction` for decisions. Empty strings indicate no specific code or
+recommended action. `reason` is human-readable and can include guidance on successful calls.
+The tier describes the source of the answer. Session-wide listings use `session`. Generation
+zero indicates no compilation generation is attached. `stale` describes the workspace.
+A plan may be stale even when the workspace is current. If `applied` is true and the code is
+`refresh_required`, reload the trusted project without repeating the write.
+Cancellation and JSON-RPC protocol errors are handled outside the tool reply contract.
+
 ### What it costs
 
 - **A client that speaks MCP.** Without one, the files of `.ai/` and the commands of the tool cover

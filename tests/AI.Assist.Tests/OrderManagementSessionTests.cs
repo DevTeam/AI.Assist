@@ -56,6 +56,7 @@ public sealed class OrderManagementSessionTests
         }
 
         var loaded = Call("session_load", new { project = "Orders.slnx" });
+        loaded.GetProperty("status").GetString().ShouldBe("ok");
         loaded.GetProperty("projects").GetArrayLength().ShouldBe(2);
         var status = Call("session_status", new { });
         status.GetProperty("projects").GetArrayLength().ShouldBe(2);
@@ -96,7 +97,9 @@ public sealed class OrderManagementSessionTests
 
         repo.Write("App/Probe.cs", "public class Probe { Missing field; }");
         Call("session_status", new { }).GetProperty("code").GetString().ShouldBe("input_set_changed");
-        Call("diagnostics", new { }).GetProperty("stale").GetBoolean().ShouldBeTrue();
+        var refused = Call("diagnostics", new { });
+        refused.GetProperty("status").GetString().ShouldBe("refused");
+        refused.GetProperty("stale").GetBoolean().ShouldBeTrue();
         Call("session_load", new { });
         var diagnostics = Call("diagnostics", new { severity = "error", includeGenerated = false });
         diagnostics.GetProperty("countsById").GetProperty("CS0246").GetInt32().ShouldBeGreaterThan(0);

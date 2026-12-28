@@ -1,5 +1,3 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -16,15 +14,13 @@ namespace AI.Assist.Mcp;
 /// </remarks>
 public sealed class SessionsTool
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
 
-    public SessionsTool(IWorkspaceSessions sessions)
+    public SessionsTool(IMcpReplies replies, IWorkspaceSessions sessions)
     {
+        _replies = replies;
         _sessions = sessions;
     }
 
@@ -49,15 +45,5 @@ public sealed class SessionsTool
         });
 
     /// <summary>What the server serves and what it holds.</summary>
-    public CallToolResult List()
-    {
-        var described = _sessions.Describe();
-        var structured = JsonSerializer.SerializeToElement(described, Json);
-        return new CallToolResult
-        {
-            StructuredContent = structured,
-            Content = [new TextContentBlock { Text = structured.GetRawText() }],
-            IsError = false
-        };
-    }
+    public CallToolResult List() => _replies.Answer(_sessions.Describe);
 }

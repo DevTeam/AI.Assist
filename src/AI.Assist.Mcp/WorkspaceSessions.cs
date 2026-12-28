@@ -273,7 +273,7 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
                 }
             }
 
-            throw new InvalidOperationException(
+            throw new SessionSelectionException(
                 "This server serves " + roots.Count.ToString(CultureInfo.InvariantCulture)
                 + " sessions, so a call has to name one with the parameter session. It can serve "
                 + Names() + ". Call sessions_list to see them with their state.");
@@ -289,7 +289,7 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
             }
         }
 
-        throw new InvalidOperationException(
+        throw new SessionSelectionException(
             "No session '" + asked + "' is served by this server. It can serve " + Names()
             + ". Only a session declared when the server was started exists: a session is never opened on a "
             + "directory a request names by itself, because the right to read and write a directory is a "
@@ -353,3 +353,5 @@ public sealed class WorkspaceSessions : IWorkspaceSessions
         }
     }
 }
+
+internal sealed class SessionSelectionException(string message) : InvalidOperationException(message);

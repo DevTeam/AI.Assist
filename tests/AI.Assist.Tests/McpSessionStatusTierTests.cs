@@ -83,7 +83,7 @@ public class McpSessionStatusTierTests : IDisposable
 
     private static JsonElement Status(IWorkspaceSessions store)
     {
-        var answer = new SessionStatusTool(store, new SessionStatusReader(new TestServices())).Status();
+        var answer = new SessionStatusTool(new McpReplies(), store, new SessionStatusReader(new TestServices())).Status();
         (answer.IsError ?? false).ShouldBeFalse();
         return answer.StructuredContent!.Value;
     }

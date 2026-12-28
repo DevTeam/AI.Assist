@@ -22,12 +22,32 @@ public class McpContractTests : IDisposable
     private readonly List<string> _directories = new();
 
     [Fact]
+    public void PartialWriteResultKeepsAppliedAndNeverSuggestsRetryingTheWrite()
+    {
+        var replies = new McpReplies();
+        var reply = replies.Answer(() => new ChangeApplied { Applied = true, Valid = true, Stale = true });
+        var body = reply.StructuredContent!.Value;
+        body.GetProperty("applied").GetBoolean().ShouldBeTrue();
+        body.GetProperty("status").GetString().ShouldBe("partial");
+        body.GetProperty("code").GetString().ShouldBe("refresh_required");
+        body.GetProperty("nextAction").GetString().ShouldBe("session_load");
+        reply.IsError.ShouldBe(false);
+    }
+
+    [Fact]
+    public void CancellationIsNotAnErrorReply()
+    {
+        Should.Throw<OperationCanceledException>(() =>
+            new McpReplies().Answer<int>(() => throw new OperationCanceledException()));
+    }
+
+    [Fact]
     public void ShouldKeepTheRefusalOfAnUnknownCardThroughTheGetSymbolTool()
     {
         var root = NewDirectory();
         var sessions = Store(mapFallback: false, new SessionRoot("empty", root, mayWrite: false));
 
-        var answer = new SymbolTools(sessions).Get("T:Missing.Type");
+        var answer = new SymbolTools(new McpReplies(), sessions).Get("T:Missing.Type");
         var structured = answer.StructuredContent!.Value;
 
         // The tool once threw the card away and answered with a plain failure at the map tier; the card
@@ -45,13 +65,14 @@ public class McpContractTests : IDisposable
         var root = NewDirectory();
         var sessions = Store(mapFallback: true, new SessionRoot("empty", root, mayWrite: false));
 
-        var answer = new SymbolTools(sessions).Get("T:Missing.Type");
+        var answer = new SymbolTools(new McpReplies(), sessions).Get("T:Missing.Type");
         var structured = answer.StructuredContent!.Value;
 
         // The normal mode still answers, and the reason tells the caller why no card was found without
         // calling the session broken.
         answer.IsError.ShouldBe(false);
         structured.GetProperty("tier").GetString().ShouldBe(SessionTiers.Map);
+        structured.GetProperty("status").GetString().ShouldBe("not_found");
         structured.GetProperty("reason").GetString()!.ShouldContain("Missing.Type");
     }
 
@@ -64,7 +85,7 @@ public class McpContractTests : IDisposable
         var loaded = lease.Session.Load("Fresh", CancellationToken.None);
         loaded.Tier.ShouldBe(SessionTiers.Compilation, loaded.Reason);
 
-        var status = new SessionStatusTool(sessions, new SessionStatusReader(new TestServices())).Status();
+        var status = new SessionStatusTool(new McpReplies(), sessions, new SessionStatusReader(new TestServices())).Status();
         var structured = status.StructuredContent!.Value;
 
         // Every answer carries the provenance, and the status is the first answer a client reads: it
@@ -75,11 +96,11 @@ public class McpContractTests : IDisposable
 
         File.AppendAllText(Path.Combine(root, "Hello.cs"), "\n// edited after the load\n");
 
-        var changed = new SessionStatusTool(sessions, new SessionStatusReader(new TestServices())).Status();
+        var changed = new SessionStatusTool(new McpReplies(), sessions, new SessionStatusReader(new TestServices())).Status();
         changed.StructuredContent!.Value.GetProperty("stale").GetBoolean().ShouldBeFalse();
         changed.StructuredContent.Value.GetProperty("generation").GetInt32().ShouldBe(loaded.Generation + 1);
         File.AppendAllText(Path.Combine(root, "Fresh.csproj"), "\n");
-        var structural = new SessionStatusTool(sessions, new SessionStatusReader(new TestServices())).Status();
+        var structural = new SessionStatusTool(new McpReplies(), sessions, new SessionStatusReader(new TestServices())).Status();
         structural.StructuredContent!.Value.GetProperty("code").GetString().ShouldBe("build_input_changed");
         structural.StructuredContent.Value.GetProperty("nextAction").GetString().ShouldBe("session_load");
     }

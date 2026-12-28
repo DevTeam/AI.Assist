@@ -10,6 +10,7 @@ namespace AI.Assist.Mcp;
 /// </remarks>
 public sealed class McpHostFactory : IMcpHostFactory
 {
+    private readonly IMcpReplies _replies;
     private readonly IServices _services;
     private readonly IProjectQuery _query;
     private readonly ISessionStatusReader _status;
@@ -21,13 +22,14 @@ public sealed class McpHostFactory : IMcpHostFactory
         IProjectQuery query,
         ISessionStatusReader status,
         IStdErr stdErr,
-        IResponseBudget budget)
+        IResponseBudget budget, IMcpReplies replies)
     {
         _services = services;
         _query = query;
         _status = status;
         _stdErr = stdErr;
         _budget = budget;
+        _replies = replies;
     }
 
     public IMcpHost Create(SessionPlan plan)
@@ -36,6 +38,6 @@ public sealed class McpHostFactory : IMcpHostFactory
         // the command starts, and a session opened for one of them holds a compilation that belongs to
         // that directory alone.
         var sessions = new WorkspaceSessions(plan, _services, _query, _budget, _stdErr);
-        return new McpHost(sessions, _status, _stdErr);
+        return new McpHost(sessions, _status, _stdErr, _replies);
     }
 }

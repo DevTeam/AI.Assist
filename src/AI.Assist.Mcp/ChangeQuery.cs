@@ -424,6 +424,9 @@ public sealed partial class ChangeQuery : IChangeQuery
         {
             // A reload that fails is not a write that failed: the code is on disk, and the answer says
             // what the session could not do about it instead of reporting a half-applied change.
+            applied.Code = "refresh_required";
+            applied.NextAction = "session_load";
+            applied.Stale = true;
             applied.Reason = "Every edit of the plan is on disk, but the projects that hold it could not be "
                              + "compiled again: " + exception.Message + " Call session_load before asking about "
                              + "this code.";

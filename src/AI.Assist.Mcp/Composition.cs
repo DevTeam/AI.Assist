@@ -24,6 +24,7 @@ public partial class Composition
         .Hint(Hint.ThreadSafe, "On")
         .Arg<Core.IServices>("services")
         .Arg<int>("budget")
+        .Bind<IMcpReplies>().To<McpReplies>()
         .Bind<IStdErr>().To<StdErr>()
         .Bind<ISessionStatusReader>().To<SessionStatusReader>()
         .Bind<IMsBuild>().To<MsBuild>()

@@ -1,7 +1,5 @@
 using System;
 using System.Linq;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -17,20 +15,14 @@ namespace AI.Assist.Mcp;
 /// </remarks>
 public sealed class SessionStatusTool
 {
-    /// <summary>
-    /// Text read by a model rather than embedded into a page: the relaxed encoder keeps the response
-    /// small, and a non-Latin path is not escaped six characters at a time.
-    /// </summary>
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
     private readonly ISessionStatusReader _status;
 
-    public SessionStatusTool(IWorkspaceSessions sessions, ISessionStatusReader status)
+    public SessionStatusTool(IMcpReplies replies, IWorkspaceSessions sessions, ISessionStatusReader status)
     {
+        _replies = replies;
         _sessions = sessions;
         _status = status;
     }
@@ -55,7 +47,7 @@ public sealed class SessionStatusTool
 
     /// <summary>The status as the structured content of a result, with the same text beside it.</summary>
     public CallToolResult Status(string? session = null) =>
-        Answer(() =>
+        _replies.Answer(() =>
         {
             var lease = _sessions.ForQuery(session);
             var status = _status.Read(lease.Root);
@@ -106,38 +98,4 @@ public sealed class SessionStatusTool
 
             return status;
         });
-
-    private static CallToolResult Answer<T>(Func<T> answer)
-    {
-        try
-        {
-            var value = answer();
-            var structured = JsonSerializer.SerializeToElement(value, Json);
-            return new CallToolResult
-            {
-                StructuredContent = structured,
-                Content = [new TextContentBlock { Text = structured.GetRawText() }],
-                IsError = false
-            };
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            // A name of a session that this server does not serve is an answer with the list of the ones
-            // it does, so a client corrects its next call instead of guessing.
-            var failure = JsonSerializer.SerializeToElement(new
-            {
-                tier = SessionTiers.Map,
-                code = "request_failed",
-                nextAction = "review_reason",
-                reason = exception.Message
-            }, Json);
-
-            return new CallToolResult
-            {
-                StructuredContent = failure,
-                Content = [new TextContentBlock { Text = failure.GetRawText() }],
-                IsError = true
-            };
-        }
-    }
 }

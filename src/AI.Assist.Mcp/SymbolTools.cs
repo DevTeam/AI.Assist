@@ -1,6 +1,4 @@
 using System;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -33,15 +31,13 @@ public sealed class SymbolTools
         " The parameter session names the directory to ask about: pass the id sessions_list reports, or omit "
         + "it when the server serves one directory.";
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private readonly IMcpReplies _replies;
 
     private readonly IWorkspaceSessions _sessions;
 
-    public SymbolTools(IWorkspaceSessions sessions)
+    public SymbolTools(IMcpReplies replies, IWorkspaceSessions sessions)
     {
+        _replies = replies;
         _sessions = sessions;
     }
 
@@ -154,7 +150,7 @@ public sealed class SymbolTools
         string? session = null,
         bool inDocumentation = false,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Symbols.Find(query, Limit(limit), cursor, inDocumentation,
                 cancellationToken));
 
@@ -188,7 +184,7 @@ public sealed class SymbolTools
         string? file = null,
         string? session = null,
         CancellationToken cancellationToken = default, bool includeGenerated = true) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Symbols.Diagnostics(project, Limit(limit), cursor, severity, id, file,
                 cancellationToken, includeGenerated));
 
@@ -199,7 +195,7 @@ public sealed class SymbolTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Symbols.Impact(id, Limit(limit), cursor, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Symbols.Impact(id, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The declarations of one file, in the order they are written.</summary>
     public CallToolResult Outline(
@@ -208,14 +204,14 @@ public sealed class SymbolTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Symbols.Outline(file, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The card of one declaration, with the provenance of the answer.</summary>
     public CallToolResult Get(string id, string? session = null, CancellationToken cancellationToken = default) =>
         // The card itself carries the tier and the reason of an unknown id: a server started with
         // --no-map-fallback refuses with tier refused, and throwing it away here would report map instead.
-        Answer(() => _sessions.ForQuery(session).Symbols.Get(id, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Symbols.Get(id, cancellationToken));
 
     /// <summary>The declaration at a position of a file.</summary>
     public CallToolResult At(
@@ -224,7 +220,7 @@ public sealed class SymbolTools
         int column,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() => _sessions.ForQuery(session).Symbols.At(file, line, column, cancellationToken));
+        _replies.Answer(() => _sessions.ForQuery(session).Symbols.At(file, line, column, cancellationToken));
 
     /// <summary>The uses of one declaration.</summary>
     public CallToolResult References(
@@ -233,7 +229,7 @@ public sealed class SymbolTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Symbols.References(id, Limit(limit), cursor, cancellationToken));
 
     /// <summary>The family of one type.</summary>
@@ -243,7 +239,7 @@ public sealed class SymbolTools
         string? cursor = null,
         string? session = null,
         CancellationToken cancellationToken = default) =>
-        Answer(() =>
+        _replies.Answer(() =>
             _sessions.ForQuery(session).Symbols.Hierarchy(id, Limit(limit), cursor, cancellationToken));
 
     private static int Limit(int limit) => limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
@@ -286,39 +282,4 @@ public sealed class SymbolTools
             OpenWorld = false,
             UseStructuredContent = true
         });
-
-    private static CallToolResult Answer<T>(Func<T> answer)
-    {
-        try
-        {
-            var value = answer();
-            var structured = JsonSerializer.SerializeToElement(value, Json);
-            return new CallToolResult
-            {
-                StructuredContent = structured,
-                Content = [new TextContentBlock { Text = structured.GetRawText() }],
-                IsError = false
-            };
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            // A question a session cannot answer is an answer with the reason in it: the client learns
-            // what to do next, and the session keeps serving the rest of the repository. A name of a
-            // session that does not exist is answered the same way, with the list of the ones it serves.
-            var failure = JsonSerializer.SerializeToElement(new
-            {
-                tier = SessionTiers.Map,
-                code = "request_failed",
-                nextAction = "review_reason",
-                reason = exception.Message
-            }, Json);
-
-            return new CallToolResult
-            {
-                StructuredContent = failure,
-                Content = [new TextContentBlock { Text = failure.GetRawText() }],
-                IsError = true
-            };
-        }
-    }
 }
