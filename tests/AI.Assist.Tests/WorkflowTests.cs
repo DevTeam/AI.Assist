@@ -114,6 +114,9 @@ public class WorkflowTests
         Scalar(registryJob, "if").ShouldContain("registry_publish");
         var registryRuns = StepRuns(registryJob);
         registryRuns.ShouldContain(run => run.Contains("mcp-publisher publish", StringComparison.Ordinal));
+        var registryEnvironment = registryJob["env"] as YamlMap;
+        registryEnvironment.ShouldNotBeNull("The registry publish job has no environment for GH_TOKEN.");
+        Text(registryEnvironment, "GH_TOKEN").ShouldBe("${{ github.token }}");
     }
 
     private YamlMap JobMap()
