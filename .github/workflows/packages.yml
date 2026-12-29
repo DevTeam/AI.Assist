@@ -212,7 +212,9 @@ jobs:
       - name: Build and validate MCP Bundle
         env:
           AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
-        run: dotnet run --project ./build -c Release -- mcpb
+        run: |
+          dotnet tool restore
+          dotnet run --project ./build -c Release -- mcpb
 
       - name: Validate MCP Registry metadata
         shell: pwsh

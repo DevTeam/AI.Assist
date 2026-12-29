@@ -22,6 +22,8 @@ class BundleTarget(Commands commands, Settings settings, Env env, ProcessRunner 
         var root = env.GetPath(PathType.SolutionDirectory);
         var packages = env.GetPath(PathType.PackagesDirectory);
         Directory.CreateDirectory(packages);
+        var restore = runner.Run("dotnet", new[] { "tool", "restore" }, root);
+        restore.EnsureSuccess("MCP bundle tool restore");
 
         var publishDirectory = Path.Combine(packages, "mcpb-publish");
         if (Directory.Exists(publishDirectory))
