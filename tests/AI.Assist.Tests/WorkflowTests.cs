@@ -100,8 +100,9 @@ public class WorkflowTests
         Scalar(releaseJob, "if").ShouldContain("inputs.registry_publish");
         var releaseRuns = StepRuns(releaseJob);
         releaseRuns.ShouldContain(run => run.Contains("@(Get-ChildItem", StringComparison.Ordinal)
-            && run.Contains("-Recurse", StringComparison.Ordinal),
-            "MCP Bundle artifacts must be found below the download directory and counted as an array.");
+            && run.Contains("-Recurse", StringComparison.Ordinal)
+            && run.Contains("-Force", StringComparison.Ordinal),
+            "MCP Bundle artifacts must be found below the hidden download directory and counted as an array.");
         releaseRuns.ShouldContain(run => run.Contains("gh", StringComparison.Ordinal)
             && run.Contains("release", StringComparison.Ordinal));
         releaseRuns.ShouldContain(run => run.Contains("--prerelease", StringComparison.Ordinal));
