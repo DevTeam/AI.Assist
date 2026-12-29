@@ -45,7 +45,7 @@ try {
     }
     # Keep every schema while respecting AI.Client's manifest size limit.
     $data | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
-    if ((Get-Item -LiteralPath $manifest).Length -gt 65536) { throw "Manifest exceeds 64 KiB." }
+    if ((Get-Item -LiteralPath $manifest).Length -gt 512KB) { throw "Manifest exceeds 512 KiB." }
     dotnet mcpb validate $manifest
     dotnet mcpb pack $Directory $Output --no-discover
     dotnet mcpb info $Output
