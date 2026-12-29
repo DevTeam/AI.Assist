@@ -283,7 +283,7 @@ jobs:
           PRERELEASE: ${{ needs.release.outputs.prerelease }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $bundle = Get-ChildItem -LiteralPath bundle -Filter '*.mcpb' -File
+          $bundle = @(Get-ChildItem -LiteralPath bundle -Filter '*.mcpb' -File)
           if ($bundle.Count -ne 1) { throw 'Expected exactly one MCP Bundle artifact.' }
           $tag = $env:PACKAGE_VERSION
           $prerelease = $env:PRERELEASE -eq 'true'
