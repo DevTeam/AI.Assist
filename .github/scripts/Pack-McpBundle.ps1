@@ -15,6 +15,34 @@ try {
         throw "Discovery failed or server identity differs from manifest ($($server.version) vs $($data.version))."
     }
     if (Compare-Object $tools.name $data.tools.name -CaseSensitive) { throw "Inconsistent tool inventory." }
+    # The CLI omits explicit null defaults when serializing schemas. Preserve the wire responses.
+    $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    foreach ($arg in @((Join-Path $Directory 'AI.Assist.Cli.dll'), 'mcp', '--root', $root.FullName)) {
+        $start.ArgumentList.Add($arg)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bundle-check","version":"1"}}}')
+        foreach ($method in @('initialize', 'tools/list')) {
+            if ($method -eq 'tools/list') {
+                $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+                $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+            }
+            $line = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(30)).GetAwaiter().GetResult()
+            $response = $line | ConvertFrom-Json -AsHashtable
+            if (!$response.result) { throw "Missing MCP response for $method." }
+            $responses[$method] = $response.result
+        }
+        if (Compare-Object $tools.name $responses.'tools/list'.tools.name -CaseSensitive) { throw 'Discovery changed.' }
+    } finally {
+        $process.StandardInput.Close()
+        if (!$process.WaitForExit(3000)) { $process.Kill($true) }
+        $process.Dispose()
+    }
     # Keep every schema while respecting AI.Client's manifest size limit.
     $data | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
     if ((Get-Item -LiteralPath $manifest).Length -gt 65536) { throw "Manifest exceeds 64 KiB." }
