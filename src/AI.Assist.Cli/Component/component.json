@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "b8ddfe31-f0a6-4509-8ed1-326c93ce2303",
+  "name": "AI.Assist (C# / .NET)",
+  "version": "@PACKAGE_VERSION@",
+  "icon": "M8 5l-6 7 6 7 M16 5l6 7 -6 7 M14 3l-4 18",
+  "server": {
+    "transport": "stdio",
+    "entryPoint": "AI.Assist.Cli.dll",
+    "arguments": [
+      "mcp"
+    ]
+  },
+  "skills": [
+    "code-map",
+    "code-impact",
+    "code-diagnose",
+    "code-change"
+  ]
+}

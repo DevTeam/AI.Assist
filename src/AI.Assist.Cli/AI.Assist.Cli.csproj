@@ -29,4 +29,18 @@
         <PackageReference Include="Pure.DI" Version="$(PureDiPackageVersion)" PrivateAssets="all"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <Content Pack="false" Include="Component/skills/**/SKILL.md" Link="skills/%(RecursiveDir)SKILL.md"
+                 CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Pack="false" Include="$(IntermediateOutputPath)component.json" Link="component.json"
+                 CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <Target Name="WriteComponentManifest" BeforeTargets="PrepareForBuild">
+        <PropertyGroup>
+            <ManifestText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Component/component.json').Replace('@PACKAGE_VERSION@', '$(PackageVersion)'))</ManifestText>
+        </PropertyGroup>
+        <WriteLinesToFile File="$(IntermediateOutputPath)component.json" Lines="$(ManifestText)"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    </Target>
 </Project>
