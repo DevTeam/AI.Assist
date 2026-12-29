@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -101,5 +103,6 @@ public sealed class McpHost : IMcpHost
     }
 
     private static string Version() =>
-        typeof(McpHost).Assembly.GetName().Version?.ToString() ?? "0.0.0";
+        typeof(McpHost).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(item => item.Key == "McpVersion").Value ?? "0.0.0";
 }

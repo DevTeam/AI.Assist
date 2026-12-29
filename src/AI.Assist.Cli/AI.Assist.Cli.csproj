@@ -53,6 +53,6 @@
             <BundleOutput Condition="'$(BundleOutput)' == ''">$(MSBuildProjectDirectory)/../../.packages</BundleOutput>
         </PropertyGroup>
         <MakeDir Directories="$(BundleOutput)" />
-        <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(BundleOutput)/ai-assist-$(PackageVersion)-$(TargetFramework).mcpb" Overwrite="true" />
+        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/../../.github/scripts/Pack-McpBundle.ps1&quot; -Directory &quot;$([System.IO.Path]::GetFullPath('$(PublishDir).'))&quot; -Output &quot;$(BundleOutput)/ai-assist-$(PackageVersion)-$(TargetFramework).mcpb&quot;" />
     </Target>
 </Project>
