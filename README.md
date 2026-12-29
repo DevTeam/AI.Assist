@@ -888,3 +888,11 @@ Edit src/AI.Assist.Cli/Component to change the shipped catalog. Keep the compone
 The manifest lists skill directory names. Each must match the skill name and use a lowercase slug.
 The client validates the executable and controls project grants. The component test compares the
 union of declared MCP tools with the running server's tools/list response.
+
+## MCP Bundles
+
+Run `dotnet publish src/AI.Assist.Cli -f net11.0 -c Release -p:Version=1.0.0-beta06 -p:CreateMcpBundle=true -p:UseAppHost=false -o .packages/mcpb06` into a fresh directory.
+Validate with `npx @anthropic-ai/mcpb@2.1.2 validate .packages/mcpb06/manifest.json`.
+The unsigned framework-dependent bundle requires dotnet on PATH and a compatible SDK.
+Select a trusted directory. MSBuild may execute project code even though the stdio configuration disables file edits.
+AI.Client uses component.json for its own project grants and playbooks. Other hosts can use manifest.json independently.

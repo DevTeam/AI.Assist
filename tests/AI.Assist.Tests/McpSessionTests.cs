@@ -27,6 +27,17 @@ public class McpSessionTests
         manifest.GetProperty("version").GetString()!.ShouldNotContain("@");
         manifest.GetProperty("icon").GetString()!.ShouldStartWith("M");
         var server = manifest.GetProperty("server");
+        var bundle = JsonElement.Parse(File.ReadAllText(Path.Combine(root, "manifest.json")));
+        bundle.GetProperty("version").GetString().ShouldBe(manifest.GetProperty("version").GetString());
+        bundle.GetProperty("name").GetString().ShouldBe("ai-assist");
+        File.Exists(Path.Combine(root, bundle.GetProperty("icon").GetString()!)).ShouldBeTrue();
+        bundle.GetProperty("user_config").GetProperty("project_root").GetProperty("required").GetBoolean().ShouldBeTrue();
+        var binary = bundle.GetProperty("server");
+        binary.GetProperty("entry_point").GetString().ShouldBe(server.GetProperty("entryPoint").GetString());
+        var config = binary.GetProperty("mcp_config");
+        config.GetProperty("command").GetString().ShouldBe("dotnet");
+        config.GetProperty("args").EnumerateArray().Select(arg => arg.GetString()).ToArray()
+            .ShouldBe(new[] { "${__dirname}/AI.Assist.Cli.dll", "mcp", "--root", "${user_config.project_root}" });
         File.Exists(Path.Combine(root, server.GetProperty("entryPoint").GetString()!)).ShouldBeTrue();
         server.GetProperty("arguments")[0].GetString().ShouldBe("mcp");
         var skills = manifest.GetProperty("skills").EnumerateArray().Select(item => item.GetString()!).ToArray();
