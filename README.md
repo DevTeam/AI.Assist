@@ -891,8 +891,20 @@ union of declared MCP tools with the running server's tools/list response.
 
 ## MCP Bundles
 
-Run `dotnet publish src/AI.Assist.Cli -f net11.0 -c Release -p:Version=1.0.0-beta06 -p:CreateMcpBundle=true -p:UseAppHost=false -o .packages/mcpb06` into a fresh directory.
-Validate with `npx @anthropic-ai/mcpb@2.1.2 validate .packages/mcpb06/manifest.json`.
+From the repository root, use PowerShell 7.4+, the .NET 11 SDK and the .NET 8 runtime for the local CLI.
+Use a fresh output directory for each publish.
+
+```powershell
+dotnet tool restore
+dotnet publish src/AI.Assist.Cli -f net11.0 -c Release -p:Version=1.0.0-beta07 -p:CreateMcpBundle=true -p:UseAppHost=false -o .packages/mcpb07
+```
+
+The pinned mcpb.cli discovers the published server against an empty temporary directory.
+It writes Windows static responses into the published manifest. The build checks identity and tool names,
+compacts the manifest for AI.Client and packs it again without starting a second server.
+Only bundle builds require this tool. Ordinary NuGet packing and client installations remain independent.
+Run `./.github/scripts/Test-McpBundle.ps1 -Version 1.0.0-beta07` for the CI check with Node.js and npx.
+It unpacks the artifact, compares manifest hashes and runs both validators.
 The unsigned framework-dependent bundle requires dotnet on PATH and a compatible SDK.
 Select a trusted directory. MSBuild may execute project code even though the stdio configuration disables file edits.
 AI.Client uses component.json for its own project grants and playbooks. Other hosts can use manifest.json independently.

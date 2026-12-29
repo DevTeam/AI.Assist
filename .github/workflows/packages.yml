@@ -198,6 +198,20 @@ jobs:
           PACKAGE_VERSION: ${{ needs.release.outputs.version }}
         run: ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $env:PACKAGE_VERSION
 
+      - name: Build and validate MCP Bundle
+        shell: pwsh
+        env:
+          AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
+        run: ./.github/scripts/Test-McpBundle.ps1 -Version $env:AI_ASSIST_VERSION
+
+      - name: Save MCP Bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: mcp-bundle
+          path: .packages/*.mcpb
+          include-hidden-files: true
+          if-no-files-found: error
+
       - name: Save NuGet packages
         uses: actions/upload-artifact@v6
         with:
