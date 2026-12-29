@@ -138,7 +138,8 @@ public sealed class RoslynQuery : IRoslynQuery
         }
 
         var text = model.SyntaxTree.GetText();
-        result.File = _services.Paths.Relative(project.Request?.BaseDirectory ?? _session.Root, model.SyntaxTree.FilePath);
+        var baseDirectory = project.Request?.BaseDirectory ?? _session.Root;
+        result.File = _services.Paths.Relative(baseDirectory, model.SyntaxTree.FilePath);
         result.At = line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture);
         result.Text = text.Lines[line - 1].ToString().Trim();
         result.Node = node.Kind().ToString();
@@ -1278,7 +1279,7 @@ public sealed class RoslynQuery : IRoslynQuery
             foreach (var member in TypesOf(project).SelectMany(type => type.GetMembers()).Distinct(SymbolEqualityComparer.Default))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (member == null || member.IsImplicitlyDeclared) continue;
+                if (member.IsImplicitlyDeclared) continue;
                 foreach (var call in CallsOf(member, projects))
                 {
                     if (!incoming.TryGetValue(call.Entry.Callee, out var edges))
@@ -1446,7 +1447,7 @@ public sealed class RoslynQuery : IRoslynQuery
                 {
                     Caller = DocumentationCommentId.CreateDeclarationId(member.OriginalDefinition) ?? string.Empty,
                     CallerSignature = _services.SymbolFormat.Compact(member),
-                    Callee = DocumentationCommentId.CreateDeclarationId(((callee as IMethodSymbol)?.ReducedFrom ?? callee).OriginalDefinition) ?? string.Empty,
+                    Callee = DocumentationCommentId.CreateDeclarationId((callee.ReducedFrom ?? callee).OriginalDefinition) ?? string.Empty,
                     CalleeSignature = _services.SymbolFormat.Compact(callee),
                     IsLocal = callee.Locations.Any(location => location.IsInSource)
                 };

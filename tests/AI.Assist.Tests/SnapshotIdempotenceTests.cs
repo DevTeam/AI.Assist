@@ -37,14 +37,14 @@ public class SnapshotIdempotenceTests
         block.ShouldNotBeNull();
 
         _services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
-        _services.SnapshotWriter.WriteBlock(repo.Root, block!);
+        _services.SnapshotWriter.WriteBlock(repo.Root, block);
         var before = SnapshotFiles(repo.PathOf(IMapSchema.SnapshotDirectory));
         before.Count.ShouldBeGreaterThanOrEqualTo(4);
 
         // A file system gives a write a new modification time; a pause makes a rewrite visible.
         Thread.Sleep(1200);
         _services.SnapshotWriter.Write(repo.Root, map, "1.0.0", IMapSchema.MapBudget);
-        _services.SnapshotWriter.WriteBlock(repo.Root, block!);
+        _services.SnapshotWriter.WriteBlock(repo.Root, block);
 
         var after = SnapshotFiles(repo.PathOf(IMapSchema.SnapshotDirectory));
         after.Keys.ShouldBe(before.Keys);

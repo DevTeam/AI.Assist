@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using AI.Assist.Abstractions;
 
 namespace AI.Assist.Tests;
 

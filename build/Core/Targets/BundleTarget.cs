@@ -165,8 +165,8 @@ class BundleTarget(Commands commands, Settings settings, Env env, ProcessRunner 
             }
 
             // The CLI omits explicit null defaults when serializing schemas. Preserve the wire responses.
-            var initialize = Probe(root, directory, tempRoot.FullName, "initialize", null, 1);
-            var list = Probe(root, directory, tempRoot.FullName, "tools/list", initialize, 2);
+            var initialize = Probe(root, directory, tempRoot.FullName, "initialize", null);
+            var list = Probe(root, directory, tempRoot.FullName, "tools/list", initialize);
             var liveNames = list.GetProperty("tools").EnumerateArray()
                 .Select(tool => tool.GetProperty("name").GetString())
                 .OfType<string>()
@@ -211,7 +211,7 @@ class BundleTarget(Commands commands, Settings settings, Env env, ProcessRunner 
         }
     }
 
-    private static JsonElement Probe(string root, string directory, string tempRoot, string method, JsonElement? previous, int id)
+    private static JsonElement Probe(string root, string directory, string tempRoot, string method, JsonElement? previous)
     {
         var startInfo = new System.Diagnostics.ProcessStartInfo("dotnet")
         {

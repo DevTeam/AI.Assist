@@ -81,7 +81,7 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
             return null;
         }
 
-        return services.SettingsReader.TryRead(properties, projectPath!);
+        return services.SettingsReader.TryRead(properties, projectPath);
     }
 
     private void Generate(IServices services, SourceProductionContext context, Compilation compilation, MapSettings? settings)
@@ -93,9 +93,9 @@ public sealed class CodeMapGenerator : IIncrementalGenerator
         }
 
         MapFiles? files = null;
+        string factsSource;
         try
         {
-            var factsSource = string.Empty;
             files = Render(services, compilation, settings, context.CancellationToken, out factsSource);
 
             // The map goes to the disk here and only when its bytes differ from what is already there.

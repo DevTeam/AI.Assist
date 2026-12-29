@@ -82,7 +82,7 @@ public class FileCardLiteralsTests
 
         var entry = _map.Find(result, "M:Secrets.Configure(System.String)");
         entry.ShouldNotBeNull();
-        entry!.Signature.ShouldBe("public void Configure(string key)");
+        entry.Signature.ShouldBe("public void Configure(string key)");
     }
 
     /// <summary>The whole map of such a source must not carry the literal, wherever it is written.</summary>

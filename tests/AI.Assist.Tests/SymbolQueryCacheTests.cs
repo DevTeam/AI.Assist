@@ -101,9 +101,9 @@ public class SymbolQueryCacheTests : IDisposable
     {
         var field = typeof(SymbolQuery).GetField("_indexes", BindingFlags.Instance | BindingFlags.NonPublic);
         field.ShouldNotBeNull("SymbolQuery no longer holds the index cache field _indexes this test guards.");
-        var cache = field!.GetValue(symbols);
+        var cache = field.GetValue(symbols);
         cache.ShouldNotBeNull();
-        return ((ICollection)cache!).Count;
+        return ((ICollection)cache).Count;
     }
 
     /// <summary>The directories this test created, removed when it is done with them.</summary>

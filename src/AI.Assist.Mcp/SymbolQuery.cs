@@ -333,14 +333,6 @@ public sealed class SymbolQuery : ISymbolQuery
     private static int TextLength<T>(T answer) => JsonSerializer.Serialize(answer, Json).Length;
 
     /// <summary>
-    /// What one record costs in the answer: the characters of its JSON, which is what the client
-    /// receives. A record that costs nothing to measure would let a page exceed the budget it was cut
-    /// by, so every answer shape is measured through the same serializer that writes it.
-    /// </summary>
-    private static int Measure(object? record) =>
-        record == null ? 0 : JsonSerializer.Serialize(record, Json).Length;
-
-    /// <summary>
     /// The declaration at a position of a loaded file. The member under the position wins, and the
     /// member that contains it is reported beside it: a caller with a caret in a method body wants the
     /// method, and a caller on a call inside it wants the call.

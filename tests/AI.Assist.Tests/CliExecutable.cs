@@ -6,7 +6,7 @@ namespace AI.Assist.Tests;
 /// </summary>
 public static class CliExecutable
 {
-    public static string File { get; } = System.IO.Path.Combine(
+    public static string File { get; } = Path.Combine(
         AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "AI.Assist.Cli.exe" : "AI.Assist.Cli");
 }

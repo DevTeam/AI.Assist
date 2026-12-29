@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;

@@ -107,7 +107,7 @@ public class SnapshotScopeTests
         console.Out.ShouldContain("Published 1 projects");
         var manifest = _services.SnapshotWriter.Read(repo.Root);
         manifest.ShouldNotBeNull();
-        manifest!.Projects.ShouldHaveSingleItem().Project.ShouldBe("App");
+        manifest.Projects.ShouldHaveSingleItem().Project.ShouldBe("App");
         repo.Read(".ai/MAP.md").ShouldNotContain("Sample.Order");
         repo.Exists(".ai/symbols/Sample.ndjson").ShouldBeFalse();
 

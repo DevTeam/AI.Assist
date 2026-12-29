@@ -60,7 +60,7 @@ public class GeneratorFactsTests
     /// Runs the generator again the way an editor does after a change on the disk: the compilation is
     /// a new one, so the incremental driver cannot answer from its cache of the previous pass.
     /// </summary>
-    private static GeneratorRun Refresh(GeneratorRun run) =>
+    private static void Refresh(GeneratorRun run) =>
         run.Update(editor => editor.SetText(OrderFile, OrderSource));
 
     private IndexRequest Request(TempRepo repo)

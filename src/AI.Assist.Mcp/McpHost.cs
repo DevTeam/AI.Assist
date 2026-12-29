@@ -75,7 +75,7 @@ public sealed class McpHost : IMcpHost
                             }
                             // Binding failures occur before the tool delegate can format its reply.
                             return result is { IsError: true, StructuredContent: null, Content: [TextContentBlock text] }
-                                ? replies.InvalidArguments(text.Text ?? "Invalid arguments.")
+                                ? replies.InvalidArguments(text.Text is { Length: > 0 } message ? message : "Invalid arguments.")
                                 : result;
                         }]
                     }
