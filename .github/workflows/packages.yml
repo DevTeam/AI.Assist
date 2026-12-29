@@ -199,16 +199,17 @@ jobs:
         run: ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $env:PACKAGE_VERSION
 
       - name: Build and validate MCP Bundle
-        shell: pwsh
         env:
           AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
-        run: ./.github/scripts/Test-McpBundle.ps1 -Version $env:AI_ASSIST_VERSION
+        run: dotnet run --project ./build -c Release -- mcpb
 
       - name: Save MCP Bundle
         uses: actions/upload-artifact@v6
         with:
           name: mcp-bundle
-          path: .packages/*.mcpb
+          path: |
+            .packages/*.mcpb
+            server.json
           include-hidden-files: true
           if-no-files-found: error
 
@@ -220,6 +221,45 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  # Prepares the release metadata without publishing anything. A release is attached manually from
+  # the existing tag and the saved bundle when the maintainer is ready.
+  mcpb-release:
+    if: ${{ needs.release.outputs.publish == 'true' }}
+    needs: [ release, pack ]
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mcp-bundle
+          path: bundle
+
+      - name: Check MCPB registry metadata
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Get-ChildItem -LiteralPath bundle -Filter '*.mcpb' -File
+          if ($bundle.Count -ne 1) { throw 'Expected exactly one MCP Bundle artifact.' }
+          $metadata = Get-Content -Raw -LiteralPath bundle/server.json | ConvertFrom-Json
+          if ($metadata.version -ne $env:PACKAGE_VERSION) { throw 'server.json version differs from the release version.' }
+          if ($metadata.name -ne 'io.github.DevTeam/ai-assist') { throw 'Unexpected MCP Registry name.' }
+          $package = $metadata.packages | Where-Object { $_.registryType -eq 'mcpb' } | Select-Object -First 1
+          if (!$package) { throw 'server.json has no MCPB package entry.' }
+          $hash = (Get-FileHash -LiteralPath $bundle.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($package.fileSha256 -ne $hash) { throw 'server.json fileSha256 differs from the MCP Bundle artifact.' }
+          Write-Host "GitHub Release asset: $($bundle.Name)"
+          Write-Host "sha256:$hash"
 
   # Publishes the artifact of the pack job without rebuilding it. It runs only when a person asked for
   # it by hand and the version has a tag, so a tag alone never publishes anything.

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.DevTeam/ai-assist",
+  "title": "AI.Assist",
+  "description": "Compile-time code map for AI agents: signatures, spans, dependencies and file cards.",
+  "repository": {
+    "url": "https://github.com/DevTeam/AI.Assist",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/DevTeam/AI.Assist/releases/download/1.0.0/ai-assist-1.0.0-net11.0.mcpb",
+      "fileSha256": "1ef84cf0410d9413c763b75d7a2afc3694976c6e09a182c9c3d6e244e2d1bfa6",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

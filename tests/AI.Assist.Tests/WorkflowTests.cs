@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 namespace AI.Assist.Tests;
 
@@ -67,6 +68,38 @@ public class WorkflowTests
 
         Scalar(verify.step, "if").ShouldContain("matrix.tool");
         Scalar(verify.step, "if").ShouldContain("net11.0");
+    }
+
+    [Fact]
+    public void ShouldBuildMcpBundleThroughTheBuildTool()
+    {
+        var checkRuns = StepRuns(JobMap()["packages"] as YamlMap ?? throw new InvalidOperationException("There is no packages job."));
+        var release = Yaml.Parse(File.ReadAllText(Path.Combine(Root, ".github", "workflows", "packages.yml")));
+        var releaseJobs = release["jobs"] as YamlMap ?? throw new InvalidOperationException("The release workflow has no jobs mapping.");
+        var packRuns = StepRuns((YamlMap)releaseJobs["pack"]!);
+
+        foreach (var runs in new[] { checkRuns, packRuns })
+        {
+            runs.ShouldContain(
+                run => run.EndsWith("-- mcpb", StringComparison.Ordinal),
+                "The MCP Bundle must be built and validated through the build target.");
+            runs.ShouldNotContain(
+                run => run.Contains("Test-McpBundle", StringComparison.Ordinal),
+                "The retired PowerShell MCP Bundle script must not be called by CI.");
+        }
+
+        var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "server.json"))).RootElement;
+        metadata.GetProperty("name").GetString().ShouldBe("io.github.DevTeam/ai-assist");
+        var package = metadata.GetProperty("packages").EnumerateArray().Single();
+        package.GetProperty("registryType").GetString().ShouldBe("mcpb");
+        package.GetProperty("identifier").GetString().ShouldEndWith(".mcpb");
+        package.GetProperty("fileSha256").GetString().ShouldNotBeNullOrWhiteSpace();
+
+        var releaseJob = releaseJobs["mcpb-release"] as YamlMap;
+        releaseJob.ShouldNotBeNull("The release workflow has no MCPB release preparation job.");
+        var releaseRuns = StepRuns(releaseJob);
+        releaseRuns.ShouldContain(run => run.Contains("server.json", StringComparison.Ordinal));
+        releaseRuns.ShouldNotContain(run => run.Contains("mcp-publisher publish", StringComparison.Ordinal));
     }
 
     private YamlMap JobMap()

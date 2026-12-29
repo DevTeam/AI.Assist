@@ -151,8 +151,7 @@ jobs:
           ./.github/scripts/Validate-NuGetPackages.ps1 -Directory .packages -Version $version
 
       - name: Build and validate MCP Bundle
-        shell: pwsh
-        run: ./.github/scripts/Test-McpBundle.ps1
+        run: dotnet run --project ./build -c Release -- mcpb
 
       - name: Save MCP Bundle
         uses: actions/upload-artifact@v6

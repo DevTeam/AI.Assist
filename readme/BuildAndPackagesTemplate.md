@@ -19,11 +19,15 @@ consumer builds against them and their identity and contents are validated, kept
 SemVer, no `v` prefix — or manually by **Actions → Release → Run workflow** with the version in
 `tag`; a manual run without that tag builds the selected branch and cannot publish. The workflow
 builds and tests the tagged commit once per framework of the tool in parallel, packs the packages
-with the tag version, validates their identity and contents, and keeps them as the `nuget-packages`
-artifact for 30 days.
+with the tag version, packs and validates the MCP Bundle with the `mcpb` build target, validates
+their identity and contents, and keeps the NuGet and MCP Bundle artifacts for 30 days. The
+`server.json` artifact records the GitHub Release URL and the exact SHA-256 of the `.mcpb` file for
+MCP Registry metadata.
 
 Publishing is a separate job and never happens automatically: it runs only when a manual run has
 `publish` checked, and only for a version that has a tag. It needs the `NUGET_USER` secret and the
 `nuget` environment; existing versions are skipped, so a partial publication is resumed by rerunning
-the job. Until a release is asked for, a tag just produces the artifact.
+the job. The `mcpb-release` job only checks the MCPB metadata and prints the asset name and hash;
+it does not create a GitHub Release or run `mcp-publisher publish`. Until a release is asked for, a
+tag just produces the artifact.
 

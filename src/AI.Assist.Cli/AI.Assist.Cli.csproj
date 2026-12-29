@@ -48,11 +48,4 @@
         <WriteLinesToFile File="$(IntermediateOutputPath)component.json" Lines="$(ManifestText)"
                           Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
     </Target>
-    <Target Name="CreateMcpBundle" AfterTargets="Publish" Condition="'$(CreateMcpBundle)' == 'true'">
-        <PropertyGroup>
-            <BundleOutput Condition="'$(BundleOutput)' == ''">$(MSBuildProjectDirectory)/../../.packages</BundleOutput>
-        </PropertyGroup>
-        <MakeDir Directories="$(BundleOutput)" />
-        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/../../.github/scripts/Pack-McpBundle.ps1&quot; -Directory &quot;$([System.IO.Path]::GetFullPath('$(PublishDir).'))&quot; -Output &quot;$(BundleOutput)/ai-assist-$(PackageVersion)-$(TargetFramework).mcpb&quot;" />
-    </Target>
 </Project>
