@@ -18,6 +18,43 @@ public class McpSessionTests
     private readonly RepositoryLocations _locations = new();
 
     [Fact]
+    public void ComponentManifestShipsEveryPlaybookAndCoversTheLiveTools()
+    {
+        var root = AppContext.BaseDirectory;
+        var manifest = JsonElement.Parse(File.ReadAllText(Path.Combine(root, "component.json")));
+        manifest.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        manifest.GetProperty("version").GetString().ShouldNotBeNullOrWhiteSpace();
+        manifest.GetProperty("version").GetString()!.ShouldNotContain("@");
+        manifest.GetProperty("icon").GetString()!.ShouldStartWith("M");
+        var server = manifest.GetProperty("server");
+        File.Exists(Path.Combine(root, server.GetProperty("entryPoint").GetString()!)).ShouldBeTrue();
+        server.GetProperty("arguments")[0].GetString().ShouldBe("mcp");
+        var skills = manifest.GetProperty("skills").EnumerateArray().Select(item => item.GetString()!).ToArray();
+        skills.Order().ShouldBe(new[] { "code-change", "code-diagnose", "code-impact", "code-map" });
+        var covered = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in skills)
+        {
+            var lines = File.ReadAllLines(Path.Combine(root, "skills", id, "SKILL.md"));
+            lines.ShouldContain("name: " + id);
+            lines.ShouldContain(line => line.StartsWith("  icon: 'M", StringComparison.Ordinal));
+            var tools = lines.Single(line => line.StartsWith("allowed-tools: ", StringComparison.Ordinal))
+                ["allowed-tools: ".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            tools.Contains("apply_change").ShouldBe(id == "code-change");
+            covered.UnionWith(tools);
+        }
+        covered.ExceptWith(["tool_search", "read_text_file", "grep_files", "search_files", "ask_user"]);
+        using var session = Start();
+        session.Request(1, "initialize", new
+        {
+            protocolVersion = "2025-06-18", capabilities = new { },
+            clientInfo = new { name = "component", version = "1" }
+        });
+        session.Notify("notifications/initialized");
+        var listed = session.Request(2, "tools/list", new { }).GetProperty("result").GetProperty("tools");
+        covered.Order().ShouldBe(listed.EnumerateArray().Select(item => item.GetProperty("name").GetString()!).Order());
+    }
+
+    [Fact]
     public void EveryToolReturnsTheSameJsonContractEvenWhenBindingFails()
     {
         using var repo = new TempRepo();

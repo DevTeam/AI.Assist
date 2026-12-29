@@ -876,3 +876,15 @@ the job. Until a release is asked for, a tag just produces the artifact.
 ## License
 
 [MIT](LICENSE)
+
+### AI.Client component
+
+The AI.Assist.Cli tool package carries the server, component.json and four read-only C# playbooks
+together under each tools/<framework>/any directory. The build stamps the package version into
+the manifest. Each SKILL.md contains its own 24 by 24 SVG path. The component icon uses the same
+format. No external icon files or downloads are required.
+
+Edit src/AI.Assist.Cli/Component to change the shipped catalog. Keep the component GUID stable.
+The manifest lists skill directory names. Each must match the skill name and use a lowercase slug.
+The client validates the executable and controls project grants. The component test compares the
+union of declared MCP tools with the running server's tools/list response.
