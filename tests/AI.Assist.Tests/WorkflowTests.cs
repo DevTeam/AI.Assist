@@ -96,10 +96,19 @@ public class WorkflowTests
         package.GetProperty("fileSha256").GetString().ShouldNotBeNullOrWhiteSpace();
 
         var releaseJob = releaseJobs["mcpb-release"] as YamlMap;
-        releaseJob.ShouldNotBeNull("The release workflow has no MCPB release preparation job.");
+        releaseJob.ShouldNotBeNull("The release workflow has no MCPB release job.");
         var releaseRuns = StepRuns(releaseJob);
-        releaseRuns.ShouldContain(run => run.Contains("server.json", StringComparison.Ordinal));
+        releaseRuns.ShouldContain(run => run.Contains("gh", StringComparison.Ordinal)
+            && run.Contains("release", StringComparison.Ordinal));
+        releaseRuns.ShouldContain(run => run.Contains("--prerelease", StringComparison.Ordinal));
         releaseRuns.ShouldNotContain(run => run.Contains("mcp-publisher publish", StringComparison.Ordinal));
+
+        var registryJob = releaseJobs["mcp-registry-publish"] as YamlMap;
+        registryJob.ShouldNotBeNull("The release workflow has no MCP Registry publish job.");
+        Scalar(registryJob, "environment").ShouldBe("mcp-registry-publish");
+        Scalar(registryJob, "if").ShouldContain("registry_publish");
+        var registryRuns = StepRuns(registryJob);
+        registryRuns.ShouldContain(run => run.Contains("mcp-publisher publish", StringComparison.Ordinal));
     }
 
     private YamlMap JobMap()

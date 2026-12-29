@@ -19,6 +19,10 @@ on:
         description: 'Publish the built packages to NuGet.org'
         default: false
         type: boolean
+      registry_publish:
+        description: 'Publish MCPB metadata to MCP Registry after a GitHub Release exists'
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -42,6 +46,8 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       commit: ${{ steps.release.outputs.commit }}
       publish: ${{ steps.release.outputs.publish }}
+      registry_publish: ${{ steps.release.outputs.registry_publish }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,10 +59,13 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
           PUBLISH_PACKAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || 'false' }}
+          REGISTRY_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.registry_publish || 'false' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = $env:RELEASE_TAG
           $publish = $env:PUBLISH_PACKAGES -eq 'true'
+          $registryPublish = $env:REGISTRY_PUBLISH -eq 'true'
+          $prerelease = $version.Contains('-')
           # Canonical SemVer without a v prefix or build metadata.
           if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$') {
             throw "Version must be canonical, such as 1.0.0 or 1.0.0-preview.1, but it is '$version'."
@@ -94,7 +103,9 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "commit=$commit" >> $env:GITHUB_OUTPUT
           "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "Version: $version`n`nSource: $source`n`nCommit: $commit`n`nPublish: $publish" >> $env:GITHUB_STEP_SUMMARY
+          "registry_publish=$($registryPublish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "prerelease=$($prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "Version: $version`n`nSource: $source`n`nCommit: $commit`n`nPublish: $publish`n`nRegistry publish: $registryPublish`n`nPrerelease: $prerelease" >> $env:GITHUB_STEP_SUMMARY
 
   # The tool targets net10.0 and net11.0, so the resolved commit is built and tested once per
   # framework in parallel. Both properties are MSBuild properties read from the environment:
@@ -203,6 +214,24 @@ jobs:
           AI_ASSIST_VERSION: ${{ needs.release.outputs.version }}
         run: dotnet run --project ./build -c Release -- mcpb
 
+      - name: Validate MCP Registry metadata
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Get-ChildItem -LiteralPath .packages -Filter '*.mcpb' -File | Select-Object -First 1
+          if (!$bundle) { throw 'Expected one MCP Bundle artifact.' }
+          $metadata = Get-Content -Raw -LiteralPath server.json | ConvertFrom-Json
+          if ($metadata.version -ne $env:PACKAGE_VERSION) { throw 'server.json version differs from the release version.' }
+          $package = $metadata.packages | Where-Object { $_.registryType -eq 'mcpb' } | Select-Object -First 1
+          if (!$package) { throw 'server.json has no MCPB package entry.' }
+          $expected = "https://github.com/DevTeam/AI.Assist/releases/download/$env:PACKAGE_VERSION/ai-assist-$env:PACKAGE_VERSION-net11.0.mcpb"
+          if ($package.identifier -ne $expected) { throw "server.json identifier differs from '$expected'." }
+          $hash = (Get-FileHash -LiteralPath $bundle.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($package.fileSha256 -ne $hash) { throw 'server.json fileSha256 differs from the MCP Bundle artifact.' }
+          Write-Host "MCP Registry metadata: $expected (sha256:$hash)"
+
       - name: Save MCP Bundle
         uses: actions/upload-artifact@v6
         with:
@@ -222,13 +251,58 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Prepares the release metadata without publishing anything. A release is attached manually from
-  # the existing tag and the saved bundle when the maintainer is ready.
+  # Creates the GitHub Release that holds the MCPB asset. It runs for every pushed version tag;
+  # beta tags are marked as prereleases so they stay below the final 1.0.0 in the registry.
   mcpb-release:
-    if: ${{ needs.release.outputs.publish == 'true' }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     needs: [ release, pack ]
     runs-on: ubuntu-latest
     environment: nuget
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mcp-bundle
+          path: bundle
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+          PRERELEASE: ${{ needs.release.outputs.prerelease }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Get-ChildItem -LiteralPath bundle -Filter '*.mcpb' -File
+          if ($bundle.Count -ne 1) { throw 'Expected exactly one MCP Bundle artifact.' }
+          $tag = $env:PACKAGE_VERSION
+          $prerelease = $env:PRERELEASE -eq 'true'
+          gh release view $tag --repo DevTeam/AI.Assist | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $bundle.FullName --clobber --repo DevTeam/AI.Assist
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub Release upload failed.' }
+          }
+          else {
+            $releaseArgs = @('release', 'create', $tag, $bundle.FullName, '--title', "AI.Assist $tag", '--notes', "AI.Assist $tag", '--repo', 'DevTeam/AI.Assist')
+            if ($prerelease) { $releaseArgs += '--prerelease' }
+            & gh @releaseArgs
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
+          }
+
+  # Publishes metadata to the MCP Registry only when the maintainer explicitly asks for it.
+  mcp-registry-publish:
+    if: ${{ needs.release.outputs.registry_publish == 'true' && github.event_name == 'workflow_dispatch' }}
+    needs: [ release, pack, mcpb-release ]
+    runs-on: ubuntu-latest
+    environment: mcp-registry-publish
     permissions:
       contents: read
       id-token: write
@@ -243,23 +317,30 @@ jobs:
           name: mcp-bundle
           path: bundle
 
-      - name: Check MCPB registry metadata
+      - name: Install and verify mcp-publisher
+        shell: pwsh
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.48
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = "mcp-publisher_linux_amd64.tar.gz"
+          $base = "https://github.com/modelcontextprotocol/registry/releases/download/$env:MCP_PUBLISHER_VERSION"
+          Invoke-WebRequest "$base/$archive" -OutFile $archive
+          tar -xzf $archive mcp-publisher
+          Get-Item mcp-publisher | Out-String | Write-Host
+
+      - name: Publish MCP Registry metadata
         shell: pwsh
         env:
           PACKAGE_VERSION: ${{ needs.release.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $bundle = Get-ChildItem -LiteralPath bundle -Filter '*.mcpb' -File
-          if ($bundle.Count -ne 1) { throw 'Expected exactly one MCP Bundle artifact.' }
-          $metadata = Get-Content -Raw -LiteralPath bundle/server.json | ConvertFrom-Json
-          if ($metadata.version -ne $env:PACKAGE_VERSION) { throw 'server.json version differs from the release version.' }
-          if ($metadata.name -ne 'io.github.DevTeam/ai-assist') { throw 'Unexpected MCP Registry name.' }
-          $package = $metadata.packages | Where-Object { $_.registryType -eq 'mcpb' } | Select-Object -First 1
-          if (!$package) { throw 'server.json has no MCPB package entry.' }
-          $hash = (Get-FileHash -LiteralPath $bundle.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($package.fileSha256 -ne $hash) { throw 'server.json fileSha256 differs from the MCP Bundle artifact.' }
-          Write-Host "GitHub Release asset: $($bundle.Name)"
-          Write-Host "sha256:$hash"
+          gh release view $env:PACKAGE_VERSION --repo DevTeam/AI.Assist | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release $env:PACKAGE_VERSION must exist before MCP Registry publish." }
+          & ./mcp-publisher login github-oidc
+          if ($LASTEXITCODE -ne 0) { throw 'MCP Registry login failed.' }
+          & ./mcp-publisher publish bundle/server.json
+          if ($LASTEXITCODE -ne 0) { throw 'MCP Registry publish failed.' }
 
   # Publishes the artifact of the pack job without rebuilding it. It runs only when a person asked for
   # it by hand and the version has a tag, so a tag alone never publishes anything.

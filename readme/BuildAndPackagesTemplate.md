@@ -27,7 +27,9 @@ MCP Registry metadata.
 Publishing is a separate job and never happens automatically: it runs only when a manual run has
 `publish` checked, and only for a version that has a tag. It needs the `NUGET_USER` secret and the
 `nuget` environment; existing versions are skipped, so a partial publication is resumed by rerunning
-the job. The `mcpb-release` job only checks the MCPB metadata and prints the asset name and hash;
-it does not create a GitHub Release or run `mcp-publisher publish`. Until a release is asked for, a
-tag just produces the artifact.
+the job. Every version tag creates a GitHub Release with the `.mcpb` asset; prerelease versions such
+as `1.0.0-beta07` are marked as prereleases. Publishing MCPB metadata to MCP Registry needs the
+separate `registry_publish` switch and the protected `mcp-registry-publish` environment, and runs
+after the GitHub Release exists. Until a release is asked for, a tag just produces the artifact and
+GitHub Release.
 
