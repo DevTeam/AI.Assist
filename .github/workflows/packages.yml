@@ -256,7 +256,7 @@ jobs:
   # Creates the GitHub Release that holds the MCPB asset. It runs for every pushed version tag;
   # beta tags are marked as prereleases so they stay below the final 1.0.0 in the registry.
   mcpb-release:
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.registry_publish) }}
     needs: [ release, pack ]
     runs-on: ubuntu-latest
     environment: nuget

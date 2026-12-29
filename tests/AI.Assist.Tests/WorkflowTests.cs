@@ -97,6 +97,8 @@ public class WorkflowTests
 
         var releaseJob = releaseJobs["mcpb-release"] as YamlMap;
         releaseJob.ShouldNotBeNull("The release workflow has no MCPB release job.");
+        Scalar(releaseJob, "if").ShouldContain("inputs.registry_publish",
+            "A manual MCP Registry publish must create or reuse the GitHub Release first.");
         var releaseRuns = StepRuns(releaseJob);
         releaseRuns.ShouldContain(run => run.Contains("gh", StringComparison.Ordinal)
             && run.Contains("release", StringComparison.Ordinal));
