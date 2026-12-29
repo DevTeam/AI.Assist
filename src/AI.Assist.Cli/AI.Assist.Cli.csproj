@@ -32,15 +32,27 @@
     <ItemGroup>
         <Content Pack="false" Include="Component/skills/**/SKILL.md" Link="skills/%(RecursiveDir)SKILL.md"
                  CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Pack="false" Include="Component/icon.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Pack="false" Include="$(IntermediateOutputPath)manifest.json" Link="manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <Content Pack="false" Include="$(IntermediateOutputPath)component.json" Link="component.json"
                  CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
 
     <Target Name="WriteComponentManifest" BeforeTargets="PrepareForBuild">
         <PropertyGroup>
+            <BundleManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Component/manifest.json').Replace('@PACKAGE_VERSION@', '$(PackageVersion)'))</BundleManifest>
             <ManifestText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Component/component.json').Replace('@PACKAGE_VERSION@', '$(PackageVersion)'))</ManifestText>
         </PropertyGroup>
+        <WriteLinesToFile File="$(IntermediateOutputPath)manifest.json" Lines="$(BundleManifest)"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="ASCII" />
         <WriteLinesToFile File="$(IntermediateOutputPath)component.json" Lines="$(ManifestText)"
                           Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    </Target>
+    <Target Name="CreateMcpBundle" AfterTargets="Publish" Condition="'$(CreateMcpBundle)' == 'true'">
+        <PropertyGroup>
+            <BundleOutput Condition="'$(BundleOutput)' == ''">$(MSBuildProjectDirectory)/../../.packages</BundleOutput>
+        </PropertyGroup>
+        <MakeDir Directories="$(BundleOutput)" />
+        <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(BundleOutput)/ai-assist-$(PackageVersion)-$(TargetFramework).mcpb" Overwrite="true" />
     </Target>
 </Project>

@@ -1,0 +1,32 @@
+{
+  "manifest_version": "0.3",
+  "name": "ai-assist",
+  "display_name": "AI.Assist (C# / .NET)",
+  "version": "@PACKAGE_VERSION@",
+  "description": "Analyze C# projects and preview refactorings with Roslyn. Requires the .NET runtime and SDK. Choose a trusted project because session_load can run MSBuild targets.",
+  "author": {
+    "name": "Nikolay Pianikov"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "AI.Assist.Cli.dll",
+    "mcp_config": {
+      "command": "dotnet",
+      "args": [
+        "${__dirname}/AI.Assist.Cli.dll",
+        "mcp",
+        "--root",
+        "${user_config.project_root}"
+      ]
+    }
+  },
+  "user_config": {
+    "project_root": {
+      "type": "directory",
+      "title": "Trusted project directory",
+      "description": "Absolute path to the repository to analyze. File changes are disabled.",
+      "required": true
+    }
+  }
+}
